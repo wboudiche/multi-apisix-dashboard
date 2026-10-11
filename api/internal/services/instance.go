@@ -371,6 +371,11 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, id string) error {
 		return err
 	}
 
+	// Cascade delete nodes
+	if err := s.CascadeDeleteNodes(ctx, id); err != nil {
+		return fmt.Errorf("instance %s deleted, but its nodes remain: %w", id, err)
+	}
+
 	if err := s.etcd.DeletePrefix(ctx, models.KeyPrefixOwnership+id+"/"); err != nil {
 		return fmt.Errorf("instance %s deleted, but its ownership records remain: %w", id, err)
 	}
@@ -388,6 +393,11 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, id string) error {
 	}
 
 	return nil
+}
+
+// CascadeDeleteNodes deletes all nodes for an instance
+func (s *InstanceService) CascadeDeleteNodes(ctx context.Context, instanceID string) error {
+	return s.etcd.DeletePrefix(ctx, models.KeyPrefixNodes+instanceID+"/")
 }
 
 // TestConnection tests if an instance is reachable via Admin API

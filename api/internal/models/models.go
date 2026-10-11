@@ -21,6 +21,12 @@ import (
 	"time"
 )
 
+// Instance type constants
+const (
+	InstanceTypeStandard  = "standard"
+	InstanceTypeDecoupled = "decoupled"
+)
+
 // Instance represents an APISIX instance configuration
 type Instance struct {
 	ID          string `json:"id"`
@@ -37,6 +43,7 @@ type Instance struct {
 	// different thing from a gateway that is unwell.
 	ControlAPIURL string   `json:"control_api_url"`
 	IsActive      bool     `json:"is_active"`
+	Type          string   `json:"type"` // standard or decoupled
 	CreatedAt     NullTime `json:"created_at"`
 	UpdatedAt     NullTime `json:"updated_at"`
 }
@@ -398,6 +405,7 @@ const (
 	KeyPrefixTeams         = "/teams/"
 	KeyPrefixOwnership     = "/ownership/"
 	KeyPrefixLabels        = "/labels/"
+	KeyPrefixNodes         = "/nodes/"
 )
 
 // Label represents a managed label key with allowed values
@@ -550,4 +558,19 @@ func DefaultPasswordPolicy() PasswordPolicy {
 		LockoutThreshold:     5,
 		LockoutWindowMinutes: 15,
 	}
+}
+
+// Node represents a data plane node in a decoupled APISIX instance
+type Node struct {
+	ID            string    `json:"id"`
+	InstanceID    string    `json:"instance_id"`
+	Name          string    `json:"name"`
+	Description   string    `json:"description"`
+	GatewayURL    string    `json:"gateway_url"`
+	ControlAPIURL string    `json:"control_api_url"`
+	Tags          []string  `json:"tags"`
+	Status        string    `json:"status"` // active | disabled
+	DisabledAt    *NullTime `json:"disabled_at"`
+	CreatedAt     NullTime  `json:"created_at"`
+	UpdatedAt     NullTime  `json:"updated_at"`
 }

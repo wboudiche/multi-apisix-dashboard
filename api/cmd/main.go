@@ -60,6 +60,7 @@ func main() {
 	// Initialize services
 	authService := services.NewAuthService(etcdClient, *cfg)
 	instanceService := services.NewInstanceService(etcdClient)
+	nodeService := services.NewNodeService(etcdClient, cfg)
 	teamService := services.NewTeamService(etcdClient)
 	ownershipService := services.NewOwnershipService(etcdClient)
 	labelService := services.NewLabelService(etcdClient)
@@ -70,6 +71,7 @@ func main() {
 	// Initialize handlers
 	authHandler := handlers.NewAuthHandler(authService, teamService, policyService)
 	instanceHandler := handlers.NewInstanceHandler(instanceService, authService, teamService)
+	nodeHandler := handlers.NewNodeHandler(nodeService, instanceService, cfg)
 	teamHandler := handlers.NewTeamHandler(teamService, ownershipService, authService)
 	overviewHandler := handlers.NewOverviewHandler(overviewService)
 	proxyHandler := handlers.NewProxyHandler(instanceService, ownershipService)
@@ -88,7 +90,7 @@ func main() {
 	}
 
 	// Setup router
-	router := setupRouter(authService, instanceService, authHandler, instanceHandler, teamHandler, overviewHandler, proxyHandler, upstreamHandler, routeTestHandler, labelHandler, wsdlHandler, settingsHandler, maintenanceHandler, cfg.Server.UIDir)
+	router := setupRouter(authService, instanceService, authHandler, instanceHandler, nodeHandler, teamHandler, overviewHandler, proxyHandler, upstreamHandler, routeTestHandler, labelHandler, wsdlHandler, settingsHandler, maintenanceHandler, cfg.Server.UIDir)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -113,7 +115,7 @@ func main() {
 	}
 }
 
-func setupRouter(authService *services.AuthService, instanceService *services.InstanceService, authHandler *handlers.AuthHandler, instanceHandler *handlers.InstanceHandler, teamHandler *handlers.TeamHandler, overviewHandler *handlers.OverviewHandler, proxyHandler *handlers.ProxyHandler, upstreamHandler *handlers.UpstreamHandler, routeTestHandler *handlers.RouteTestHandler, labelHandler *handlers.LabelHandler, wsdlHandler *handlers.WsdlHandler, settingsHandler *handlers.SettingsHandler, maintenanceHandler *handlers.MaintenanceHandler, uiDir string) *gin.Engine {
+func setupRouter(authService *services.AuthService, instanceService *services.InstanceService, authHandler *handlers.AuthHandler, instanceHandler *handlers.InstanceHandler, nodeHandler *handlers.NodeHandler, teamHandler *handlers.TeamHandler, overviewHandler *handlers.OverviewHandler, proxyHandler *handlers.ProxyHandler, upstreamHandler *handlers.UpstreamHandler, routeTestHandler *handlers.RouteTestHandler, labelHandler *handlers.LabelHandler, wsdlHandler *handlers.WsdlHandler, settingsHandler *handlers.SettingsHandler, maintenanceHandler *handlers.MaintenanceHandler, uiDir string) *gin.Engine {
 	router := gin.Default()
 
 	// CORS
@@ -238,6 +240,14 @@ func setupRouter(authService *services.AuthService, instanceService *services.In
 				admin.GET("/instances/:id/dependencies", instanceHandler.GetInstanceDependencies)
 				admin.DELETE("/instances/:id", instanceHandler.DeleteInstance)
 				admin.GET("/instances/:id/test", instanceHandler.TestConnection)
+
+				// Node management (decoupled instances)
+				admin.GET("/instances/:id/nodes", nodeHandler.ListNodes)
+				admin.POST("/instances/:id/nodes", nodeHandler.CreateNode)
+				admin.GET("/instances/:id/nodes/:nodeId", nodeHandler.GetNode)
+				admin.PUT("/instances/:id/nodes/:nodeId", nodeHandler.UpdateNode)
+				admin.DELETE("/instances/:id/nodes/:nodeId", nodeHandler.DeleteNode)
+				admin.POST("/instances/:id/nodes/:nodeId/test", nodeHandler.TestNodeConnection)
 
 				// Team management
 				admin.POST("/teams", teamHandler.CreateTeam)

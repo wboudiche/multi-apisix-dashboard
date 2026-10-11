@@ -16,6 +16,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ type Config struct {
 	Etcd     EtcdConfig
 	JWT      JWTConfig
 	Security SecurityConfig
+	Node     NodeConfig
 }
 
 type ServerConfig struct {
@@ -54,6 +56,13 @@ type SecurityConfig struct {
 	BcryptCost    int
 }
 
+type NodeConfig struct {
+	MaxPerInstance      int
+	AllowLoopback       bool
+	TestTimeoutSec      int
+	DisableReminderDays int
+}
+
 func Load() *Config {
 	return &Config{
 		Server: ServerConfig{
@@ -75,6 +84,12 @@ func Load() *Config {
 		Security: SecurityConfig{
 			AdminPassword: getEnv("ADMIN_PASSWORD", "admin"),
 			BcryptCost:    10,
+		},
+		Node: NodeConfig{
+			MaxPerInstance:      parseIntEnv("NODE_MAX_PER_INSTANCE", 50),
+			AllowLoopback:       parseBoolEnv("NODE_ALLOW_LOOPBACK", false),
+			TestTimeoutSec:      parseIntEnv("NODE_TEST_TIMEOUT_SEC", 10),
+			DisableReminderDays: parseIntEnv("NODE_DISABLE_REMINDER_DAYS", 30),
 		},
 	}
 }
@@ -100,4 +115,35 @@ func parseEnvList(key, defaultValue string) []string {
 		return []string{defaultValue}
 	}
 	return out
+}
+
+// parseBoolEnv reads a boolean environment variable, returning defaultValue
+// if the variable is unset or cannot be parsed.
+func parseBoolEnv(key string, defaultValue bool) bool {
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	switch strings.ToLower(value) {
+	case "true", "1", "yes":
+		return true
+	case "false", "0", "no":
+		return false
+	default:
+		return defaultValue
+	}
+}
+
+// parseIntEnv reads an integer environment variable, returning defaultValue
+// if the variable is unset or cannot be parsed.
+func parseIntEnv(key string, defaultValue int) int {
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	var parsed int
+	if _, err := fmt.Sscanf(value, "%d", &parsed); err != nil {
+		return defaultValue
+	}
+	return parsed
 }
