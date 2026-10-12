@@ -28,6 +28,7 @@ import {
   Modal,
   Paper,
   ScrollArea,
+  Select,
   Stack,
   Switch,
   Table,
@@ -65,6 +66,7 @@ import IconCheck from '~icons/material-symbols/check-circle-outline';
 import IconDelete from '~icons/material-symbols/delete-forever-outline';
 import IconServer from '~icons/material-symbols/dns-outline';
 import IconEdit from '~icons/material-symbols/edit-outline';
+import IconInfo from '~icons/material-symbols/info-outline';
 import IconRefresh from '~icons/material-symbols/refresh';
 import IconPlugConnected from '~icons/material-symbols/wifi-tethering';
 
@@ -263,6 +265,7 @@ const InstancesPage = () => {
     gateway_url: '',
     control_api_url: '',
     is_active: true,
+    type: 'standard',
   });
 
   /**
@@ -350,6 +353,15 @@ const InstancesPage = () => {
 
       if (conflict?.code === INSTANCE_CONFLICT.duplicateAdminAPIURL) {
         setUrlConflict(conflict.conflicting_instance ?? '');
+        return;
+      }
+
+      if (conflict?.code === INSTANCE_CONFLICT.hasNodes) {
+        notifications.show({
+          title: t('instances.errorTitle'),
+          message: t('instances.hasNodesError'),
+          color: 'red',
+        });
         return;
       }
 
@@ -471,6 +483,7 @@ const InstancesPage = () => {
       gateway_url: '',
     control_api_url: '',
       is_active: true,
+      type: 'standard',
     });
   };
 
@@ -484,6 +497,7 @@ const InstancesPage = () => {
       gateway_url: instance.gateway_url || '',
       control_api_url: instance.control_api_url || '',
       is_active: instance.is_active,
+      type: instance.type ?? 'standard',
     });
     setModalOpen(true);
   };
@@ -711,6 +725,21 @@ const InstancesPage = () => {
             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
             rows={3}
           />
+          <Select
+            label={t('instances.fieldType')}
+            description={t('instances.fieldTypeHint')}
+            data={[
+              { value: 'standard', label: t('instances.typeStandard') },
+              { value: 'decoupled', label: t('instances.typeDecoupled') },
+            ]}
+            value={formData.type ?? 'standard'}
+            onChange={(value) => setFormData({ ...formData, type: (value ?? 'standard') as 'standard' | 'decoupled' })}
+          />
+          {formData.type === 'decoupled' && (
+            <Alert variant="light" color="blue" icon={<IconInfo width="16" height="16" />}>
+              {t('instances.decoupledHelp')}
+            </Alert>
+          )}
           <TextInput
             label={t('instances.fieldAdminUrl')}
             description={t('instances.fieldAdminUrlHint')}

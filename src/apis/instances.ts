@@ -128,6 +128,7 @@ export type CreateInstanceRequest = {
   gateway_url?: string;
   control_api_url?: string;
   is_active?: boolean;
+  type?: 'standard' | 'decoupled';
 };
 
 /** A role a team member holds: per team, since #394. */
