@@ -61,6 +61,8 @@ import IconPlus from '~icons/material-symbols/add';
 import IconTest from '~icons/material-symbols/network-check';
 import IconWarning from '~icons/material-symbols/warning-outline';
 
+import { NodeDrawer } from './NodeDrawer';
+
 dayjs.extend(relativeTime);
 
 export const Route = createFileRoute('/instances/$id/nodes/')({
@@ -74,6 +76,7 @@ function NodesPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingNode, setEditingNode] = useState<NodeWithStatus | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<NodeWithStatus | null>(null);
+  const [selectedNode, setSelectedNode] = useState<NodeWithStatus | null>(null);
 
   // Get instance ID from route params
   const { id: instanceId } = useParams({ from: '/instances/$id/nodes/' });
@@ -325,7 +328,8 @@ function NodesPage() {
                     return (
                       <Table.Tr
                         key={node.id}
-                        style={{ opacity: isDisabled ? 0.6 : 1 }}
+                        style={{ cursor: 'pointer', opacity: isDisabled ? 0.6 : 1 }}
+                        onClick={() => setSelectedNode(node)}
                       >
                         <Table.Td>
                           <Stack gap={0}>
@@ -419,14 +423,23 @@ function NodesPage() {
                             <Tooltip label={t('nodes.actionTest')}>
                               <ActionIcon
                                 variant="subtle"
-                                onClick={() => testMutation.mutate(node.id)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  testMutation.mutate(node.id);
+                                }}
                                 loading={testMutation.isPending}
                               >
                                 <IconTest />
                               </ActionIcon>
                             </Tooltip>
                             <Tooltip label={t('nodes.actionEdit')}>
-                              <ActionIcon variant="subtle" onClick={() => handleOpenForm(node)}>
+                              <ActionIcon
+                                variant="subtle"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenForm(node);
+                                }}
+                              >
                                 <IconEdit />
                               </ActionIcon>
                             </Tooltip>
@@ -434,7 +447,10 @@ function NodesPage() {
                               <ActionIcon
                                 variant="subtle"
                                 color="red"
-                                onClick={() => setDeleteTarget(node)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteTarget(node);
+                                }}
                               >
                                 <IconDelete />
                               </ActionIcon>
@@ -546,6 +562,9 @@ function NodesPage() {
           </Group>
         </Stack>
       </Modal>
+
+      {/* Node Detail Drawer */}
+      <NodeDrawer node={selectedNode} onClose={() => setSelectedNode(null)} />
     </Container>
   );
 }
