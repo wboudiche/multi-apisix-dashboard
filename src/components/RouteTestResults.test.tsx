@@ -1,0 +1,171 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { RouteTestResultItem } from '@/apis/route-test';
+
+import { RouteTestResults } from './RouteTestResults';
+
+// Mock react-i18next
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string) => key,
+  }),
+}));
+
+// Mock Mantine components
+vi.mock('@mantine/core', () => ({
+  Alert: ({ children, title }: { children: React.ReactNode; title: string }) => (
+    <div data-testid="divergence-alert" role="alert">
+      <div>{title}</div>
+      <div>{children}</div>
+    </div>
+  ),
+  Badge: ({ children, color }: { children: React.ReactNode; color?: string }) => (
+    <span data-color={color}>{children}</span>
+  ),
+  Code: ({ children }: { children: React.ReactNode }) => <code>{children}</code>,
+  Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Stack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Table: ({ children }: { children: React.ReactNode }) => <table>{children}</table>,
+  'Table.Thead': ({ children }: { children: React.ReactNode }) => <thead>{children}</thead>,
+  'Table.Tbody': ({ children }: { children: React.ReactNode }) => <tbody>{children}</tbody>,
+  'Table.Tr': ({ children }: { children: React.ReactNode }) => <tr>{children}</tr>,
+  'Table.Th': ({ children }: { children: React.ReactNode }) => <th>{children}</th>,
+  'Table.Td': ({ children }: { children: React.ReactNode }) => <td>{children}</td>,
+  Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  Tooltip: ({ children, label }: { children: React.ReactNode; label: string }) => (
+    <div title={label}>{children}</div>
+  ),
+}));
+
+// Mock icons
+vi.mock('~icons/material-symbols/warning-outline', () => ({
+  default: () => <span>⚠</span>,
+}));
+
+describe('RouteTestResults', () => {
+  const mockResults: RouteTestResultItem[] = [
+    {
+      target: 'node',
+      node_id: 'node-1',
+      node_name: 'Node 1',
+      status: 200,
+      status_text: 'OK',
+      headers: { 'content-type': 'application/json' },
+      body: '{"success": true}',
+      duration_ms: 45,
+    },
+    {
+      target: 'node',
+      node_id: 'node-2',
+      node_name: 'Node 2',
+      status: 200,
+      status_text: 'OK',
+      headers: { 'content-type': 'application/json' },
+      body: '{"success": true}',
+      duration_ms: 52,
+    },
+  ];
+
+  it('renders table rows equal to results length', () => {
+    const { container } = render(<RouteTestResults results={mockResults} />);
+    const rows = container.querySelectorAll('tbody tr');
+    expect(rows.length).toBe(2);
+  });
+
+  it('divergence banner appears when status codes differ', () => {
+    const divergentResults: RouteTestResultItem[] = [
+      { ...mockResults[0], status: 200 },
+      { ...mockResults[1], status: 404 },
+    ];
+
+    render(<RouteTestResults results={divergentResults} />);
+    expect(screen.getByTestId('divergence-alert')).toBeTruthy();
+  });
+
+  it('divergence banner absent when all status codes same', () => {
+    render(<RouteTestResults results={mockResults} />);
+    expect(screen.queryByTestId('divergence-alert')).toBeNull();
+  });
+
+  it('skipped item shows badge with tooltip', () => {
+    const skippedResults: RouteTestResultItem[] = [
+      {
+        target: 'node',
+        node_id: 'node-1',
+        node_name: 'Node 1',
+        status: 0,
+        status_text: '',
+        headers: {},
+        body: '',
+        duration_ms: 0,
+        skipped_reason: 'Node is disabled',
+      },
+    ];
+
+    const { container } = render(<RouteTestResults results={skippedResults} />);
+    const tooltip = container.querySelector('[title="Node is disabled"]');
+    expect(tooltip).toBeTruthy();
+  });
+
+  it('2xx status shows green badge', () => {
+    const { container } = render(<RouteTestResults results={mockResults} />);
+    const badges = container.querySelectorAll('[data-color="green"]');
+    expect(badges.length).toBeGreaterThan(0);
+  });
+
+  it('5xx status shows red badge', () => {
+    const errorResults: RouteTestResultItem[] = [
+      { ...mockResults[0], status: 500, status_text: 'Internal Server Error' },
+    ];
+
+    const { container } = render(<RouteTestResults results={errorResults} />);
+    const redBadges = container.querySelectorAll('[data-color="red"]');
+    expect(redBadges.length).toBeGreaterThan(0);
+  });
+
+  it('4xx status shows orange badge', () => {
+    const notFoundResults: RouteTestResultItem[] = [
+      { ...mockResults[0], status: 404, status_text: 'Not Found' },
+    ];
+
+    const { container } = render(<RouteTestResults results={notFoundResults} />);
+    const orangeBadges = container.querySelectorAll('[data-color="orange"]');
+    expect(orangeBadges.length).toBeGreaterThan(0);
+  });
+
+  it('3xx status shows blue badge', () => {
+    const redirectResults: RouteTestResultItem[] = [
+      { ...mockResults[0], status: 301, status_text: 'Moved Permanently' },
+    ];
+
+    const { container } = render(<RouteTestResults results={redirectResults} />);
+    const blueBadges = container.querySelectorAll('[data-color="blue"]');
+    expect(blueBadges.length).toBeGreaterThan(0);
+  });
+
+  it('displays error message when present', () => {
+    const errorResults: RouteTestResultItem[] = [
+      { ...mockResults[0], error: 'Connection timeout' },
+    ];
+
+    const { container } = render(<RouteTestResults results={errorResults} />);
+    expect(container.textContent).toContain('Connection timeout');
+  });
+});
