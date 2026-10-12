@@ -4,6 +4,30 @@ Runs the published dashboard image with one etcd and two APISIX gateways.
 Only the dashboard and the gateways' traffic ports reach the host; the
 APISIX Admin API is reachable solely from the dashboard container.
 
+## Features
+
+This demo stack includes support for:
+
+- **Multi-tenancy**: User accounts, teams, JWT authentication
+- **Multiple APISIX instances**: Manage multiple control planes from one dashboard
+- **Per-instance roles**: Users can have different roles on different instances
+- **Resource ownership**: Routes, services, upstreams tagged with team ownership
+- **Node supervision**: Register and monitor data-plane nodes in decoupled (CP+DP) mode
+- **Route testing per node** (Phase 4): Test route propagation across specific nodes or all nodes to diagnose configuration sync issues
+
+### Route Testing per Node
+
+Phase 4 adds per-node route testing to help troubleshoot propagation failures in decoupled mode.
+
+**Prerequisites**: Data-plane nodes must have `gateway_url` configured. Without it, the node will not appear in the route test target selector.
+
+**Use case**: When a route works on some nodes but fails on others, use the route test drawer to:
+1. Test the route on a specific node to isolate the failure
+2. Test the route on all nodes simultaneously to compare results
+3. Review the divergence banner if nodes return different status codes
+
+**Safety**: The "All Nodes" test mode rejects unsafe HTTP methods (POST, PUT, DELETE, PATCH) to avoid accidental mutations. Only GET, HEAD, and OPTIONS are allowed when testing all nodes at once.
+
 | Service | Host port | Inside the network |
 |---|---|---|
 | dashboard | 8080 | — |

@@ -253,3 +253,84 @@ A pull request opened by Dependabot takes its header from `.github/dependabot.ym
 - **`X-Team-ID` is client-controlled** for admins. A non-admin can only name one of the teams of their assignment (`UserInstance.TeamIDs`): another team is refused with `team_not_assigned`, none means all of their teams for a read and their only team for a create — a create with several teams and none named is refused with `team_required` (`handlers/caller_scope.go`). Records written before #301 hold a single `team_id`; `UserInstance` reads both shapes. The "admin" status is sourced from `UserInstance.Role`, not the JWT global role — only `super_admin` is honored from the JWT.
 - **Resource-type RBAC** is enforced in `handlers/proxy.go` via `models.HasResourcePermission(effRole, resourceType, "read"|"write")`. A `developer` is limited to the resource types in `models.RolePermissions[RoleDeveloper]` (routes/services/upstreams/consumers/consumer_groups/stream_routes); they cannot write to `ssls`, `global_rules`, `plugin_configs`, `secrets`, etc. Keep the role-table in `models.go` aligned with APISIX path segments (plural where APISIX is plural).
 - **Two axios instances**: `req` for APISIX resource calls, `apiClient` for `/api/v1/*` calls to the Go backend. Mixing them up means the wrong headers (or no JWT) on a request — easy to do, hard to spot.
+
+## Phase 4: Route Testing per Node
+
+**Diagnostic use case**: Operators use this feature to identify which data-plane node has a propagation failure — a route that works on some DP nodes but not others in decoupled (CP+DP) mode.
+
+### Target Options
+
+The route test drawer allows testing a route through three targets:
+
+- **`instance`** (default): Tests through the APISIX Admin API gateway configured in the instance record. This is the original behavior, preserved for backward compatibility.
+- **`node`**: Tests via a specific node's `gateway_url`. Returns a single result in the multi-response format.
+- **`all_nodes`**: Tests via every enabled node that has a `gateway_url` configured. Returns N results (one per node).
+
+### Restriction: Safe Methods Only for All Nodes
+
+When `target.type === 'all_nodes'`, only safe HTTP methods are accepted: **GET, HEAD, OPTIONS**. Unsafe methods (POST, PUT, DELETE, PATCH) are rejected with HTTP 400 and error code `unsafe_method_for_all_nodes`. This prevents accidental mutations from being executed N times across all nodes.
+
+Single-node tests allow all methods, since the operator explicitly targets one node.
+
+### Divergence Detection
+
+When testing across multiple nodes, the `RouteTestResults` component compares HTTP status codes. If nodes return different status codes, an **orange divergence banner** appears at the top of the results table, warning the operator that responses differ and prompting them to review each node's result.
+
+Divergence is detected by status code only, not response body content.
+
+### NodeDrawer Hint
+
+When a node's `config.state === 'drift'`, the NodeDrawer shows a hint:
+
+> "To test propagation, use the route test drawer with 'All Nodes' selected."
+
+This guides operators to use the multi-node test feature when config sync issues are detected.
+
+### API Shape
+
+`POST /api/v1/test-route` accepts an optional `target` field:
+
+```json
+{
+  "instance_id": "...",
+  "route_id": "...",
+  "method": "GET",
+  "path": "/test",
+  "target": {
+    "type": "node",
+    "node_id": "node-abc"
+  }
+}
+```
+
+When `target` is absent, the endpoint returns the **original single-result shape** (`TestRouteResponse`), preserving backward compatibility. When `target` is present, it returns `RouteTestMultiResponse` with an array of results.
+
+### Error Codes
+
+- **`node_disabled`** (409): Returned when targeting a disabled node. The node exists but is not currently testable.
+- **`unsafe_method_for_all_nodes`** (400): Returned when trying to test an unsafe method (POST/PUT/DELETE/PATCH) with `target.type === 'all_nodes'`.
+- **`no_gateway_url`**: Appears in `skipped_reason` when a node has no `gateway_url` configured. The node is included in results but marked as skipped.
+
+### Key Files
+
+**Backend** (Go):
+- `api/internal/handlers/route_test_handler.go` — fan-out execution, node resolution, target validation
+
+**Frontend** (TypeScript/React):
+- `src/apis/route-test.ts` — types and API client functions
+- `src/components/RouteTestTargetSelector.tsx` — target selection UI (instance/node/all_nodes)
+- `src/components/RouteTestResults.tsx` — results table with divergence banner
+- `src/components/page/RouteTestDrawer.tsx` — integration into route test drawer
+- `src/routes/instances/$id.nodes/NodeDrawer.tsx` — test propagation hint for drift state
+
+**E2E Tests**:
+- `e2e/tests/route-test-per-node.spec.ts` — end-to-end test coverage
+- `e2e/pom/nodes.ts` — updated POM for node management
+
+### Architectural Notes
+
+- **Backward compatible**: The `target` field is optional. Existing clients that do not send it continue to receive the original single-result response shape.
+- **Bounded concurrency**: Fan-out execution reuses `NODE_POLL_CONCURRENCY` (default 10) to limit parallel requests across nodes.
+- **Partial failures**: In `all_nodes` mode, one node's timeout or error does not fail the entire request. Each node gets its own result entry with an `error` field if the test failed.
+- **Security**: Node gateway URLs are subject to the same DNS rebinding guard (`guardedDial`) as instance gateway tests. Only nodes belonging to the target instance can be tested.
+- **RBAC**: Route test permission is inherited from the existing middleware. The endpoint already requires appropriate instance access; no new permission checks were added.
