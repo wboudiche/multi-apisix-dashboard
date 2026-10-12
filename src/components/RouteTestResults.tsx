@@ -1,0 +1,144 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { Alert, Badge, Code, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import type { RouteTestResultItem } from '@/apis/route-test';
+import IconWarning from '~icons/material-symbols/warning-outline';
+
+type RouteTestResultsProps = {
+  results: RouteTestResultItem[];
+};
+
+const statusColor = (status: number): string => {
+  if (status >= 200 && status < 300) return 'green';
+  if (status >= 300 && status < 400) return 'blue';
+  if (status >= 400 && status < 500) return 'orange';
+  return 'red';
+};
+
+const formatBodyPreview = (body: string, maxLength = 100): string => {
+  if (body.length <= maxLength) return body;
+  return `${body.substring(0, maxLength)}...`;
+};
+
+export const RouteTestResults = ({ results }: RouteTestResultsProps) => {
+  const { t } = useTranslation();
+
+  // Detect divergence: different status codes across results
+  const hasDivergence = useMemo(() => {
+    const statuses = new Set(results.map((r) => r.status));
+    return statuses.size > 1;
+  }, [results]);
+
+  return (
+    <Stack gap="md">
+      {hasDivergence && (
+        <Alert
+          icon={<IconWarning width="20" height="20" />}
+          title={t('form.routeTest.results.divergence')}
+          color="orange"
+        >
+          {t('form.routeTest.results.divergenceDetails')}
+        </Alert>
+      )}
+
+      <Table striped highlightOnHover>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>{t('form.routeTest.results.target')}</Table.Th>
+            <Table.Th>{t('form.routeTest.results.node')}</Table.Th>
+            <Table.Th>{t('form.routeTest.results.status')}</Table.Th>
+            <Table.Th>{t('form.routeTest.results.latency')}</Table.Th>
+            <Table.Th>{t('form.routeTest.results.bodyPreview')}</Table.Th>
+            <Table.Th>{t('form.routeTest.results.error')}</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {results.map((result, index) => (
+            <Table.Tr key={index}>
+              <Table.Td>
+                <Badge size="sm" variant="light">
+                  {result.target}
+                </Badge>
+              </Table.Td>
+              <Table.Td>
+                <Text size="sm" ff="monospace">
+                  {result.node_name || result.node_id || '—'}
+                </Text>
+              </Table.Td>
+              <Table.Td>
+                {result.skipped_reason ? (
+                  <Tooltip label={result.skipped_reason} withArrow>
+                    <Badge color="gray" size="sm">
+                      {t('form.routeTest.results.skipped')}
+                    </Badge>
+                  </Tooltip>
+                ) : (
+                  <Group gap="xs">
+                    <Badge color={statusColor(result.status)} size="sm">
+                      {result.status}
+                    </Badge>
+                    <Text size="xs" c="dimmed">
+                      {result.status_text}
+                    </Text>
+                  </Group>
+                )}
+              </Table.Td>
+              <Table.Td>
+                <Text size="sm" c="dimmed">
+                  {result.duration_ms}ms
+                </Text>
+              </Table.Td>
+              <Table.Td>
+                {result.body && !result.error && !result.skipped_reason ? (
+                  <Code
+                    block
+                    style={{
+                      maxWidth: 300,
+                      fontSize: 11,
+                      whiteSpace: 'pre-wrap',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {formatBodyPreview(result.body)}
+                  </Code>
+                ) : (
+                  <Text size="xs" c="dimmed">
+                    —
+                  </Text>
+                )}
+              </Table.Td>
+              <Table.Td>
+                {result.error ? (
+                  <Text size="xs" c="red">
+                    {result.error}
+                  </Text>
+                ) : (
+                  <Text size="xs" c="dimmed">
+                    —
+                  </Text>
+                )}
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Stack>
+  );
+};
