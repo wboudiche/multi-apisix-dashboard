@@ -686,3 +686,35 @@ type NodeStatusCache struct {
 	} `json:"plugins"`
 	DisabledReminder bool `json:"disabled_reminder"`
 }
+
+// RouteTestTarget specifies where to send the test request
+type RouteTestTarget struct {
+	Type   string `json:"type"`              // instance, node, all_nodes
+	NodeID string `json:"node_id,omitempty"` // required when type=node
+}
+
+// RouteTestResponse contains results from targeted route tests
+type RouteTestResponse struct {
+	Results []RouteTestResult `json:"results"`
+}
+
+// RouteTestResult contains the result of a single route test
+type RouteTestResult struct {
+	Target        string            `json:"target"`                   // "instance" or "node"
+	NodeID        string            `json:"node_id,omitempty"`        // populated when target=node
+	NodeName      string            `json:"node_name,omitempty"`      // populated when target=node
+	Status        int               `json:"status,omitempty"`         // HTTP status code
+	LatencyMs     int64             `json:"latency_ms,omitempty"`     // request latency
+	Headers       map[string]string `json:"headers,omitempty"`        // response headers
+	Body          string            `json:"body,omitempty"`           // response body (may be truncated)
+	Error         string            `json:"error,omitempty"`          // error message if request failed
+	SkippedReason string            `json:"skipped_reason,omitempty"` // reason if not executed (e.g., no_gateway_url)
+}
+
+// Error codes for route testing
+const (
+	ErrorCodeNodeNotFound               = "node_not_found"
+	ErrorCodeNodeDisabled               = "node_disabled"
+	ErrorCodeUnsafeMethodForAllNodes    = "unsafe_method_for_all_nodes"
+	ErrorCodeNoGatewayURL               = "no_gateway_url"
+)
