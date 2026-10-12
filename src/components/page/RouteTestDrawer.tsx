@@ -36,7 +36,15 @@ import {
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type RouteTestResponse, testRoute } from '@/apis/route-test';
+import {
+  type RouteTestMultiResponse,
+  type RouteTestResponse,
+  type RouteTestTarget,
+  testRoute,
+  testRouteMulti,
+} from '@/apis/route-test';
+import { RouteTestResults } from '@/components/RouteTestResults';
+import { RouteTestTargetSelector } from '@/components/RouteTestTargetSelector';
 import { probeLimitKey } from '@/utils/api-error';
 import IconAdd from '~icons/material-symbols/add';
 import IconDelete from '~icons/material-symbols/close';
@@ -65,6 +73,8 @@ type RouteTestDrawerProps = {
   onClose: () => void;
   /** The route this drawer tests. The backend narrows the request to it. */
   routeId: string;
+  /** The instance ID to fetch nodes from */
+  instanceId: string;
   defaultPath?: string;
   defaultMethod?: string;
   defaultHost?: string;
@@ -93,6 +103,7 @@ export const RouteTestDrawer = ({
   opened,
   onClose,
   routeId,
+  instanceId,
   defaultPath = '/',
   defaultMethod = 'GET',
   defaultHost,
@@ -108,9 +119,11 @@ export const RouteTestDrawer = ({
   const [queryParams, setQueryParams] = useState<HeaderRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<RouteTestResponse | null>(null);
+  const [multiResponse, setMultiResponse] = useState<RouteTestMultiResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string | null>('headers');
   const [responseTab, setResponseTab] = useState<string | null>('body');
+  const [target, setTarget] = useState<RouteTestTarget | null>(null);
 
   // Reset for the route the drawer is (re)opened on, and again if that route's
   // defaults change while it is open: while rendering, compared with the
@@ -131,7 +144,9 @@ export const RouteTestDrawer = ({
       setPath(defaultPath);
       setMethod(defaultMethod);
       setResponse(null);
+      setMultiResponse(null);
       setError(null);
+      setTarget(null);
       // The drawer stays mounted between opens, so headers are rebuilt for the
       // route it was (re)opened on — otherwise a previous route's Host/SOAPAction
       // (and a content type ratcheted to text/xml) would leak into the next test.
@@ -155,6 +170,7 @@ export const RouteTestDrawer = ({
     setLoading(true);
     setError(null);
     setResponse(null);
+    setMultiResponse(null);
     try {
       const headerMap: Record<string, string> = {};
       for (const h of headers) {
@@ -164,16 +180,28 @@ export const RouteTestDrawer = ({
       for (const q of queryParams) {
         if (q.key.trim()) queryMap[q.key.trim()] = q.value;
       }
-      const result = await testRoute({
+
+      const requestData = {
         route_id: routeId,
         method,
         path,
         headers: Object.keys(headerMap).length > 0 ? headerMap : undefined,
         body: body.trim() || undefined,
         query: Object.keys(queryMap).length > 0 ? queryMap : undefined,
-      });
-      setResponse(result);
-      setResponseTab('body');
+        target,
+      };
+
+      if (target) {
+        // Multi-node test
+        const result = await testRouteMulti(requestData);
+        setMultiResponse(result);
+        setResponseTab('body');
+      } else {
+        // Single test (instance gateway)
+        const result = await testRoute(requestData);
+        setResponse(result);
+        setResponseTab('body');
+      }
     } catch (err: unknown) {
       const e = err as {
         response?: { data?: { error?: string; code?: string } };
@@ -197,7 +225,7 @@ export const RouteTestDrawer = ({
     } finally {
       setLoading(false);
     }
-  }, [routeId, method, path, headers, body, queryParams, t]);
+  }, [routeId, method, path, headers, body, queryParams, target, t]);
 
   const addHeader = () => setHeaders((prev) => [...prev, { key: '', value: '' }]);
   const removeHeader = (i: number) => setHeaders((prev) => prev.filter((_, idx) => idx !== i));
@@ -255,6 +283,14 @@ export const RouteTestDrawer = ({
               {t('form.routeTest.send')}
             </Button>
           </Group>
+
+          {/* Target Selector */}
+          <RouteTestTargetSelector
+            instanceId={instanceId}
+            method={method}
+            value={target}
+            onChange={setTarget}
+          />
 
           {/* Request config tabs */}
           <Tabs value={activeTab} onChange={setActiveTab}>
@@ -377,7 +413,11 @@ export const RouteTestDrawer = ({
             </Paper>
           )}
 
-          {response && (
+          {multiResponse && (
+            <RouteTestResults results={multiResponse.results} />
+          )}
+
+          {response && !multiResponse && (
             <Stack gap="sm">
               {/* Status bar */}
               <Group gap="md">
@@ -448,7 +488,7 @@ export const RouteTestDrawer = ({
             </Stack>
           )}
 
-          {!response && !error && !loading && (
+          {!response && !multiResponse && !error && !loading && (
             <Paper p="xl" withBorder ta="center">
               <Text c="dimmed" size="sm">
                 {t('form.routeTest.emptyResponse')}
