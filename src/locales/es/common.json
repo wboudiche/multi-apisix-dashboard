@@ -801,7 +801,29 @@
       "value": "Valor",
       "emptyResponse": "Envía una petición para ver la respuesta",
       "removeHeader": "Quitar cabecera",
-      "removeParameter": "Quitar parámetro"
+      "removeParameter": "Quitar parámetro",
+      "targetSelector": {
+        "label": "Objetivo de prueba",
+        "instanceGateway": "Gateway de instancia",
+        "specificNode": "Nodo específico",
+        "allNodes": "Todos los nodos ({{count}} nodos)",
+        "allNodesDisabled": "método no seguro",
+        "allNodesTooltip": "Pruebe la propagación en todos los nodos. Solo se permiten métodos seguros (GET, HEAD, OPTIONS).",
+        "selectNode": "Seleccione un nodo",
+        "unsafeMethod": "Solo se permiten GET, HEAD y OPTIONS al probar todos los nodos"
+      },
+      "results": {
+        "title": "Resultados de prueba",
+        "target": "Objetivo",
+        "node": "Nodo",
+        "status": "Estado",
+        "latency": "Latencia",
+        "bodyPreview": "Vista previa de respuesta",
+        "error": "Error",
+        "skipped": "Omitido",
+        "divergence": "Divergencia detectada",
+        "divergenceDetails": "Los códigos de estado de respuesta difieren entre nodos — esto puede indicar un problema de propagación de configuración."
+      }
     },
     "import": {
       "title": "Importar rutas",
@@ -1409,7 +1431,8 @@
       "ahead": "Adelante",
       "lastError": "Último error",
       "disabledSince": "Deshabilitado desde {{date}}",
-      "disabledReminder": "Deshabilitado durante {{days}} días"
+      "disabledReminder": "Deshabilitado durante {{days}} días",
+      "testPropagationHint": "Para probar la propagación, use el cajón de prueba de ruta con 'Todos los nodos' seleccionado."
     },
     "conflicts": {
       "duplicateName": "Ya existe un nodo llamado \"{{name}}\" en esta instancia.",

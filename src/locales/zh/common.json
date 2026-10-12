@@ -799,7 +799,29 @@
       "value": "值",
       "emptyResponse": "发送一个请求以查看响应",
       "removeHeader": "删除请求头",
-      "removeParameter": "删除参数"
+      "removeParameter": "删除参数",
+      "targetSelector": {
+        "label": "测试目标",
+        "instanceGateway": "实例网关",
+        "specificNode": "特定节点",
+        "allNodes": "所有节点（{{count}} 个节点）",
+        "allNodesDisabled": "不安全方法",
+        "allNodesTooltip": "在所有节点上测试传播。仅允许安全方法（GET、HEAD、OPTIONS）。",
+        "selectNode": "选择一个节点",
+        "unsafeMethod": "测试所有节点时仅允许 GET、HEAD 和 OPTIONS"
+      },
+      "results": {
+        "title": "测试结果",
+        "target": "目标",
+        "node": "节点",
+        "status": "状态",
+        "latency": "延迟",
+        "bodyPreview": "响应预览",
+        "error": "错误",
+        "skipped": "已跳过",
+        "divergence": "检测到差异",
+        "divergenceDetails": "响应状态码在节点之间存在差异 — 这可能表示配置传播问题。"
+      }
     },
     "import": {
       "title": "导入路由",
@@ -1401,7 +1423,8 @@
       "ahead": "领先",
       "lastError": "最后错误",
       "disabledSince": "自 {{date}} 起禁用",
-      "disabledReminder": "已禁用 {{days}} 天"
+      "disabledReminder": "已禁用 {{days}} 天",
+      "testPropagationHint": "要测试传播，请使用路由测试抽屉并选择"所有节点"。"
     },
     "conflicts": {
       "duplicateName": "此实例中已存在名为"{{name}}"的节点。",

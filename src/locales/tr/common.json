@@ -799,7 +799,29 @@
       "value": "Değer",
       "emptyResponse": "Yanıtı görmek için bir istek gönderin",
       "removeHeader": "Başlığı kaldır",
-      "removeParameter": "Parametreyi kaldır"
+      "removeParameter": "Parametreyi kaldır",
+      "targetSelector": {
+        "label": "Test Hedefi",
+        "instanceGateway": "Örnek Ağ Geçidi",
+        "specificNode": "Belirli Düğüm",
+        "allNodes": "Tüm Düğümler ({{count}} düğüm)",
+        "allNodesDisabled": "güvensiz yöntem",
+        "allNodesTooltip": "Tüm düğümlerde yayılma testi yapın. Yalnızca güvenli yöntemlere (GET, HEAD, OPTIONS) izin verilir.",
+        "selectNode": "Bir düğüm seçin",
+        "unsafeMethod": "Tüm düğümleri test ederken yalnızca GET, HEAD ve OPTIONS'a izin verilir"
+      },
+      "results": {
+        "title": "Test Sonuçları",
+        "target": "Hedef",
+        "node": "Düğüm",
+        "status": "Durum",
+        "latency": "Gecikme",
+        "bodyPreview": "Yanıt Önizlemesi",
+        "error": "Hata",
+        "skipped": "Atlandı",
+        "divergence": "Farklılık tespit edildi",
+        "divergenceDetails": "Yanıt durum kodları düğümler arasında farklılık gösteriyor — bu bir yapılandırma yayılma sorununu gösterebilir."
+      }
     },
     "import": {
       "title": "Rotaları içe aktar",
@@ -1407,7 +1429,8 @@
       "ahead": "İleride",
       "lastError": "Son hata",
       "disabledSince": "{{date}} tarihinden beri devre dışı",
-      "disabledReminder": "{{days}} gündür devre dışı"
+      "disabledReminder": "{{days}} gündür devre dışı",
+      "testPropagationHint": "Yayılmayı test etmek için 'Tüm Düğümler' seçeneğiyle rota test çekmecesini kullanın."
     },
     "conflicts": {
       "duplicateName": "Bu örnekte \"{{name}}\" adında bir düğüm zaten mevcut.",

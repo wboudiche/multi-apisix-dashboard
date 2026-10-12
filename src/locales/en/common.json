@@ -304,7 +304,29 @@
       "pathNotMatched": "That path is not one this route matches.",
       "unverified": "The dashboard could not check who owns this route, so it did not send the request.",
       "removeHeader": "Remove header",
-      "removeParameter": "Remove parameter"
+      "removeParameter": "Remove parameter",
+      "targetSelector": {
+        "label": "Test Target",
+        "instanceGateway": "Instance Gateway",
+        "specificNode": "Specific Node",
+        "allNodes": "All Nodes ({{count}} nodes)",
+        "allNodesDisabled": "unsafe method",
+        "allNodesTooltip": "Test propagation across all nodes. Only safe methods (GET, HEAD, OPTIONS) are allowed.",
+        "selectNode": "Select a node",
+        "unsafeMethod": "Only GET, HEAD, and OPTIONS are allowed when testing all nodes"
+      },
+      "results": {
+        "title": "Test Results",
+        "target": "Target",
+        "node": "Node",
+        "status": "Status",
+        "latency": "Latency",
+        "bodyPreview": "Response Preview",
+        "error": "Error",
+        "skipped": "Skipped",
+        "divergence": "Divergence detected",
+        "divergenceDetails": "Response status codes differ across nodes — this may indicate a config propagation issue."
+      }
     },
     "plugins": {
       "addPlugin": "Add Plugin",
@@ -1407,7 +1429,8 @@
       "ahead": "Ahead",
       "lastError": "Last error",
       "disabledSince": "Disabled since {{date}}",
-      "disabledReminder": "Disabled for {{days}} days"
+      "disabledReminder": "Disabled for {{days}} days",
+      "testPropagationHint": "To test propagation, use the route test drawer with 'All Nodes' selected."
     },
     "conflicts": {
       "duplicateName": "A node named \"{{name}}\" already exists in this instance.",

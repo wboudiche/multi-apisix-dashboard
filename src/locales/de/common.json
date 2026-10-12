@@ -799,7 +799,29 @@
       "value": "Wert",
       "emptyResponse": "Senden Sie eine Anfrage, um die Antwort zu sehen",
       "removeHeader": "Header entfernen",
-      "removeParameter": "Parameter entfernen"
+      "removeParameter": "Parameter entfernen",
+      "targetSelector": {
+        "label": "Testziel",
+        "instanceGateway": "Instanz-Gateway",
+        "specificNode": "Bestimmter Knoten",
+        "allNodes": "Alle Knoten ({{count}} Knoten)",
+        "allNodesDisabled": "unsichere Methode",
+        "allNodesTooltip": "Testen Sie die Verteilung über alle Knoten. Nur sichere Methoden (GET, HEAD, OPTIONS) sind erlaubt.",
+        "selectNode": "Wählen Sie einen Knoten",
+        "unsafeMethod": "Nur GET, HEAD und OPTIONS sind beim Testen aller Knoten erlaubt"
+      },
+      "results": {
+        "title": "Testergebnisse",
+        "target": "Ziel",
+        "node": "Knoten",
+        "status": "Status",
+        "latency": "Latenz",
+        "bodyPreview": "Antwortvorschau",
+        "error": "Fehler",
+        "skipped": "Übersprungen",
+        "divergence": "Divergenz erkannt",
+        "divergenceDetails": "Antwortstatuscodes unterscheiden sich zwischen Knoten — dies kann auf ein Konfigurationsproblem hinweisen."
+      }
     },
     "import": {
       "title": "Routen importieren",
@@ -1407,7 +1429,8 @@
       "ahead": "Voraus",
       "lastError": "Letzter Fehler",
       "disabledSince": "Deaktiviert seit {{date}}",
-      "disabledReminder": "Seit {{days}} Tagen deaktiviert"
+      "disabledReminder": "Seit {{days}} Tagen deaktiviert",
+      "testPropagationHint": "Um die Verteilung zu testen, verwenden Sie das Route-Test-Drawer mit 'Alle Knoten' ausgewählt."
     },
     "conflicts": {
       "duplicateName": "Ein Knoten mit dem Namen \"{{name}}\" existiert bereits in dieser Instanz.",
