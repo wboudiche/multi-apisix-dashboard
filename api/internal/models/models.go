@@ -704,9 +704,10 @@ type RouteTestResult struct {
 	NodeID        string            `json:"node_id,omitempty"`        // populated when target=node
 	NodeName      string            `json:"node_name,omitempty"`      // populated when target=node
 	Status        int               `json:"status,omitempty"`         // HTTP status code
-	LatencyMs     int64             `json:"latency_ms,omitempty"`     // request latency
+	StatusText    string            `json:"status_text,omitempty"`    // HTTP status text
 	Headers       map[string]string `json:"headers,omitempty"`        // response headers
 	Body          string            `json:"body,omitempty"`           // response body (may be truncated)
+	DurationMs    int64             `json:"duration_ms,omitempty"`    // request duration
 	Error         string            `json:"error,omitempty"`          // error message if request failed
 	SkippedReason string            `json:"skipped_reason,omitempty"` // reason if not executed (e.g., no_gateway_url)
 }
