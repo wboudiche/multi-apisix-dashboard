@@ -1321,6 +1321,7 @@
     "connectivity": "Verbindung der Instanzen",
     "columnInstance": "Gateway-Instanz",
     "columnConnectivity": "Verbindung",
+    "columnClusterHealth": "Cluster-Zustand",
     "columnLastCheck": "Letzte Prüfung",
     "columnDiagnostic": "Diagnose",
     "logError": "Fehler",

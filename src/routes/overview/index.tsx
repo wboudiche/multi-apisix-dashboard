@@ -16,6 +16,7 @@
  */
 
 import {
+  Anchor,
   Badge,
   Box,
   Button,
@@ -35,13 +36,15 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { type FC, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { InstanceHealth } from '@/apis/instances';
 import { overviewApi,type OverviewData } from '@/apis/overview';
+import { ClusterHealthBadge } from '@/components/ClusterHealthBadge';
 import { healthReason } from '@/config/health-reason';
+import { usePermission } from '@/hooks/usePermission';
 import { describeError } from '@/utils/api-error';
 import IconActivity from '~icons/material-symbols/activity-zone-outline';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
@@ -72,6 +75,7 @@ const RefreshBadge: FC<{ health: InstanceHealth }> = ({ health }) => {
 
 const Overview = () => {
   const { t } = useTranslation();
+  const { isSuperAdmin } = usePermission();
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -246,6 +250,7 @@ const Overview = () => {
                 <Table.Tr>
                   <Table.Th>{t('overview.columnInstance')}</Table.Th>
                   <Table.Th>{t('overview.columnConnectivity')}</Table.Th>
+                  <Table.Th>{t('overview.columnClusterHealth')}</Table.Th>
                   <Table.Th>{t('overview.columnLastCheck')}</Table.Th>
                   <Table.Th style={{ textAlign: 'right' }}>{t('overview.columnDiagnostic')}</Table.Th>
                 </Table.Tr>
@@ -283,6 +288,39 @@ const Overview = () => {
                           {inst.status}
                         </Text>
                       </Group>
+                    </Table.Td>
+                    <Table.Td>
+                      {/* Node health summary for decoupled instances - visible to ALL roles */}
+                      {inst.cluster_health && inst.cluster_health !== 'absent' ? (
+                        <Stack gap="xs">
+                          <ClusterHealthBadge health={inst.cluster_health} />
+                          <Text size="xs" c="dimmed">
+                            {inst.node_disabled_count && inst.node_disabled_count > 0
+                              ? t('nodes.instance.clusterSummary', {
+                                  active: inst.nodes_healthy ?? 0,
+                                  total: inst.nodes_active_count ?? 0,
+                                  disabled: inst.node_disabled_count,
+                                })
+                              : t('nodes.instance.clusterSummaryNoDisabled', {
+                                  active: inst.nodes_healthy ?? 0,
+                                  total: inst.nodes_active_count ?? 0,
+                                })}
+                          </Text>
+                          {/* Manage nodes link - only visible to super_admin */}
+                          {isSuperAdmin && (
+                            <Anchor
+                              component={Link}
+                              to="/instances/$id/nodes"
+                              params={{ id: inst.instance_id }}
+                              size="xs"
+                            >
+                              {t('nodes.instance.manageNodes')} →
+                            </Anchor>
+                          )}
+                        </Stack>
+                      ) : (
+                        <Text size="xs" c="dimmed">—</Text>
+                      )}
                     </Table.Td>
                     <Table.Td>
                       <Text size="xs" c="dimmed">

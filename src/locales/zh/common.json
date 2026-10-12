@@ -1315,6 +1315,7 @@
     "connectivity": "实例连接状态",
     "columnInstance": "网关实例",
     "columnConnectivity": "连接状态",
+    "columnClusterHealth": "集群健康",
     "columnLastCheck": "上次检查",
     "columnDiagnostic": "诊断",
     "logError": "错误",

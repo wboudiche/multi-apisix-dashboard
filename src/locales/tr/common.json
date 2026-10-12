@@ -1321,6 +1321,7 @@
     "connectivity": "Örnek Bağlantısı",
     "columnInstance": "Ağ Geçidi Örneği",
     "columnConnectivity": "Bağlantı",
+    "columnClusterHealth": "Küme Sağlığı",
     "columnLastCheck": "Son Denetim",
     "columnDiagnostic": "Tanı",
     "logError": "Hata",

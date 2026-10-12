@@ -1321,6 +1321,7 @@
     "connectivity": "Instance Connectivity",
     "columnInstance": "Gateway Instance",
     "columnConnectivity": "Connectivity",
+    "columnClusterHealth": "Cluster Health",
     "columnLastCheck": "Last Check",
     "columnDiagnostic": "Diagnostic",
     "logError": "Log Error",
