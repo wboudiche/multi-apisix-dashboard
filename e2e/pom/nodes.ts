@@ -89,4 +89,21 @@ export class NodesPage {
     const row = await this.getNodeRow(name);
     await expect(row).toHaveCount(0, { timeout: 5000 });
   }
+
+  async openNodeDrawer(name: string): Promise<void> {
+    await this.clickNodeRow(name);
+    await expect(this.getNodeDrawer()).toBeVisible({ timeout: 10000 });
+  }
+
+  async getTestPropagationHint(): Promise<Locator> {
+    const drawer = await this.getNodeDrawer();
+    return drawer.getByText(/test propagation/i);
+  }
+
+  async closeDrawer(): Promise<void> {
+    const drawer = await this.getNodeDrawer();
+    const closeButton = drawer.getByRole('button', { name: /close/i }).first();
+    await closeButton.click();
+    await expect(drawer).toBeHidden({ timeout: 5000 });
+  }
 }
