@@ -55,6 +55,7 @@ import {
   type InstanceDependencies,
   type InstanceHealth,
 } from '@/apis/instances';
+import type { ClusterHealth } from '@/apis/nodes';
 import { instancesQueryOptions } from '@/apis/queries';
 import { healthReason } from '@/config/health-reason';
 import { usePermission } from '@/hooks/usePermission';
@@ -108,6 +109,46 @@ const ConnectivityBadge = ({
 
   const connected = health.status === 'Connected';
   const reason = healthReason(t, health);
+
+  // For decoupled instances: incorporate cluster_health and node counts
+  if (health.cluster_health && health.cluster_health !== 'absent') {
+    const { cluster_health, nodes_active_count, nodes_healthy, node_disabled_count } = health;
+    const activeCount = nodes_active_count ?? 0;
+    const healthyCount = nodes_healthy ?? 0;
+    
+    const clusterColor =
+      cluster_health === 'critical' ? 'red' :
+      cluster_health === 'degraded' ? 'orange' :
+      cluster_health === 'healthy' ? 'green' : 'gray';
+
+    const clusterLabel =
+      cluster_health === 'critical' ? t('nodes.clusterHealth.critical') :
+      cluster_health === 'degraded' ? t('nodes.clusterHealth.degraded') :
+      cluster_health === 'healthy' ? t('nodes.clusterHealth.healthy') :
+      t('nodes.clusterHealth.unknown');
+
+    const nodeCountText = cluster_health === 'unknown'
+      ? t('nodes.instance.clusterSummaryNoDisabled', { active: activeCount, total: activeCount })
+      : t('nodes.instance.clusterSummaryNoDisabled', { active: healthyCount, total: activeCount });
+
+    const disabledText = node_disabled_count && node_disabled_count > 0
+      ? ` · ${node_disabled_count} ${t('instances.disabled').toLowerCase()}`
+      : '';
+
+    return (
+      <Tooltip label={reason} disabled={!reason}>
+        <Badge color={clusterColor} variant="light">
+          <Group gap="xs" wrap="nowrap">
+            <Text size="xs" fw={500} span>{clusterLabel}</Text>
+            <Text size="xs" c="dimmed" span>·</Text>
+            <Text size="xs" span>{nodeCountText}{disabledText}</Text>
+          </Group>
+        </Badge>
+      </Tooltip>
+    );
+  }
+
+  // Standard instances: existing behavior unchanged
   return (
     <Tooltip label={reason} disabled={!reason}>
       <Badge color={connected ? 'green' : 'red'} variant="light">
@@ -568,9 +609,16 @@ const InstancesPage = () => {
                         <IconServer width="18" height="18" />
                       </ThemeIcon>
                       <Box>
-                        <Text fw={600} size="sm" c={isActive ? 'apisix-red' : undefined}>
-                          {instance.name}
-                        </Text>
+                        <Group gap="xs" wrap="nowrap">
+                          <Text fw={600} size="sm" c={isActive ? 'apisix-red' : undefined}>
+                            {instance.name}
+                          </Text>
+                          {instance.type === 'decoupled' && (
+                            <Badge size="xs" color="violet" variant="light">
+                              {t('nodes.instance.decoupled')}
+                            </Badge>
+                          )}
+                        </Group>
                         <Text size="xs" c="dimmed" style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {instance.description || t('instances.noDescription')}
                         </Text>
