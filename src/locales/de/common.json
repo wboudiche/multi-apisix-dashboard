@@ -1322,5 +1322,122 @@
     "loadFailedTitle": "Fehler",
     "loadFailed": "Die Dashboard-Übersicht konnte nicht geladen werden",
     "uncountedInstances": "Gateways, deren Ressourcen nicht vollständig gezählt werden konnten, sodass mindestens eine Summe oben zu niedrig ist: {{count}}"
+  },
+  "nodes": {
+    "title": "Data Plane Knoten",
+    "addNode": "Knoten hinzufügen",
+    "editNode": "Knoten bearbeiten",
+    "deleteNode": "Knoten löschen",
+    "noNodes": "Keine Knoten konfiguriert",
+    "noNodesBody": "Fügen Sie Data Plane Knoten hinzu, um deren Zustand und Konfigurationssynchronisierung zu überwachen.",
+    "decoupledOnly": "Knoten sind nur für entkoppelte Instanzen verfügbar",
+    "status": {
+      "unknown": "Unbekannt",
+      "healthy": "Gesund",
+      "degraded": "Degradiert",
+      "unreachable": "Unerreichbar",
+      "disabled": "Deaktiviert"
+    },
+    "clusterHealth": {
+      "absent": "Kein Cluster",
+      "unknown": "Überprüfung läuft",
+      "critical": "Kritisch",
+      "degraded": "Degradiert",
+      "healthy": "Gesund"
+    },
+    "configSync": {
+      "in_sync": "Synchron",
+      "drift_pending": "Drift ausstehend",
+      "drift": "Drift erkannt",
+      "too_large": "Zu groß",
+      "na": "N/V",
+      "unknown": "Unbekannt"
+    },
+    "backends": {
+      "measured": "{{healthy}}/{{total}} gesund",
+      "notMeasured": "Noch kein Verkehr",
+      "notConfigured": "Keine Gesundheitsprüfung konfiguriert"
+    },
+    "plugins": {
+      "same": "Identisch",
+      "different": "Unterschiedlich",
+      "na": "N/V",
+      "unknown": "Unbekannt"
+    },
+    "form": {
+      "name": "Name",
+      "namePlaceholder": "z.B. DP Knoten 1",
+      "description": "Beschreibung",
+      "descriptionPlaceholder": "Optionale Beschreibung",
+      "controlApiUrl": "Control API URL",
+      "controlApiUrlHint": "Die URL, unter der die Control API dieses Knotens erreichbar ist",
+      "gatewayUrl": "Gateway URL",
+      "gatewayUrlHint": "Optional: Die URL, unter der das Gateway dieses Knotens erreichbar ist",
+      "enabled": "Aktiviert",
+      "enabledHint": "Deaktivierte Knoten werden nicht überwacht",
+      "disableWarning": "Dieser Knoten wird nicht mehr überwacht oder in der Cluster-Gesundheit gezählt.",
+      "enableWarning": "Dieser Knoten wird in die Überwachung und Gesundheitsprüfungen einbezogen."
+    },
+    "drawer": {
+      "general": "Allgemein",
+      "state": "Zustand",
+      "config": "Konfigurationssynchronisierung",
+      "backends": "Backends",
+      "plugins": "Plugins",
+      "metadata": "Metadaten",
+      "controlApi": "Control API",
+      "gateway": "Gateway",
+      "reachable": "Erreichbar",
+      "latency": "Latenz",
+      "lastChecked": "Zuletzt geprüft",
+      "routes": "Routes",
+      "services": "Services",
+      "upstreams": "Upstreams",
+      "overall": "Gesamt",
+      "driftTypes": "Drift-Typen",
+      "driftCycles": "Zyklen",
+      "behind": "Zurück",
+      "ahead": "Voraus",
+      "lastError": "Letzter Fehler",
+      "disabledSince": "Deaktiviert seit {{date}}",
+      "disabledReminder": "Seit {{days}} Tagen deaktiviert"
+    },
+    "conflicts": {
+      "duplicateName": "Ein Knoten mit dem Namen \"{{name}}\" existiert bereits in dieser Instanz.",
+      "duplicateUrl": "Diese Control API URL wird bereits von Knoten \"{{name}}\" verwendet.",
+      "limitReached": "Maximum von {{limit}} Knoten pro Instanz erreicht.",
+      "nodeDisabled": "Dieser Knoten ist deaktiviert."
+    },
+    "instance": {
+      "decoupled": "Entkoppelt",
+      "clusterSummary": "{{active}}/{{total}} Knoten · {{disabled}} deaktiviert",
+      "clusterSummaryNoDisabled": "{{active}}/{{total}} Knoten",
+      "manageNodes": "Knoten verwalten"
+    },
+    "columnName": "Name",
+    "columnControlApi": "Control API",
+    "columnGateway": "Gateway",
+    "columnState": "Zustand",
+    "columnConfig": "Konfiguration",
+    "columnBackends": "Backends",
+    "columnPlugins": "Plugins",
+    "columnActions": "Aktionen",
+    "actionEdit": "Bearbeiten",
+    "actionDelete": "Löschen",
+    "actionTest": "Verbindung testen",
+    "deleteTitle": "Knoten \"{{name}}\" löschen?",
+    "deleteConfirm": "Dieser Knoten wird aus der Überwachung entfernt. Die Data Plane selbst läuft weiter.",
+    "deleteSuccess": "Knoten erfolgreich gelöscht",
+    "deleteFailed": "Fehler beim Löschen des Knotens",
+    "createSuccess": "Knoten erfolgreich erstellt",
+    "createFailed": "Fehler beim Erstellen des Knotens",
+    "updateSuccess": "Knoten erfolgreich aktualisiert",
+    "updateFailed": "Fehler beim Aktualisieren des Knotens",
+    "testSuccess": "Verbindungstest erfolgreich",
+    "testFailed": "Verbindungstest fehlgeschlagen",
+    "connectionWarning": "Knoten gespeichert, aber Verbindungstest fehlgeschlagen: {{warning}}",
+    "disabledSince": "Deaktiviert seit {{date}}",
+    "disabledDays": "{{count}} Tag",
+    "disabledDays_other": "{{count}} Tage"
   }
 }

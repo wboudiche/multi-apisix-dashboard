@@ -20,6 +20,7 @@ import axios from 'axios';
 import { parseRecordList } from '@/utils/list-shape';
 
 import { apiClient } from './client';
+import type { ClusterHealth } from './nodes';
 
 export type Instance = {
   id: string;
@@ -44,6 +45,12 @@ export type Instance = {
    * answer. Never present on a listed instance.
    */
   connection_warning?: string;
+  /**
+   * Deployment type: standard (single gateway or traditional) or decoupled
+   * (Control Plane + Data Plane nodes). Default 'standard' for backward
+   * compatibility.
+   */
+  type: 'standard' | 'decoupled';
 };
 
 /**
@@ -68,6 +75,7 @@ export const INSTANCE_CONFLICT = {
   duplicateName: 'duplicate_instance_name',
   duplicateAdminAPIURL: 'duplicate_admin_api_url',
   hasDependencies: 'instance_has_dependencies',
+  hasNodes: 'instance_has_nodes',
 } as const;
 
 export type InstanceConflict = {
@@ -102,6 +110,14 @@ export type InstanceHealth = {
   code?: string;
   // The probe's own error, sent to a super_admin only.
   error?: string;
+  // Cluster health fields for decoupled instances (Phase 2)
+  nodes_active_count?: number;
+  node_disabled_count?: number;
+  nodes_healthy?: number;
+  nodes_degraded?: number;
+  nodes_unreachable?: number;
+  nodes_unknown?: number;
+  cluster_health?: ClusterHealth;
 };
 
 export type CreateInstanceRequest = {

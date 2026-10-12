@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/services"
@@ -44,13 +45,17 @@ type InstanceHandler struct {
 	instanceService *services.InstanceService
 	authService     *services.AuthService
 	teamService     *services.TeamService
+	nodeService     *services.NodeService
+	nodeStatusCache *cache.NodeStatusCache
 }
 
-func NewInstanceHandler(instanceService *services.InstanceService, authService *services.AuthService, teamService *services.TeamService) *InstanceHandler {
+func NewInstanceHandler(instanceService *services.InstanceService, authService *services.AuthService, teamService *services.TeamService, nodeService *services.NodeService, nodeStatusCache *cache.NodeStatusCache) *InstanceHandler {
 	return &InstanceHandler{
 		instanceService: instanceService,
 		authService:     authService,
 		teamService:     teamService,
+		nodeService:     nodeService,
+		nodeStatusCache: nodeStatusCache,
 	}
 }
 
@@ -878,6 +883,62 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 			health.Error = healthErrorDetail(err, isSuperAdmin)
 		} else {
 			health.Status = "Connected"
+		}
+
+		// Add cluster health for decoupled instances
+		if inst.Type == models.InstanceTypeDecoupled {
+			nodes, err := h.nodeService.ListNodes(c.Request.Context(), inst.ID)
+			if err == nil {
+				// Count active/disabled
+				activeCount := 0
+				disabledCount := 0
+				for _, n := range nodes {
+					if n.Status == "disabled" {
+						disabledCount++
+					} else {
+						activeCount++
+					}
+				}
+
+				// Count by state
+				healthyCount := 0
+				degradedCount := 0
+				unreachableCount := 0
+				unknownCount := 0
+
+				for _, n := range nodes {
+					if n.Status == "disabled" {
+						continue
+					}
+					status, ok := h.nodeStatusCache.Get(inst.ID, n.ID)
+					if !ok || status.State == models.NodeStateUnknown {
+						unknownCount++
+						continue
+					}
+					switch status.State {
+					case models.NodeStateHealthy:
+						healthyCount++
+					case models.NodeStateDegraded:
+						degradedCount++
+					case models.NodeStateUnreachable:
+						unreachableCount++
+					default:
+						unknownCount++
+					}
+				}
+
+				// Compute cluster health
+				clusterHealth := services.ComputeClusterHealth(nodes, h.nodeStatusCache, inst.ID)
+
+				// Add to response
+				health.NodesActiveCount = activeCount
+				health.NodeDisabledCount = disabledCount
+				health.NodesHealthy = healthyCount
+				health.NodesDegraded = degradedCount
+				health.NodesUnreachable = unreachableCount
+				health.NodesUnknown = unknownCount
+				health.ClusterHealth = clusterHealth
+			}
 		}
 
 		healthResults = append(healthResults, health)

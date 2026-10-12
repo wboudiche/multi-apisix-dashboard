@@ -1324,5 +1324,122 @@
     "loadFailedTitle": "Error",
     "loadFailed": "No se ha podido cargar el resumen del panel",
     "uncountedInstances": "Pasarelas cuyos recursos no se han podido contar por completo, así que al menos un total de arriba se queda corto: {{count}}"
+  },
+  "nodes": {
+    "title": "Nodos del Plano de Datos",
+    "addNode": "Agregar Nodo",
+    "editNode": "Editar Nodo",
+    "deleteNode": "Eliminar Nodo",
+    "noNodes": "No hay nodos configurados",
+    "noNodesBody": "Agregue nodos del Plano de Datos para supervisar su salud y sincronización de configuración.",
+    "decoupledOnly": "Los nodos solo están disponibles para instancias desacopladas",
+    "status": {
+      "unknown": "Desconocido",
+      "healthy": "Saludable",
+      "degraded": "Degradado",
+      "unreachable": "Inalcanzable",
+      "disabled": "Deshabilitado"
+    },
+    "clusterHealth": {
+      "absent": "Sin clúster",
+      "unknown": "Verificando",
+      "critical": "Crítico",
+      "degraded": "Degradado",
+      "healthy": "Saludable"
+    },
+    "configSync": {
+      "in_sync": "Sincronizado",
+      "drift_pending": "Deriva pendiente",
+      "drift": "Deriva detectada",
+      "too_large": "Demasiado grande",
+      "na": "N/A",
+      "unknown": "Desconocido"
+    },
+    "backends": {
+      "measured": "{{healthy}}/{{total}} saludables",
+      "notMeasured": "Sin tráfico aún",
+      "notConfigured": "Sin verificación de salud configurada"
+    },
+    "plugins": {
+      "same": "Idénticos",
+      "different": "Diferentes",
+      "na": "N/A",
+      "unknown": "Desconocido"
+    },
+    "form": {
+      "name": "Nombre",
+      "namePlaceholder": "ej., Nodo DP 1",
+      "description": "Descripción",
+      "descriptionPlaceholder": "Descripción opcional",
+      "controlApiUrl": "URL de Control API",
+      "controlApiUrlHint": "La URL donde es accesible la Control API de este nodo",
+      "gatewayUrl": "URL de Gateway",
+      "gatewayUrlHint": "Opcional: La URL donde es accesible el gateway de este nodo",
+      "enabled": "Habilitado",
+      "enabledHint": "Los nodos deshabilitados no se supervisan",
+      "disableWarning": "Este nodo ya no será supervisado ni contado en la salud del clúster.",
+      "enableWarning": "Este nodo se incluirá en la supervisión y verificaciones de salud."
+    },
+    "drawer": {
+      "general": "General",
+      "state": "Estado",
+      "config": "Sincronización de Configuración",
+      "backends": "Backends",
+      "plugins": "Plugins",
+      "metadata": "Metadatos",
+      "controlApi": "Control API",
+      "gateway": "Gateway",
+      "reachable": "Alcanzable",
+      "latency": "Latencia",
+      "lastChecked": "Última verificación",
+      "routes": "Routes",
+      "services": "Services",
+      "upstreams": "Upstreams",
+      "overall": "General",
+      "driftTypes": "Tipos de deriva",
+      "driftCycles": "Ciclos",
+      "behind": "Atrás",
+      "ahead": "Adelante",
+      "lastError": "Último error",
+      "disabledSince": "Deshabilitado desde {{date}}",
+      "disabledReminder": "Deshabilitado durante {{days}} días"
+    },
+    "conflicts": {
+      "duplicateName": "Ya existe un nodo llamado \"{{name}}\" en esta instancia.",
+      "duplicateUrl": "Esta URL de Control API ya está en uso por el nodo \"{{name}}\".",
+      "limitReached": "Se alcanzó el máximo de {{limit}} nodos por instancia.",
+      "nodeDisabled": "Este nodo está deshabilitado."
+    },
+    "instance": {
+      "decoupled": "Desacoplado",
+      "clusterSummary": "{{active}}/{{total}} nodos · {{disabled}} deshabilitados",
+      "clusterSummaryNoDisabled": "{{active}}/{{total}} nodos",
+      "manageNodes": "Gestionar nodos"
+    },
+    "columnName": "Nombre",
+    "columnControlApi": "Control API",
+    "columnGateway": "Gateway",
+    "columnState": "Estado",
+    "columnConfig": "Configuración",
+    "columnBackends": "Backends",
+    "columnPlugins": "Plugins",
+    "columnActions": "Acciones",
+    "actionEdit": "Editar",
+    "actionDelete": "Eliminar",
+    "actionTest": "Probar Conexión",
+    "deleteTitle": "¿Eliminar nodo \"{{name}}\"?",
+    "deleteConfirm": "Este nodo se eliminará de la supervisión. El Plano de Datos en sí continuará ejecutándose.",
+    "deleteSuccess": "Nodo eliminado exitosamente",
+    "deleteFailed": "Error al eliminar el nodo",
+    "createSuccess": "Nodo creado exitosamente",
+    "createFailed": "Error al crear el nodo",
+    "updateSuccess": "Nodo actualizado exitosamente",
+    "updateFailed": "Error al actualizar el nodo",
+    "testSuccess": "Prueba de conexión exitosa",
+    "testFailed": "Prueba de conexión fallida",
+    "connectionWarning": "Nodo guardado pero la prueba de conexión falló: {{warning}}",
+    "disabledSince": "Deshabilitado desde {{date}}",
+    "disabledDays": "{{count}} día",
+    "disabledDays_other": "{{count}} días"
   }
 }

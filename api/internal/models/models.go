@@ -446,6 +446,14 @@ type InstanceHealth struct {
 	// Error is the probe's own error, for a super_admin only: it quotes the
 	// Admin API address (#309). Everyone else reads Code.
 	Error string `json:"error,omitempty"`
+	// Cluster health fields (added for decoupled instances)
+	NodesActiveCount   int           `json:"nodes_active_count,omitempty"`
+	NodeDisabledCount  int           `json:"node_disabled_count,omitempty"`
+	NodesHealthy       int           `json:"nodes_healthy,omitempty"`
+	NodesDegraded      int           `json:"nodes_degraded,omitempty"`
+	NodesUnreachable   int           `json:"nodes_unreachable,omitempty"`
+	NodesUnknown       int           `json:"nodes_unknown,omitempty"`
+	ClusterHealth      ClusterHealth `json:"cluster_health,omitempty"`
 }
 
 // InstanceDependencies describes everything that still references an instance.
@@ -573,4 +581,108 @@ type Node struct {
 	DisabledAt    *NullTime `json:"disabled_at"`
 	CreatedAt     NullTime  `json:"created_at"`
 	UpdatedAt     NullTime  `json:"updated_at"`
+}
+
+// NodeState represents the overall state of a node
+type NodeState string
+
+const (
+	NodeStateUnknown      NodeState = "unknown"
+	NodeStateHealthy      NodeState = "healthy"
+	NodeStateDegraded     NodeState = "degraded"
+	NodeStateUnreachable  NodeState = "unreachable"
+	NodeStateDisabled     NodeState = "disabled"
+)
+
+// ConfigSyncState represents configuration synchronization state
+type ConfigSyncState string
+
+const (
+	ConfigSyncUnknown      ConfigSyncState = "unknown"
+	ConfigSyncInSync       ConfigSyncState = "in_sync"
+	ConfigSyncDriftPending ConfigSyncState = "drift_pending"
+	ConfigSyncDrift        ConfigSyncState = "drift"
+	ConfigSyncTooLarge     ConfigSyncState = "too_large"
+	ConfigSyncNA           ConfigSyncState = "na"
+)
+
+// GatewayState represents the traffic channel state
+type GatewayState string
+
+const (
+	GatewayStateUp            GatewayState = "up"
+	GatewayStateDown          GatewayState = "down"
+	GatewayStateTLSError      GatewayState = "tls_error"
+	GatewayStateNotConfigured GatewayState = "not_configured"
+	GatewayStateUnknown       GatewayState = "unknown"
+)
+
+// BackendsState represents upstream backend health state
+type BackendsState string
+
+const (
+	BackendsStateMeasured      BackendsState = "measured"
+	BackendsStateNotMeasured   BackendsState = "not_measured"
+	BackendsStateNotConfigured BackendsState = "not_configured"
+)
+
+// PluginSyncState represents plugin schema synchronization state
+type PluginSyncState string
+
+const (
+	PluginSyncSame      PluginSyncState = "same"
+	PluginSyncDifferent PluginSyncState = "different"
+	PluginSyncNA        PluginSyncState = "na"
+	PluginSyncUnknown   PluginSyncState = "unknown"
+)
+
+// ClusterHealth represents the overall health state of a node cluster
+type ClusterHealth string
+
+const (
+	ClusterHealthAbsent   ClusterHealth = "absent"
+	ClusterHealthUnknown  ClusterHealth = "unknown"
+	ClusterHealthCritical ClusterHealth = "critical"
+	ClusterHealthDegraded ClusterHealth = "degraded"
+	ClusterHealthHealthy  ClusterHealth = "healthy"
+)
+
+// NodeStatusCache represents the cached status of a single node
+type NodeStatusCache struct {
+	State          NodeState `json:"state"`
+	DegradedReason string    `json:"degraded_reason,omitempty"`
+	LastCheckAt    time.Time `json:"last_check_at"`
+	LastError      string    `json:"last_error,omitempty"`
+	ControlAPI     struct {
+		Reachable bool  `json:"reachable"`
+		LatencyMs int64 `json:"latency_ms"`
+	} `json:"control_api"`
+	Gateway struct {
+		State      GatewayState `json:"state"`
+		HTTPStatus int          `json:"http_status,omitempty"`
+		LatencyMs  int64        `json:"latency_ms"`
+	} `json:"gateway"`
+	Config struct {
+		State             ConfigSyncState `json:"state"`
+		RoutesState       ConfigSyncState `json:"routes_state"`
+		ServicesState     ConfigSyncState `json:"services_state"`
+		UpstreamsState    ConfigSyncState `json:"upstreams_state"`
+		DriftTypes        []string        `json:"drift_types,omitempty"`
+		DriftCycles       int             `json:"drift_cycles"`
+		MaxIndexRoutes    int64           `json:"max_index_routes"`
+		MaxIndexServices  int64           `json:"max_index_services"`
+		MaxIndexUpstreams int64           `json:"max_index_upstreams"`
+		Behind            bool            `json:"behind,omitempty"`
+		Ahead             bool            `json:"ahead,omitempty"`
+	} `json:"config"`
+	Health struct {
+		BackendsState   BackendsState `json:"backends_state"`
+		BackendsHealthy int           `json:"backends_healthy"`
+		BackendsTotal   int           `json:"backends_total"`
+	} `json:"health"`
+	Plugins struct {
+		State             PluginSyncState `json:"state"`
+		SchemaFingerprint string          `json:"schema_fingerprint,omitempty"`
+	} `json:"plugins"`
+	DisabledReminder bool `json:"disabled_reminder"`
 }

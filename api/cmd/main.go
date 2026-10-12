@@ -21,11 +21,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/config"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/handlers"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
@@ -40,7 +43,10 @@ const (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("Failed to load configuration: %v", err)
+	}
 
 	if cfg.JWT.Secret == "" || cfg.JWT.Secret == legacyDefaultJWTSecret {
 		log.Fatal("JWT_SECRET is required and must not be the documented default. Generate one with: openssl rand -hex 32")
@@ -68,9 +74,18 @@ func main() {
 	overviewService := services.NewOverviewService(instanceService, ownershipService)
 	policyService := services.NewPolicyService(etcdClient)
 
+	// Initialize node polling infrastructure
+	nodeStatusCache := cache.NewNodeStatusCache()
+	nodePoller := services.NewNodePoller(etcdClient, cfg, nodeStatusCache)
+
+	// Start poller in background
+	pollerCtx, cancelPoller := context.WithCancel(context.Background())
+	defer cancelPoller()
+	go nodePoller.Start(pollerCtx)
+
 	// Initialize handlers
 	authHandler := handlers.NewAuthHandler(authService, teamService, policyService)
-	instanceHandler := handlers.NewInstanceHandler(instanceService, authService, teamService)
+	instanceHandler := handlers.NewInstanceHandler(instanceService, authService, teamService, nodeService, nodeStatusCache)
 	nodeHandler := handlers.NewNodeHandler(nodeService, instanceService, cfg)
 	teamHandler := handlers.NewTeamHandler(teamService, ownershipService, authService)
 	overviewHandler := handlers.NewOverviewHandler(overviewService)
@@ -110,7 +125,19 @@ func main() {
 		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       2 * time.Minute,
 	}
-	if err := srv.ListenAndServe(); err != nil {
+
+	// Graceful shutdown setup
+	go func() {
+		sigChan := make(chan os.Signal, 1)
+		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+		<-sigChan
+		log.Println("Shutting down gracefully...")
+		cancelPoller()
+		nodePoller.Stop()
+		srv.Shutdown(context.Background())
+	}()
+
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("Failed to start server: %v", err)
 	}
 }

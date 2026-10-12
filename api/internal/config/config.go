@@ -57,14 +57,21 @@ type SecurityConfig struct {
 }
 
 type NodeConfig struct {
-	MaxPerInstance      int
-	AllowLoopback       bool
-	TestTimeoutSec      int
-	DisableReminderDays int
+	MaxPerInstance       int
+	AllowLoopback        bool
+	TestTimeoutSec       int
+	DisableReminderDays  int
+	PollInterval         string
+	SyncInterval         string
+	SchemaInterval       string
+	PollTimeout          string
+	PollConcurrency      int
+	MaxBodyBytes         int64
+	DriftConfirmations   int
 }
 
-func Load() *Config {
-	return &Config{
+func Load() (*Config, error) {
+	cfg := &Config{
 		Server: ServerConfig{
 			Port:  getEnv("PORT", "8080"),
 			Host:  getEnv("HOST", "0.0.0.0"),
@@ -90,8 +97,22 @@ func Load() *Config {
 			AllowLoopback:       parseBoolEnv("NODE_ALLOW_LOOPBACK", false),
 			TestTimeoutSec:      parseIntEnv("NODE_TEST_TIMEOUT_SEC", 10),
 			DisableReminderDays: parseIntEnv("NODE_DISABLE_REMINDER_DAYS", 30),
+			PollInterval:        getEnv("NODE_POLL_INTERVAL", "30s"),
+			SyncInterval:        getEnv("NODE_SYNC_INTERVAL", "60s"),
+			SchemaInterval:      getEnv("NODE_SCHEMA_INTERVAL", "5m"),
+			PollTimeout:         getEnv("NODE_POLL_TIMEOUT", "3s"),
+			PollConcurrency:     parseIntEnv("NODE_POLL_CONCURRENCY", 10),
+			MaxBodyBytes:        parseInt64Env("NODE_MAX_BODY_BYTES", 8388608),
+			DriftConfirmations:  parseIntEnv("NODE_DRIFT_CONFIRMATIONS", 2),
 		},
 	}
+
+	// Validate node configuration
+	if err := ValidateNodeConfig(cfg.Node); err != nil {
+		return nil, fmt.Errorf("invalid node configuration: %w", err)
+	}
+
+	return cfg, nil
 }
 
 func getEnv(key, defaultValue string) string {
@@ -146,4 +167,54 @@ func parseIntEnv(key string, defaultValue int) int {
 		return defaultValue
 	}
 	return parsed
+}
+
+// parseInt64Env reads an int64 environment variable, returning defaultValue
+// if the variable is unset or cannot be parsed.
+func parseInt64Env(key string, defaultValue int64) int64 {
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	var parsed int64
+	if _, err := fmt.Sscanf(value, "%d", &parsed); err != nil {
+		return defaultValue
+	}
+	return parsed
+}
+
+// ValidateNodeConfig validates the node configuration, ensuring all durations
+// parse correctly and all integers are positive.
+func ValidateNodeConfig(cfg NodeConfig) error {
+	// Validate duration strings
+	durations := map[string]string{
+		"NODE_POLL_INTERVAL":   cfg.PollInterval,
+		"NODE_SYNC_INTERVAL":   cfg.SyncInterval,
+		"NODE_SCHEMA_INTERVAL": cfg.SchemaInterval,
+		"NODE_POLL_TIMEOUT":    cfg.PollTimeout,
+	}
+	for key, value := range durations {
+		if _, err := time.ParseDuration(value); err != nil {
+			return fmt.Errorf("invalid %s: %w", key, err)
+		}
+	}
+
+	// Validate positive integers
+	if cfg.MaxPerInstance <= 0 {
+		return fmt.Errorf("NODE_MAX_PER_INSTANCE must be positive, got %d", cfg.MaxPerInstance)
+	}
+	if cfg.TestTimeoutSec <= 0 {
+		return fmt.Errorf("NODE_TEST_TIMEOUT_SEC must be positive, got %d", cfg.TestTimeoutSec)
+	}
+	if cfg.PollConcurrency <= 0 {
+		return fmt.Errorf("NODE_POLL_CONCURRENCY must be positive, got %d", cfg.PollConcurrency)
+	}
+	if cfg.MaxBodyBytes <= 0 {
+		return fmt.Errorf("NODE_MAX_BODY_BYTES must be positive, got %d", cfg.MaxBodyBytes)
+	}
+	if cfg.DriftConfirmations <= 0 {
+		return fmt.Errorf("NODE_DRIFT_CONFIRMATIONS must be positive, got %d", cfg.DriftConfirmations)
+	}
+
+	return nil
 }

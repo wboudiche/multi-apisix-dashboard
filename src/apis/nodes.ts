@@ -1,0 +1,166 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import axios from 'axios';
+
+import { parseRecordList } from '@/utils/list-shape';
+
+import { apiClient } from './client';
+
+export type NodeState = 'unknown' | 'healthy' | 'degraded' | 'unreachable' | 'disabled';
+export type ConfigSyncState = 'unknown' | 'in_sync' | 'drift_pending' | 'drift' | 'too_large' | 'na';
+export type GatewayState = 'up' | 'down' | 'tls_error' | 'not_configured' | 'unknown';
+export type BackendsState = 'measured' | 'not_measured' | 'not_configured';
+export type PluginSyncState = 'same' | 'different' | 'na' | 'unknown';
+export type ClusterHealth = 'absent' | 'unknown' | 'critical' | 'degraded' | 'healthy';
+
+export type Node = {
+  id: string;
+  instance_id: string;
+  name: string;
+  description: string;
+  control_api_url: string;
+  gateway_url: string;
+  enabled: boolean;
+  disabled_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type NodeStatusCache = {
+  state: NodeState;
+  degraded_reason?: string;
+  last_check_at: string;
+  last_error?: string;
+  control_api: {
+    reachable: boolean;
+    latency_ms: number;
+  };
+  gateway: {
+    state: GatewayState;
+    http_status?: number;
+    latency_ms: number;
+  };
+  config: {
+    state: ConfigSyncState;
+    routes_state: ConfigSyncState;
+    services_state: ConfigSyncState;
+    upstreams_state: ConfigSyncState;
+    drift_types?: string[];
+    drift_cycles: number;
+    max_index_routes: number;
+    max_index_services: number;
+    max_index_upstreams: number;
+    behind?: boolean;
+    ahead?: boolean;
+  };
+  health: {
+    backends_state: BackendsState;
+    backends_healthy: number;
+    backends_total: number;
+  };
+  plugins: {
+    state: PluginSyncState;
+    schema_fingerprint?: string;
+  };
+  disabled_reminder: boolean;
+};
+
+export type NodeWithStatus = Node & {
+  status?: NodeStatusCache;
+};
+
+export type CreateNodeRequest = {
+  name: string;
+  description?: string;
+  control_api_url: string;
+  gateway_url?: string;
+  enabled?: boolean;
+};
+
+export type NodeConflict = {
+  code?: string;
+  error?: string;
+  conflicting_node?: string;
+};
+
+/** Machine-readable codes the backend puts on its 409 responses. */
+export const NODE_CONFLICT = {
+  duplicateName: 'duplicate_node_name',
+  duplicateURL: 'duplicate_node_url',
+  nodeNotFound: 'node_not_found',
+  nodesOnStandard: 'nodes_require_decoupled',
+  limitReached: 'node_limit_reached',
+  nodeDisabled: 'node_disabled',
+} as const;
+
+/**
+ * Extracts the backend's structured conflict payload from a rejected request,
+ * or null when the failure was something else.
+ */
+export const getNodeConflict = (error: unknown): NodeConflict | null => {
+  if (!axios.isAxiosError(error) || error.response?.status !== 409) {
+    return null;
+  }
+  return (error.response.data as NodeConflict) ?? null;
+};
+
+export const nodeApi = {
+  // List all nodes for an instance
+  list: async (instanceId: string): Promise<NodeWithStatus[]> => {
+    const response = await apiClient.get<NodeWithStatus[]>(`/api/v1/instances/${instanceId}/nodes`);
+    return parseRecordList<NodeWithStatus>(response.data);
+  },
+
+  // Get a specific node
+  get: async (instanceId: string, nodeId: string): Promise<NodeWithStatus> => {
+    const response = await apiClient.get<NodeWithStatus>(
+      `/api/v1/instances/${instanceId}/nodes/${nodeId}`
+    );
+    return response.data;
+  },
+
+  // Create a new node
+  create: async (instanceId: string, data: CreateNodeRequest): Promise<Node> => {
+    const response = await apiClient.post<Node>(`/api/v1/instances/${instanceId}/nodes`, data);
+    return response.data;
+  },
+
+  // Update a node
+  update: async (
+    instanceId: string,
+    nodeId: string,
+    data: Partial<CreateNodeRequest>
+  ): Promise<Node> => {
+    const response = await apiClient.put<Node>(
+      `/api/v1/instances/${instanceId}/nodes/${nodeId}`,
+      data
+    );
+    return response.data;
+  },
+
+  // Delete a node
+  delete: async (instanceId: string, nodeId: string): Promise<void> => {
+    await apiClient.delete(`/api/v1/instances/${instanceId}/nodes/${nodeId}`);
+  },
+
+  // Test connection to a node
+  test: async (instanceId: string, nodeId: string): Promise<{ status: string }> => {
+    const response = await apiClient.post(`/api/v1/instances/${instanceId}/nodes/${nodeId}/test`);
+    return response.data;
+  },
+};

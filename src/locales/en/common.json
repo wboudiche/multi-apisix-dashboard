@@ -1322,5 +1322,122 @@
     "loadFailedTitle": "Error",
     "loadFailed": "Failed to load dashboard overview",
     "uncountedInstances": "Gateways whose resources could not be fully counted, so at least one total above is short: {{count}}"
+  },
+  "nodes": {
+    "title": "Data Plane Nodes",
+    "addNode": "Add Node",
+    "editNode": "Edit Node",
+    "deleteNode": "Delete Node",
+    "noNodes": "No nodes configured",
+    "noNodesBody": "Add Data Plane nodes to supervise their health and configuration sync.",
+    "decoupledOnly": "Nodes are only available for decoupled instances",
+    "status": {
+      "unknown": "Unknown",
+      "healthy": "Healthy",
+      "degraded": "Degraded",
+      "unreachable": "Unreachable",
+      "disabled": "Disabled"
+    },
+    "clusterHealth": {
+      "absent": "No cluster",
+      "unknown": "Verifying",
+      "critical": "Critical",
+      "degraded": "Degraded",
+      "healthy": "Healthy"
+    },
+    "configSync": {
+      "in_sync": "In sync",
+      "drift_pending": "Drift pending",
+      "drift": "Drift detected",
+      "too_large": "Too large",
+      "na": "N/A",
+      "unknown": "Unknown"
+    },
+    "backends": {
+      "measured": "{{healthy}}/{{total}} healthy",
+      "notMeasured": "No traffic yet",
+      "notConfigured": "No health check configured"
+    },
+    "plugins": {
+      "same": "Identical",
+      "different": "Different",
+      "na": "N/A",
+      "unknown": "Unknown"
+    },
+    "form": {
+      "name": "Name",
+      "namePlaceholder": "e.g., DP Node 1",
+      "description": "Description",
+      "descriptionPlaceholder": "Optional description",
+      "controlApiUrl": "Control API URL",
+      "controlApiUrlHint": "The URL where this node's Control API is accessible",
+      "gatewayUrl": "Gateway URL",
+      "gatewayUrlHint": "Optional: The URL where this node's gateway is accessible",
+      "enabled": "Enabled",
+      "enabledHint": "Disabled nodes are not supervised",
+      "disableWarning": "This node will no longer be supervised or counted in cluster health.",
+      "enableWarning": "This node will be included in supervision and health checks."
+    },
+    "drawer": {
+      "general": "General",
+      "state": "State",
+      "config": "Configuration Sync",
+      "backends": "Backends",
+      "plugins": "Plugins",
+      "metadata": "Metadata",
+      "controlApi": "Control API",
+      "gateway": "Gateway",
+      "reachable": "Reachable",
+      "latency": "Latency",
+      "lastChecked": "Last checked",
+      "routes": "Routes",
+      "services": "Services",
+      "upstreams": "Upstreams",
+      "overall": "Overall",
+      "driftTypes": "Drift types",
+      "driftCycles": "Cycles",
+      "behind": "Behind",
+      "ahead": "Ahead",
+      "lastError": "Last error",
+      "disabledSince": "Disabled since {{date}}",
+      "disabledReminder": "Disabled for {{days}} days"
+    },
+    "conflicts": {
+      "duplicateName": "A node named \"{{name}}\" already exists in this instance.",
+      "duplicateUrl": "This Control API URL is already used by node \"{{name}}\".",
+      "limitReached": "Maximum of {{limit}} nodes per instance reached.",
+      "nodeDisabled": "This node is disabled."
+    },
+    "instance": {
+      "decoupled": "Decoupled",
+      "clusterSummary": "{{active}}/{{total}} nodes · {{disabled}} disabled",
+      "clusterSummaryNoDisabled": "{{active}}/{{total}} nodes",
+      "manageNodes": "Manage nodes"
+    },
+    "columnName": "Name",
+    "columnControlApi": "Control API",
+    "columnGateway": "Gateway",
+    "columnState": "State",
+    "columnConfig": "Config",
+    "columnBackends": "Backends",
+    "columnPlugins": "Plugins",
+    "columnActions": "Actions",
+    "actionEdit": "Edit",
+    "actionDelete": "Delete",
+    "actionTest": "Test Connection",
+    "deleteTitle": "Delete node \"{{name}}\"?",
+    "deleteConfirm": "This node will be removed from supervision. The Data Plane itself will continue running.",
+    "deleteSuccess": "Node deleted successfully",
+    "deleteFailed": "Failed to delete node",
+    "createSuccess": "Node created successfully",
+    "createFailed": "Failed to create node",
+    "updateSuccess": "Node updated successfully",
+    "updateFailed": "Failed to update node",
+    "testSuccess": "Connection test successful",
+    "testFailed": "Connection test failed",
+    "connectionWarning": "Node saved but connection test failed: {{warning}}",
+    "disabledSince": "Disabled since {{date}}",
+    "disabledDays": "{{count}} day",
+    "disabledDays_other": "{{count}} days"
   }
 }

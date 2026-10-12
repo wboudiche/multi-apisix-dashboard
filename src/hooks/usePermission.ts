@@ -37,7 +37,7 @@ const DEVELOPER_RESOURCES = new Set([
 ]);
 
 // Resources that require super_admin
-const SUPER_ADMIN_ONLY = new Set(['/users', '/instances', '/teams', '/settings']);
+const SUPER_ADMIN_ONLY = new Set(['/users', '/instances', '/teams', '/settings', '/instances/:id/nodes']);
 
 export type Permissions = {
   role: Role | undefined;

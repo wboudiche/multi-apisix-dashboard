@@ -1322,5 +1322,122 @@
     "loadFailedTitle": "Hata",
     "loadFailed": "Dashboard genel bakışı yüklenemedi",
     "uncountedInstances": "Kaynakları tam sayılamayan ağ geçitleri; bu yüzden yukarıdaki toplamlardan en az biri eksik: {{count}}"
+  },
+  "nodes": {
+    "title": "Veri Düzlemi Düğümleri",
+    "addNode": "Düğüm Ekle",
+    "editNode": "Düğümü Düzenle",
+    "deleteNode": "Düğümü Sil",
+    "noNodes": "Yapılandırılmış düğüm yok",
+    "noNodesBody": "Sağlıklarını ve yapılandırma senkronizasyonlarını izlemek için Veri Düzlemi düğümlerini ekleyin.",
+    "decoupledOnly": "Düğümler yalnızca ayrıştırılmış örnekler için kullanılabilir",
+    "status": {
+      "unknown": "Bilinmiyor",
+      "healthy": "Sağlıklı",
+      "degraded": "Bozulmuş",
+      "unreachable": "Ulaşılamaz",
+      "disabled": "Devre Dışı"
+    },
+    "clusterHealth": {
+      "absent": "Küme yok",
+      "unknown": "Doğrulanıyor",
+      "critical": "Kritik",
+      "degraded": "Bozulmuş",
+      "healthy": "Sağlıklı"
+    },
+    "configSync": {
+      "in_sync": "Senkronize",
+      "drift_pending": "Sapma bekleniyor",
+      "drift": "Sapma tespit edildi",
+      "too_large": "Çok büyük",
+      "na": "Y/D",
+      "unknown": "Bilinmiyor"
+    },
+    "backends": {
+      "measured": "{{healthy}}/{{total}} sağlıklı",
+      "notMeasured": "Henüz trafik yok",
+      "notConfigured": "Sağlık kontrolü yapılandırılmamış"
+    },
+    "plugins": {
+      "same": "Özdeş",
+      "different": "Farklı",
+      "na": "Y/D",
+      "unknown": "Bilinmiyor"
+    },
+    "form": {
+      "name": "Ad",
+      "namePlaceholder": "örn., DP Düğüm 1",
+      "description": "Açıklama",
+      "descriptionPlaceholder": "İsteğe bağlı açıklama",
+      "controlApiUrl": "Kontrol API URL'si",
+      "controlApiUrlHint": "Bu düğümün Kontrol API'sinin erişilebilir olduğu URL",
+      "gatewayUrl": "Ağ Geçidi URL'si",
+      "gatewayUrlHint": "İsteğe bağlı: Bu düğümün ağ geçidinin erişilebilir olduğu URL",
+      "enabled": "Etkin",
+      "enabledHint": "Devre dışı düğümler izlenmez",
+      "disableWarning": "Bu düğüm artık izlenmeyecek veya küme sağlığında sayılmayacak.",
+      "enableWarning": "Bu düğüm izleme ve sağlık kontrollerine dahil edilecek."
+    },
+    "drawer": {
+      "general": "Genel",
+      "state": "Durum",
+      "config": "Yapılandırma Senkronizasyonu",
+      "backends": "Arka Uçlar",
+      "plugins": "Eklentiler",
+      "metadata": "Meta Veri",
+      "controlApi": "Kontrol API",
+      "gateway": "Ağ Geçidi",
+      "reachable": "Ulaşılabilir",
+      "latency": "Gecikme",
+      "lastChecked": "Son kontrol",
+      "routes": "Rotalar",
+      "services": "Servisler",
+      "upstreams": "Yukarı Akışlar",
+      "overall": "Genel",
+      "driftTypes": "Sapma türleri",
+      "driftCycles": "Döngüler",
+      "behind": "Geride",
+      "ahead": "İleride",
+      "lastError": "Son hata",
+      "disabledSince": "{{date}} tarihinden beri devre dışı",
+      "disabledReminder": "{{days}} gündür devre dışı"
+    },
+    "conflicts": {
+      "duplicateName": "Bu örnekte \"{{name}}\" adında bir düğüm zaten mevcut.",
+      "duplicateUrl": "Bu Kontrol API URL'si zaten \"{{name}}\" düğümü tarafından kullanılıyor.",
+      "limitReached": "Örnek başına maksimum {{limit}} düğüm sınırına ulaşıldı.",
+      "nodeDisabled": "Bu düğüm devre dışı."
+    },
+    "instance": {
+      "decoupled": "Ayrıştırılmış",
+      "clusterSummary": "{{active}}/{{total}} düğüm · {{disabled}} devre dışı",
+      "clusterSummaryNoDisabled": "{{active}}/{{total}} düğüm",
+      "manageNodes": "Düğümleri yönet"
+    },
+    "columnName": "Ad",
+    "columnControlApi": "Kontrol API",
+    "columnGateway": "Ağ Geçidi",
+    "columnState": "Durum",
+    "columnConfig": "Yapılandırma",
+    "columnBackends": "Arka Uçlar",
+    "columnPlugins": "Eklentiler",
+    "columnActions": "İşlemler",
+    "actionEdit": "Düzenle",
+    "actionDelete": "Sil",
+    "actionTest": "Bağlantıyı Test Et",
+    "deleteTitle": "\"{{name}}\" düğümü silinsin mi?",
+    "deleteConfirm": "Bu düğüm izlemeden kaldırılacak. Veri Düzlemi çalışmaya devam edecek.",
+    "deleteSuccess": "Düğüm başarıyla silindi",
+    "deleteFailed": "Düğüm silinirken hata oluştu",
+    "createSuccess": "Düğüm başarıyla oluşturuldu",
+    "createFailed": "Düğüm oluşturulurken hata oluştu",
+    "updateSuccess": "Düğüm başarıyla güncellendi",
+    "updateFailed": "Düğüm güncellenirken hata oluştu",
+    "testSuccess": "Bağlantı testi başarılı",
+    "testFailed": "Bağlantı testi başarısız",
+    "connectionWarning": "Düğüm kaydedildi ancak bağlantı testi başarısız oldu: {{warning}}",
+    "disabledSince": "{{date}} tarihinden beri devre dışı",
+    "disabledDays": "{{count}} gün",
+    "disabledDays_other": "{{count}} gün"
   }
 }
