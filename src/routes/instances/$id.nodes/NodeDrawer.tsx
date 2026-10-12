@@ -262,6 +262,13 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                       </Text>
                     </Group>
                   )}
+                  {node.status.config.state === 'drift' && (
+                    <Group gap="xs" mt="xs">
+                      <Text size="sm" c="dimmed">
+                        {t('nodes.drawer.testPropagationHint')}
+                      </Text>
+                    </Group>
+                  )}
                 </Stack>
               </Box>
             </>
