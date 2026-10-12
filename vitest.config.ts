@@ -20,13 +20,28 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   resolve: {
-    alias: { '@': path.resolve(__dirname, 'src') },
+    alias: {
+      '@': path.resolve(__dirname, 'src'),
+      '~icons/material-symbols/check-circle-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/error-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/help-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/warning-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/pause-circle-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/remove': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/hourglass-empty': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+    },
   },
   test: {
-    environment: 'node',
+    environment: 'happy-dom',
+    setupFiles: ['./vitest.setup.ts'],
     // e2e/utils too: its helpers are plain modules, and the one that rewrites
     // the gateway config is worth testing without standing a gateway up
     // (#290). The specs themselves stay with Playwright.
-    include: ['src/**/*.test.ts', 'e2e/utils/**/*.test.ts', 'eslint-rules/**/*.test.ts'],
+    include: [
+      'src/**/*.test.ts',
+      'src/**/*.test.tsx',
+      'e2e/utils/**/*.test.ts',
+      'eslint-rules/**/*.test.ts',
+    ],
   },
 });

@@ -14,9 +14,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup,render, screen, within } from '@testing-library/react';
+import { afterEach,describe, expect, it, vi } from 'vitest';
 
 import type { NodeWithStatus } from '@/apis/nodes';
 
@@ -35,31 +35,37 @@ vi.mock('react-i18next', () => ({
 }));
 
 // Mock Mantine components
-vi.mock('@mantine/core', () => ({
-  Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Radio: ({ value, label, disabled }: { value: string; label: React.ReactNode; disabled?: boolean }) => (
+vi.mock('@mantine/core', () => {
+  const MockRadio = ({ value, label, disabled }: { value: string; label: React.ReactNode; disabled?: boolean }) => (
     <div data-testid={`radio-${value}`} data-disabled={disabled}>
       <input type="radio" value={value} disabled={disabled} />
       <label>{label}</label>
     </div>
-  ),
-  'Radio.Group': ({ children, value, onChange }: { children: React.ReactNode; value: string; onChange: (v: string) => void }) => (
+  );
+  MockRadio.displayName = 'Radio';
+  MockRadio.Group = ({ children, value, onChange }: { children: React.ReactNode; value: string; onChange: (v: string) => void }) => (
     <div data-testid="radio-group" data-value={value} onClick={() => onChange('test')}>
       {children}
     </div>
-  ),
-  Select: ({ value, placeholder }: { value: string | null; placeholder: string }) => (
-    <select data-testid="node-select" value={value ?? ''}>
-      <option value="">{placeholder}</option>
-    </select>
-  ),
-  Stack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Tooltip: ({ children, label }: { children: React.ReactNode; label: string }) => (
-    <div title={label}>{children}</div>
-  ),
-}));
+  );
+  MockRadio.Group.displayName = 'Radio.Group';
+
+  return {
+    Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+    Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    Radio: MockRadio,
+    Select: ({ value, placeholder }: { value: string | null; placeholder: string }) => (
+      <select data-testid="node-select" value={value ?? ''}>
+        <option value="">{placeholder}</option>
+      </select>
+    ),
+    Stack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+    Tooltip: ({ children, label }: { children: React.ReactNode; label: string }) => (
+      <div title={label}>{children}</div>
+    ),
+  };
+});
 
 // Mock the nodes API
 vi.mock('@/apis/nodes', () => ({
@@ -114,11 +120,15 @@ const mockNodes: NodeWithStatus[] = [
 ];
 
 describe('RouteTestTargetSelector', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it('renders three radio options', () => {
     const queryClient = createQueryClient();
     queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
 
-    render(
+    const { container } = render(
       <QueryClientProvider client={queryClient}>
         <RouteTestTargetSelector
           instanceId="inst-1"
@@ -129,16 +139,16 @@ describe('RouteTestTargetSelector', () => {
       </QueryClientProvider>
     );
 
-    expect(screen.getByTestId('radio-instance')).toBeTruthy();
-    expect(screen.getByTestId('radio-node')).toBeTruthy();
-    expect(screen.getByTestId('radio-all_nodes')).toBeTruthy();
+    expect(within(container).getByTestId('radio-instance')).toBeTruthy();
+    expect(within(container).getByTestId('radio-node')).toBeTruthy();
+    expect(within(container).getByTestId('radio-all_nodes')).toBeTruthy();
   });
 
   it('disables "All Nodes" for POST method', () => {
     const queryClient = createQueryClient();
     queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
 
-    render(
+    const { container } = render(
       <QueryClientProvider client={queryClient}>
         <RouteTestTargetSelector
           instanceId="inst-1"
@@ -149,7 +159,7 @@ describe('RouteTestTargetSelector', () => {
       </QueryClientProvider>
     );
 
-    const allNodesRadio = screen.getByTestId('radio-all_nodes');
+    const allNodesRadio = within(container).getByTestId('radio-all_nodes');
     expect(allNodesRadio.getAttribute('data-disabled')).toBe('true');
   });
 
@@ -157,7 +167,7 @@ describe('RouteTestTargetSelector', () => {
     const queryClient = createQueryClient();
     queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
 
-    render(
+    const { container } = render(
       <QueryClientProvider client={queryClient}>
         <RouteTestTargetSelector
           instanceId="inst-1"
@@ -168,7 +178,7 @@ describe('RouteTestTargetSelector', () => {
       </QueryClientProvider>
     );
 
-    const allNodesRadio = screen.getByTestId('radio-all_nodes');
+    const allNodesRadio = within(container).getByTestId('radio-all_nodes');
     expect(allNodesRadio.getAttribute('data-disabled')).toBe('true');
   });
 
@@ -176,7 +186,7 @@ describe('RouteTestTargetSelector', () => {
     const queryClient = createQueryClient();
     queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
 
-    render(
+    const { container } = render(
       <QueryClientProvider client={queryClient}>
         <RouteTestTargetSelector
           instanceId="inst-1"
@@ -187,7 +197,7 @@ describe('RouteTestTargetSelector', () => {
       </QueryClientProvider>
     );
 
-    const allNodesRadio = screen.getByTestId('radio-all_nodes');
+    const allNodesRadio = within(container).getByTestId('radio-all_nodes');
     expect(allNodesRadio.getAttribute('data-disabled')).toBe('true');
   });
 
@@ -195,7 +205,7 @@ describe('RouteTestTargetSelector', () => {
     const queryClient = createQueryClient();
     queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
 
-    render(
+    const { container } = render(
       <QueryClientProvider client={queryClient}>
         <RouteTestTargetSelector
           instanceId="inst-1"
@@ -206,7 +216,7 @@ describe('RouteTestTargetSelector', () => {
       </QueryClientProvider>
     );
 
-    const allNodesRadio = screen.getByTestId('radio-all_nodes');
+    const allNodesRadio = within(container).getByTestId('radio-all_nodes');
     expect(allNodesRadio.getAttribute('data-disabled')).not.toBe('true');
   });
 

@@ -91,7 +91,7 @@ func main() {
 	overviewHandler := handlers.NewOverviewHandler(overviewService)
 	proxyHandler := handlers.NewProxyHandler(instanceService, ownershipService)
 	upstreamHandler := handlers.NewUpstreamHandler()
-	routeTestHandler := handlers.NewRouteTestHandler(ownershipService)
+	routeTestHandler := handlers.NewRouteTestHandler(ownershipService, nodeService, cfg)
 	labelHandler := handlers.NewLabelHandler(labelService, authService)
 	wsdlHandler := handlers.NewWsdlHandler()
 	settingsHandler := handlers.NewSettingsHandler(policyService)

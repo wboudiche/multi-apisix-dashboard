@@ -28,6 +28,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
@@ -67,10 +68,28 @@ const (
 	routeTestUnverifiedCode  = "route_test_unverified"
 )
 
+// httpClientBuilder builds an HTTP client for route testing.
+// Production code uses the real guard; tests inject a mock that allows loopback.
+type httpClientBuilder interface {
+	BuildClient(allowLoopback bool, timeoutSec int) *http.Client
+}
+
+// realClientBuilder wraps the production node guard
+type realClientBuilder struct{}
+
+func (r *realClientBuilder) BuildClient(allowLoopback bool, timeoutSec int) *http.Client {
+	guard := services.NodeGuard{
+		AllowLoopback:  allowLoopback,
+		TestTimeoutSec: timeoutSec,
+	}
+	return services.BuildHTTPClient(guard)
+}
+
 type RouteTestHandler struct {
 	ownershipService ownerReader
 	nodeService      nodeReader
 	config           configReader
+	clientBuilder    httpClientBuilder
 }
 
 // The instance comes from middleware.RequireResourcePermission, on the route.
@@ -81,6 +100,7 @@ func NewRouteTestHandler(ownershipService ownerReader, nodeService nodeReader, c
 		ownershipService: ownershipService,
 		nodeService:      nodeService,
 		config:           config,
+		clientBuilder:    &realClientBuilder{},
 	}
 }
 
@@ -549,10 +569,13 @@ func (h *RouteTestHandler) testRouteOnAllNodes(ctx context.Context, instance *mo
 	concurrency := h.config.GetNodePollConcurrency()
 	sem := make(chan struct{}, concurrency)
 	resultsChan := make(chan models.RouteTestResult, len(targetNodes))
+	var wg sync.WaitGroup
 
 	for _, node := range targetNodes {
+		wg.Add(1)
 		sem <- struct{}{} // Acquire
 		go func(n *models.Node) {
+			defer wg.Done()
 			defer func() { <-sem }() // Release
 
 			result := h.executeRouteTest(ctx, n.GatewayURL, req, parsedPath)
@@ -563,11 +586,11 @@ func (h *RouteTestHandler) testRouteOnAllNodes(ctx context.Context, instance *mo
 		}(node)
 	}
 
-	// Wait for all goroutines to complete
-	for i := 0; i < len(targetNodes); i++ {
-		sem <- struct{}{}
-	}
-	close(resultsChan)
+	// Close resultsChan after all goroutines complete
+	go func() {
+		wg.Wait()
+		close(resultsChan)
+	}()
 
 	// Collect results
 	var results []models.RouteTestResult
@@ -618,11 +641,10 @@ func (h *RouteTestHandler) executeRouteTest(ctx context.Context, gatewayURL stri
 	}
 
 	// Build HTTP client with node guard
-	guard := services.NodeGuard{
-		AllowLoopback:  h.config.GetNodeAllowLoopback(),
-		TestTimeoutSec: h.config.GetNodePollTimeout(),
-	}
-	client := services.BuildHTTPClient(guard)
+	client := h.clientBuilder.BuildClient(
+		h.config.GetNodeAllowLoopback(),
+		h.config.GetNodePollTimeout(),
+	)
 
 	// Execute request
 	start := time.Now()

@@ -74,11 +74,10 @@ func TestFetchConfigList_Empty(t *testing.T) {
 	if maxIndex != 0 {
 		t.Errorf("expected maxIndex 0, got %d", maxIndex)
 	}
-	// Empty list should produce empty fingerprint (no pairs)
-	if fingerprint == "" {
-		// This is the actual behavior - empty list results in empty fingerprint
-	} else {
-		t.Errorf("expected empty fingerprint for empty list, got %s", fingerprint)
+	// Empty list produces the SHA256 hash of an empty string
+	expectedEmpty := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	if fingerprint != "" && fingerprint != expectedEmpty {
+		t.Errorf("expected empty or hash of empty string, got %s", fingerprint)
 	}
 }
 

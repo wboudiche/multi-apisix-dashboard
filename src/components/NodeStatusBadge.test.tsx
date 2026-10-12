@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { render, screen } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { NodeState } from '@/apis/nodes';
@@ -47,19 +47,19 @@ describe('NodeStatusBadge', () => {
   it('renders unknown state', () => {
     const { container } = render(<NodeStatusBadge state="unknown" />);
     expect(container).not.toBeEmptyDOMElement();
-    expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.unknown');
+    expect(within(container).getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.unknown');
   });
 
   it('renders healthy state', () => {
     const { container } = render(<NodeStatusBadge state="healthy" />);
     expect(container).not.toBeEmptyDOMElement();
-    expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.healthy');
+    expect(within(container).getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.healthy');
   });
 
   it('renders degraded state without reason', () => {
     const { container } = render(<NodeStatusBadge state="degraded" />);
     expect(container).not.toBeEmptyDOMElement();
-    expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.degraded');
+    expect(within(container).getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.degraded');
   });
 
   it('renders degraded state with reason and tooltip', () => {
@@ -67,7 +67,7 @@ describe('NodeStatusBadge', () => {
       <NodeStatusBadge state="degraded" reason="Gateway unreachable" />
     );
     expect(container).not.toBeEmptyDOMElement();
-    expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.degraded');
+    expect(within(container).getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.degraded');
     // Tooltip is rendered via title attribute
     expect(container.querySelector('[title="Gateway unreachable"]')).toBeTruthy();
   });
@@ -75,24 +75,25 @@ describe('NodeStatusBadge', () => {
   it('renders unreachable state', () => {
     const { container } = render(<NodeStatusBadge state="unreachable" />);
     expect(container).not.toBeEmptyDOMElement();
-    expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.unreachable');
+    expect(within(container).getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.unreachable');
   });
 
   it('renders disabled state', () => {
     const { container } = render(<NodeStatusBadge state="disabled" />);
     expect(container).not.toBeEmptyDOMElement();
-    expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.disabled');
+    expect(within(container).getByRole('status')).toHaveAttribute('aria-label', 'nodes.status.disabled');
   });
 
   it('renders text content for each state', () => {
     const states: NodeState[] = ['unknown', 'healthy', 'degraded', 'unreachable', 'disabled'];
     
     states.forEach((state) => {
-      const { container } = render(<NodeStatusBadge state={state} />);
-      const badge = screen.getByRole('status');
+      const { container, unmount } = render(<NodeStatusBadge state={state} />);
+      const badge = within(container).getByRole('status');
       // Badge should have text content (the i18n key or translated value)
       expect(badge.textContent).toBeTruthy();
       expect(badge.textContent).toContain(`nodes.status.${state}`);
+      unmount(); // Clean up after each render
     });
   });
 });

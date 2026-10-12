@@ -14,8 +14,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup,render, screen } from '@testing-library/react';
+import { afterEach,describe, expect, it, vi } from 'vitest';
 
 import type { RouteTestResultItem } from '@/apis/route-test';
 
@@ -29,30 +29,43 @@ vi.mock('react-i18next', () => ({
 }));
 
 // Mock Mantine components
-vi.mock('@mantine/core', () => ({
-  Alert: ({ children, title }: { children: React.ReactNode; title: string }) => (
+vi.mock('@mantine/core', () => {
+  const MockTable = ({ children }: { children: React.ReactNode }) => <table>{children}</table>;
+  MockTable.displayName = 'Table';
+  MockTable.Thead = ({ children }: { children: React.ReactNode }) => <thead>{children}</thead>;
+  MockTable.Thead.displayName = 'Table.Thead';
+  MockTable.Tbody = ({ children }: { children: React.ReactNode }) => <tbody>{children}</tbody>;
+  MockTable.Tbody.displayName = 'Table.Tbody';
+  MockTable.Tr = ({ children }: { children: React.ReactNode }) => <tr>{children}</tr>;
+  MockTable.Tr.displayName = 'Table.Tr';
+  MockTable.Th = ({ children }: { children: React.ReactNode }) => <th>{children}</th>;
+  MockTable.Th.displayName = 'Table.Th';
+  MockTable.Td = ({ children }: { children: React.ReactNode }) => <td>{children}</td>;
+  MockTable.Td.displayName = 'Table.Td';
+
+  const MockAlert = ({ children, title }: { children: React.ReactNode; title: string }) => (
     <div data-testid="divergence-alert" role="alert">
       <div>{title}</div>
       <div>{children}</div>
     </div>
-  ),
-  Badge: ({ children, color }: { children: React.ReactNode; color?: string }) => (
-    <span data-color={color}>{children}</span>
-  ),
-  Code: ({ children }: { children: React.ReactNode }) => <code>{children}</code>,
-  Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Stack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Table: ({ children }: { children: React.ReactNode }) => <table>{children}</table>,
-  'Table.Thead': ({ children }: { children: React.ReactNode }) => <thead>{children}</thead>,
-  'Table.Tbody': ({ children }: { children: React.ReactNode }) => <tbody>{children}</tbody>,
-  'Table.Tr': ({ children }: { children: React.ReactNode }) => <tr>{children}</tr>,
-  'Table.Th': ({ children }: { children: React.ReactNode }) => <th>{children}</th>,
-  'Table.Td': ({ children }: { children: React.ReactNode }) => <td>{children}</td>,
-  Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Tooltip: ({ children, label }: { children: React.ReactNode; label: string }) => (
-    <div title={label}>{children}</div>
-  ),
-}));
+  );
+  MockAlert.displayName = 'Alert';
+
+  return {
+    Alert: MockAlert,
+    Badge: ({ children, color }: { children: React.ReactNode; color?: string }) => (
+      <span data-color={color}>{children}</span>
+    ),
+    Code: ({ children }: { children: React.ReactNode }) => <code>{children}</code>,
+    Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    Stack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    Table: MockTable,
+    Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+    Tooltip: ({ children, label }: { children: React.ReactNode; label: string }) => (
+      <div title={label}>{children}</div>
+    ),
+  };
+});
 
 // Mock icons
 vi.mock('~icons/material-symbols/warning-outline', () => ({
@@ -60,6 +73,10 @@ vi.mock('~icons/material-symbols/warning-outline', () => ({
 }));
 
 describe('RouteTestResults', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   const mockResults: RouteTestResultItem[] = [
     {
       target: 'node',

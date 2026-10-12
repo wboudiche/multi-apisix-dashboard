@@ -104,7 +104,7 @@
     "fieldTypeHint": "标准：单一网关。解耦：控制平面管理独立的数据平面节点。",
     "typeStandard": "标准",
     "typeDecoupled": "解耦",
-    "decoupledHelp": "Admin API 地址必须指向集群的控制平面。数据平面节点将在"节点"标签页中单独管理。",
+    "decoupledHelp": "Admin API 地址必须指向集群的控制平面。数据平面节点将在节点标签页中单独管理。",
     "hasNodesError": "存在节点时无法切换为标准模式。请先删除所有节点。",
     "successTitle": "成功",
     "errorTitle": "错误",

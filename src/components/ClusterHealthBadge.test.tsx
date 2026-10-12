@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { render, screen } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ClusterHealth } from '@/apis/nodes';
@@ -49,7 +49,7 @@ describe('ClusterHealthBadge', () => {
   it('renders unknown state', () => {
     const { container } = render(<ClusterHealthBadge health="unknown" />);
     expect(container).not.toBeEmptyDOMElement();
-    const badge = screen.getByRole('status');
+    const badge = within(container).getByRole('status');
     expect(badge).toHaveAttribute('aria-label', 'nodes.clusterHealth.unknown');
     expect(badge.textContent).toContain('nodes.clusterHealth.unknown');
   });
@@ -57,7 +57,7 @@ describe('ClusterHealthBadge', () => {
   it('renders critical state', () => {
     const { container } = render(<ClusterHealthBadge health="critical" />);
     expect(container).not.toBeEmptyDOMElement();
-    const badge = screen.getByRole('status');
+    const badge = within(container).getByRole('status');
     expect(badge).toHaveAttribute('aria-label', 'nodes.clusterHealth.critical');
     expect(badge.textContent).toContain('nodes.clusterHealth.critical');
   });
@@ -65,7 +65,7 @@ describe('ClusterHealthBadge', () => {
   it('renders degraded state', () => {
     const { container } = render(<ClusterHealthBadge health="degraded" />);
     expect(container).not.toBeEmptyDOMElement();
-    const badge = screen.getByRole('status');
+    const badge = within(container).getByRole('status');
     expect(badge).toHaveAttribute('aria-label', 'nodes.clusterHealth.degraded');
     expect(badge.textContent).toContain('nodes.clusterHealth.degraded');
   });
@@ -73,7 +73,7 @@ describe('ClusterHealthBadge', () => {
   it('renders healthy state', () => {
     const { container } = render(<ClusterHealthBadge health="healthy" />);
     expect(container).not.toBeEmptyDOMElement();
-    const badge = screen.getByRole('status');
+    const badge = within(container).getByRole('status');
     expect(badge).toHaveAttribute('aria-label', 'nodes.clusterHealth.healthy');
     expect(badge.textContent).toContain('nodes.clusterHealth.healthy');
   });
@@ -82,10 +82,11 @@ describe('ClusterHealthBadge', () => {
     const states: ClusterHealth[] = ['unknown', 'critical', 'degraded', 'healthy'];
     
     states.forEach((health) => {
-      const { container } = render(<ClusterHealthBadge health={health} />);
-      const badge = screen.getByRole('status');
+      const { container, unmount } = render(<ClusterHealthBadge health={health} />);
+      const badge = within(container).getByRole('status');
       expect(badge.textContent).toBeTruthy();
       expect(badge.textContent?.length).toBeGreaterThan(0);
+      unmount(); // Clean up after each render
     });
   });
 });

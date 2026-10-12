@@ -218,3 +218,19 @@ func ValidateNodeConfig(cfg NodeConfig) error {
 
 	return nil
 }
+
+// GetNodePollConcurrency returns the node poll concurrency setting
+func (c *Config) GetNodePollConcurrency() int {
+	return c.Node.PollConcurrency
+}
+
+// GetNodeAllowLoopback returns whether loopback addresses are allowed for nodes
+func (c *Config) GetNodeAllowLoopback() bool {
+	return c.Node.AllowLoopback
+}
+
+// GetNodePollTimeout returns the node poll timeout in seconds
+func (c *Config) GetNodePollTimeout() int {
+	return c.Node.TestTimeoutSec
+}
+
