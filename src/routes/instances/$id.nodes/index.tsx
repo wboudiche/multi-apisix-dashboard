@@ -37,7 +37,7 @@ import {
 import { useForm } from '@mantine/form';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useParams } from '@tanstack/react-router';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import { useState } from 'react';
@@ -63,7 +63,7 @@ import IconWarning from '~icons/material-symbols/warning-outline';
 
 dayjs.extend(relativeTime);
 
-export const Route = createFileRoute('/instances/nodes/')({
+export const Route = createFileRoute('/instances/$id/nodes/')({
   component: NodesPage,
 });
 
@@ -75,8 +75,8 @@ function NodesPage() {
   const [editingNode, setEditingNode] = useState<NodeWithStatus | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<NodeWithStatus | null>(null);
 
-  // Get instance ID from route params (simplified - would need proper route setup)
-  const instanceId = ''; // TODO: Get from route params
+  // Get instance ID from route params
+  const { id: instanceId } = useParams({ from: '/instances/$id/nodes/' });
 
   // Fetch instance to check type
   const { data: instance } = useQuery({
