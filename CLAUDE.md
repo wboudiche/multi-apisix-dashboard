@@ -11,19 +11,24 @@ Two moving parts in this repo:
 - **`api/`** — Gin-based Go backend. Persists users/teams/instances/roles/labels/ownership in etcd under the `/apisix-dashboard` prefix. Proxies `/api/v1/apisix/admin/*` to whichever APISIX instance the request targets, attaching that instance's admin key server-side.
 - **`src/`** — React SPA (TanStack Router + Mantine + Ant Design Pro). The browser never sees an APISIX admin key — only JWTs from the Go backend.
 
-Package manager is **pnpm@10.10.0** (pinned). Node 22, Go 1.22+ (the toolchain auto-fetches the version `api/go.mod` declares; the workflows and the image build with the newest Go - `go-version: stable`, `golang:alpine` - and treat that line as a floor, which the `backend` job also builds with; no version is written anywhere else).
+Package manager is **pnpm@10.10.0** (pinned). Node 22, Go as declared in `api/go.mod` (currently `go 1.26.0`; the toolchain auto-fetches the version `api/go.mod` declares; the workflows and the image build with the newest Go - `go-version: stable`, `golang:alpine` - and treat that line as a floor, which the `backend` job also builds with; no version is written anywhere else).
 
 ## Commands
 
 ### Frontend
 
 ```sh
-pnpm dev          # vite dev server :5173 (proxies /apisix/admin/* and /api/* to :8086)
+pnpm dev          # vite dev server :5173 (proxies /apisix/admin/* and /api/* to the backend, see port note below)
 pnpm build        # tsc -b && vite build
 pnpm lint         # eslint --max-warnings=0
 pnpm lint:fix     # eslint --fix
+pnpm test         # vitest run (unit tests, *.test.ts(x) next to the code; excluded from tsconfig.app.json)
 pnpm e2e          # playwright test
 ```
+
+Single unit test: `pnpm test src/apis/nodes.test.ts` (add `-t '<name>'` to filter by test name).
+
+Vitest runs every file under `happy-dom` (`vitest.config.ts`). A test that reads files with `node:fs` and `new URL(..., import.meta.url)` needs a `// @vitest-environment node` line at the top, because happy-dom's `URL` global is not one `node:fs` accepts (see `src/config/locale-keys.test.ts`).
 
 Single E2E spec: `pnpm e2e e2e/tests/multi-instance.spec.ts` (`--headed`, `--debug`, `--ui` as needed).
 
@@ -41,7 +46,7 @@ Run the backend:
 PORT=8086 ETCD_ENDPOINTS=http://localhost:2379 ADMIN_PASSWORD=admin ./bin/api
 ```
 
-**Note:** the default `PORT` in `api/internal/config/config.go` is `8080`, but `vite.config.ts` proxies to `:8086`. Always export `PORT=8086` when running the backend for local dev — there's a config drift here worth fixing one day.
+**Port note:** the default `PORT` in `api/internal/config/config.go` is `8080`, but `vite.config.ts` proxies to a different port — `:8086` in the committed tree, `:9000` in the current working tree. Read the `target` in `vite.config.ts` and export the same `PORT` when running the backend. `api/start-backend.sh` (`go run` with `deploy/.env` loaded) does not set `PORT` unless `deploy/.env` does.
 
 ### Stack bring-up
 
@@ -98,7 +103,10 @@ api/
     │   ├── instance.go
     │   ├── ownership.go ← per-resource team ownership on each instance
     │   ├── label.go    ← label key/value catalog (+ _test.go); offered by the filter, not enforced on writes
-    │   └── overview.go ← cross-instance aggregation
+    │   ├── overview.go ← cross-instance aggregation
+    │   ├── node.go / node_poll.go / node_guard.go / cluster_health.go ← decoupled-mode DP supervision (see below)
+    ├── cache/          ← in-memory NodeStatusCache written by the node poller
+    ├── probe/          ← concurrency slots for user-triggered probes (the poller does not take them)
     ├── handlers/       ← HTTP layer (one per resource + proxy.go for APISIX passthrough)
     ├── middleware/
     │   ├── auth.go     ← Bearer JWT validation, sets userID/username/role on context
@@ -116,8 +124,12 @@ api/
 /ownership/<instanceID>/<resourceType>/<resourceID>
 /labels/<key>
 /roles/<name>
+/nodes/<instanceID>/<nodeID>                       ← DP nodes of a decoupled instance
+/nodes/<instanceID>/__idx_{name,url}/<sha1>        ← uniqueness index (holds the owning nodeID)
 /config/admin_initialized
 ```
+
+Anything that lists `/nodes/<instanceID>/` must skip `/__idx_` keys (`NodeService.ListNodes` does).
 
 **Static UI** — when `UI_DIR` is set the backend serves that directory under `/ui` (`handlers/spa.go`, registered as `NoRoute`); anything outside `/ui` stays a JSON 404. Unset in dev. The root `Dockerfile` builds the SPA and the binary into one image (`ghcr.io/wboudiche/multi-apisix-dashboard`, pushed by `.github/workflows/docker.yml` on `vX.Y.Z` tags); `deploy/docker-compose.yml` runs it with etcd and two APISIX.
 
@@ -254,6 +266,46 @@ A pull request opened by Dependabot takes its header from `.github/dependabot.ym
 - **Resource-type RBAC** is enforced in `handlers/proxy.go` via `models.HasResourcePermission(effRole, resourceType, "read"|"write")`. A `developer` is limited to the resource types in `models.RolePermissions[RoleDeveloper]` (routes/services/upstreams/consumers/consumer_groups/stream_routes); they cannot write to `ssls`, `global_rules`, `plugin_configs`, `secrets`, etc. Keep the role-table in `models.go` aligned with APISIX path segments (plural where APISIX is plural).
 - **Two axios instances**: `req` for APISIX resource calls, `apiClient` for `/api/v1/*` calls to the Go backend. Mixing them up means the wrong headers (or no JWT) on a request — easy to do, hard to spot.
 
+## Decoupled mode: Data Plane node supervision
+
+The authoritative design is `docs/spec-dp-node-supervision-v3.0-FINAL.md` (French); code comments cite it as `spec v3.0 §x.y`. Read the relevant section before changing behavior.
+
+**Model.** `Instance.Type` is `standard` or `decoupled`; an empty value means `standard` (`instanceTypeOfInstance` in `services/node.go`). In decoupled mode the **CP** is registered as the instance (Admin API + key; `instance.control_api_url` points at the CP). DPs have no Admin API and never self-register, so the operator **declares** them as `Node`s under that instance (`control_api_url` required, `gateway_url` optional). Nodes can only be created on a decoupled instance (`ErrNodeOnStandardInstance`), up to `NODE_MAX_PER_INSTANCE`.
+
+**Supervision is strictly read-only.** The backend only reads DP Control APIs (`/v1/healthcheck`, `/v1/routes|services|upstreams`, `/v1/schema`). Never add a write to a Control API: it is unauthenticated.
+
+**Flow:**
+
+```
+NodePoller (services/node_poll.go), started in cmd/main.go
+  ├─ re-scans instances every NODE_POLL_INTERVAL, starts one goroutine per decoupled instance
+  └─ per instance, three tickers:
+       poll   (NODE_POLL_INTERVAL, 30s)   → Control API reachability + gateway traffic probe → node state
+       sync   (NODE_SYNC_INTERVAL, 60s)   → config fingerprints vs CP Admin API (fallback: largest agreeing node group)
+       schema (NODE_SCHEMA_INTERVAL, 5m)  → plugin schema fingerprint
+           ↓ writes (merging only its own sections)
+  cache.NodeStatusCache (in memory, key "<instanceID>/<nodeID>"; empty after a restart until the first cycle)
+           ↓ read by
+  handlers/node.go (Nodes page) · services/cluster_health.go → overview (cluster_health + read-only Nodes[] per CP row)
+```
+
+- The overview gets the poller's cache through `overviewService.WithNodeSupervision(...)` in `main.go`. Node handlers receive the poller as a `NodeProber`, and `ProbeNodeNow` runs right after a create, a URL change or a re-enable.
+- Node states are `unknown | healthy | degraded | unreachable | disabled`. `degraded` carries a `degraded_reason` (`control_api_down` / `gateway_down`). `cluster_health` (`healthy | degraded | critical | unknown | absent`) is separate from the instance `status` enum, which stays `Connected | Disconnected | Unknown`. `critical` means no node has its traffic channel `up`.
+- Disabled nodes (`Enabled=false`) are neither probed nor counted. Their last-known sections stay readable, and `disabled_reminder` is computed server-side after `NODE_DISABLE_REMINDER_DAYS`.
+- Uniqueness of name (case-insensitive) and normalized URL is enforced through etcd `PutJSONIfAbsent` index keys, not by scanning. A conflict returns `NodeConflictError`, which names the conflicting node. `NodeService` depends on the `NodeStore` interface so tests can run against an in-memory fake (`NewNodeServiceWithStore`).
+- `Node.Enabled` (bool) replaced the older `status: "active"|"disabled"` string, and there is no read-time migration: a node stored before that change reads as disabled. The handler defaults an omitted `enabled` to `true` on create and leaves it unchanged on update.
+- **RBAC:** the node endpoints (`/api/v1/instances/:id/nodes...`) are `super_admin` only. Other roles see node states only through the overview, which carries no URLs and no actions.
+- **SSRF guard:** node URLs pass through `node_guard.go` (`ValidateNodeURL`), which blocks loopback/private targets unless `NODE_ALLOW_LOOPBACK=true`. Local dev and e2e need that flag because their DPs are on `127.0.0.1`.
+- Each backend replica polls every node, so N replicas put N× the load on the DPs.
+
+**Frontend:** node types in `src/apis/nodes.ts`, the Nodes page in `src/routes/instances/$id.nodes/` (the drawer is `-NodeDrawer.tsx`: TanStack Router's file-based routing ignores `-`-prefixed files, so a component file sitting in a route folder must keep the prefix), badges in `NodeStatusBadge` / `ConfigSyncBadge`, and the expandable CP rows in `src/routes/overview/index.tsx`.
+
+**Test stacks for decoupled mode:**
+- `deploy/start-test.sh build|up|down|logs|clean` runs `deploy/docker-compose.test.yml` and needs `deploy/.env` with a `JWT_SECRET`. It brings up the dashboard on `:8080`, a standard APISIX (`:9080`/`:9180`), a CP (`:9081`/`:9181`) and two DPs (traffic `:9082`/`:9083`, Control API `:9091`/`:9092`). Register `http://apisix_cp:9180` as a Decoupled instance, then add the DPs as `http://apisix_dp{1,2}:9090`.
+- `docker compose -f docker-compose.yml -f docker-compose.decoupled.yml up -d` (in `deploy/`) adds a CP and two DPs to the regular deploy stack. Never rename that file to `docker-compose.override.yml`: compose would load it on every plain `up`, and it turns `NODE_ALLOW_LOOPBACK` on.
+- The CP and DP APISIX configs are `deploy/apisix/apisix_cp_conf.yml` and `deploy/apisix/apisix_dp_conf.yml`.
+- `e2e/phase4-test-env/` is a self-contained Playwright environment (its own compose, `setup.sh` and `run-tests.sh`) for the Phase 4 acceptance tests. It expects the backend on `:9000` and Vite on `:5173`. Its global setup wipes `/apisix-dashboard/` in the `phase4-etcd` container and restarts this checkout's backend. Only suites 01–02 are tracked. Drafts 03–07 are git-ignored because they target selectors the UI does not have.
+
 ## Phase 4: Route Testing per Node
 
 **Diagnostic use case**: Operators use this feature to identify which data-plane node has a propagation failure — a route that works on some DP nodes but not others in decoupled (CP+DP) mode.
@@ -321,7 +373,7 @@ When `target` is absent, the endpoint returns the **original single-result shape
 - `src/components/RouteTestTargetSelector.tsx` — target selection UI (instance/node/all_nodes)
 - `src/components/RouteTestResults.tsx` — results table with divergence banner
 - `src/components/page/RouteTestDrawer.tsx` — integration into route test drawer
-- `src/routes/instances/$id.nodes/NodeDrawer.tsx` — test propagation hint for drift state
+- `src/routes/instances/$id.nodes/-NodeDrawer.tsx` — test propagation hint for drift state
 
 **E2E Tests**:
 - `e2e/tests/route-test-per-node.spec.ts` — end-to-end test coverage
