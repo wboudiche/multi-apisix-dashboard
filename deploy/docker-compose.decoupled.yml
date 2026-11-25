@@ -1,0 +1,89 @@
+# Override pour ajouter une instance APISIX en mode decoupled (Control Plane) + Data Planes
+# Usage: docker compose -f docker-compose.yml -f docker-compose.decoupled.yml up -d
+# Not named docker-compose.override.yml on purpose: compose would load it on every
+# plain `docker compose up`, and it turns NODE_ALLOW_LOOPBACK on.
+
+services:
+  # Control Plane (CP) pour le mode decoupled
+  apisix_cp:
+    image: apache/apisix:3.16.0-debian
+    restart: unless-stopped
+    environment:
+      # Prefix etcd dédié pour le CP
+      APISIX_ETCD_PREFIX: /apisix_cp
+      # Activer le mode decoupled (le CP n'a pas besoin de servir du trafic)
+      APISIX_DECOUPLED_MODE: "true"
+    volumes:
+      - ./apisix/apisix_cp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
+    networks:
+      - dashboard
+    depends_on:
+      etcd:
+        condition: service_healthy
+
+  # Data Plane 1 (DP1) associé au CP
+  apisix_dp1:
+    image: apache/apisix:3.16.0-debian
+    restart: unless-stopped
+    environment:
+      # Même prefix etcd que le CP pour partager la config
+      APISIX_ETCD_PREFIX: /apisix_cp
+      # Activer la Control API pour la supervision
+      APISIX_CONTROL_ENABLE: "true"
+      # Mode decoupled: ce DP ne gère pas l'Admin API
+      APISIX_DECOUPLED_MODE: "true"
+    volumes:
+      - ./apisix/apisix_dp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
+    networks:
+      - dashboard
+    depends_on:
+      etcd:
+        condition: service_healthy
+      apisix_cp:
+        condition: service_started
+
+  # Data Plane 2 (DP2) associé au CP
+  apisix_dp2:
+    image: apache/apisix:3.16.0-debian
+    restart: unless-stopped
+    environment:
+      APISIX_ETCD_PREFIX: /apisix_cp
+      APISIX_CONTROL_ENABLE: "true"
+      APISIX_DECOUPLED_MODE: "true"
+    volumes:
+      - ./apisix/apisix_dp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
+    networks:
+      - dashboard
+    depends_on:
+      etcd:
+        condition: service_healthy
+      apisix_cp:
+        condition: service_started
+
+  # Dashboard: ajouter les variables pour la supervision des nœuds
+  dashboard:
+    environment:
+      # Variables pour la supervision des nœuds (Phase 1-4)
+      NODE_POLL_INTERVAL: "10s"
+      NODE_SYNC_INTERVAL: "15s"
+      NODE_SCHEMA_INTERVAL: "5m"
+      NODE_POLL_TIMEOUT: "3s"
+      NODE_POLL_CONCURRENCY: "10"
+      NODE_MAX_BODY_BYTES: "8388608"  # 8 MiB
+      NODE_DRIFT_CONFIRMATIONS: "1"    # 1 cycle pour les tests
+      NODE_MAX_PER_INSTANCE: "50"
+      NODE_DISABLE_REMINDER_DAYS: "1" # 1 jour pour les tests
+      NODE_ALLOW_LOOPBACK: "true"      # Autoriser loopback pour les tests locaux
+      NODE_BLOCKED_CIDRS: "169.254.0.0/16,fe80::/10,fd00:ec2::254,0.0.0.0/8"

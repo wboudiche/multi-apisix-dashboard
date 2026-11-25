@@ -1,0 +1,32 @@
+#
+# Licensed to the Apache Software Foundation (ASF)
+#
+
+# APISIX Standard Instance 1 Configuration
+# Mode: Traditional (etcd + gateway colocated)
+
+deployment:
+  role: traditional
+  role_traditional:
+    config_provider: etcd
+  
+  admin:
+    admin_key:
+      - name: admin
+        key: edd1c9f034335f136f87ad84b625c8f1
+        role: admin
+    allow_admin:
+      - 0.0.0.0/0
+
+  etcd:
+    host:
+      - "http://etcd:2379"
+    prefix: /apisix-standard-1
+    timeout: 30
+
+apisix:
+  node_listen: 9080
+  enable_control: true
+  control:
+    ip: 0.0.0.0
+    port: 9090

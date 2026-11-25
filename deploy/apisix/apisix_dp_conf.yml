@@ -1,0 +1,31 @@
+#
+# Configuration pour les Data Planes (DPs) en mode decoupled
+# - Admin API désactivée (les DPs n'ont pas d'Admin API)
+# - Control API activée (pour la supervision par le dashboard)
+# - etcd partagé avec le Control Plane
+#
+apisix:
+  node_listen: 9080  # Port pour le trafic (les DPs servent le trafic)
+  enable_ipv6: false
+  
+  # Activer la Control API pour les DPs (port 9090, accessible par le dashboard)
+  control:
+    ip: 0.0.0.0
+    port: 9090
+    enabled: true  # Activé pour les DPs
+  
+  # Mode decoupled: les DPs servent le trafic mais n'ont pas d'Admin API
+  proxy_mode: http
+  
+  deployment:
+    # Désactiver l'Admin API pour les DPs (pas d'accès admin)
+    admin:
+      allow_admin: []  # Aucune IP autorisée pour l'Admin API
+      admin_key: []    # Aucune clé admin
+    
+    # etcd: même prefix que le CP pour partager la config
+    etcd:
+      host:
+        - http://etcd:2379
+      prefix: /apisix_cp
+      timeout: 30
