@@ -378,7 +378,7 @@ func (h *RouteTestHandler) testRouteTargeted(c *gin.Context, instance *models.In
 		}
 
 		// Check if node is enabled - 409 as per spec
-		if node.Status == "disabled" {
+		if !node.Enabled {
 			c.JSON(http.StatusConflict, gin.H{
 				"error": "node is disabled",
 				"code":  models.ErrorCodeNodeDisabled,
@@ -553,7 +553,7 @@ func (h *RouteTestHandler) testRouteOnAllNodes(ctx context.Context, instance *mo
 	// Filter to enabled nodes with gateway_url
 	var targetNodes []*models.Node
 	for _, node := range nodes {
-		if node.Status == "active" && node.GatewayURL != "" {
+		if node.Enabled && node.GatewayURL != "" {
 			targetNodes = append(targetNodes, node)
 		}
 	}

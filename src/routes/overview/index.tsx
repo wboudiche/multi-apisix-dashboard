@@ -16,7 +16,6 @@
  */
 
 import {
-  Anchor,
   Badge,
   Box,
   Button,
@@ -36,21 +35,24 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { createFileRoute, Link } from '@tanstack/react-router';
-import { type FC, useCallback, useEffect, useState } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
+import dayjs from 'dayjs';
+import { type FC, Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { InstanceHealth } from '@/apis/instances';
+import type { InstanceHealth, InstanceNodeHealth } from '@/apis/instances';
+import type { NodeState } from '@/apis/nodes';
 import { overviewApi,type OverviewData } from '@/apis/overview';
 import { ClusterHealthBadge } from '@/components/ClusterHealthBadge';
+import { NodeStatusBadge } from '@/components/NodeStatusBadge';
 import { healthReason } from '@/config/health-reason';
-import { usePermission } from '@/hooks/usePermission';
 import { describeError } from '@/utils/api-error';
 import IconActivity from '~icons/material-symbols/activity-zone-outline';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
 import IconServer from '~icons/material-symbols/dns-outline';
 import IconError from '~icons/material-symbols/error-outline';
 import IconUpstream from '~icons/material-symbols/hub-outline';
+import IconChevronDown from '~icons/material-symbols/keyboard-arrow-down';
 import IconRefresh from '~icons/material-symbols/refresh';
 import IconRoute from '~icons/material-symbols/route-outline';
 import IconService from '~icons/material-symbols/settings-suggest-outline';
@@ -75,9 +77,69 @@ const RefreshBadge: FC<{ health: InstanceHealth }> = ({ health }) => {
 
 const Overview = () => {
   const { t } = useTranslation();
-  const { isSuperAdmin } = usePermission();
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
+  // Expanded CP rows: which decoupled instances currently show their nodes
+  // underneath (spec v3.0 §6.9 — the overview's read-only node table).
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  const toggleExpanded = (instanceID: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(instanceID)) {
+        next.delete(instanceID);
+      } else {
+        next.add(instanceID);
+      }
+      return next;
+    });
+  };
+
+  // Label helpers with the keys written in full at each site (the repo's i18n
+  // rule bans dynamic keys). A state the code does not know reads as a dash.
+  const gatewayStateLabel = (state?: string): string => {
+    switch (state) {
+      case 'up': return t('nodes.status.up');
+      case 'down': return t('nodes.status.down');
+      case 'tls_error': return t('nodes.status.tls_error');
+      case 'not_configured': return t('nodes.status.not_configured');
+      default: return '—';
+    }
+  };
+
+  const configStateLabel = (state?: string): string => {
+    switch (state) {
+      case 'in_sync': return t('nodes.configSync.in_sync');
+      case 'drift_pending': return t('nodes.configSync.drift_pending');
+      case 'drift': return t('nodes.configSync.drift');
+      case 'too_large': return t('nodes.configSync.too_large');
+      case 'na': return t('nodes.configSync.na');
+      case 'unknown': return t('nodes.configSync.unknown');
+      default: return '—';
+    }
+  };
+
+  const pluginsStateLabel = (state?: string): string => {
+    switch (state) {
+      case 'same': return t('nodes.plugins.same');
+      case 'different': return t('nodes.plugins.different');
+      case 'na': return t('nodes.plugins.na');
+      case 'unknown': return t('nodes.plugins.unknown');
+      default: return '—';
+    }
+  };
+
+  // Friendly name of the deployment type (spec v3.0 §3.7): "Standard" for a
+  // single/traditional gateway, "Multi-Node" for a decoupled instance whose
+  // Control Plane manages several Data Plane nodes. An instance an older
+  // backend sends no type for reads as a dash.
+  const instanceTypeLabel = (type?: string): string => {
+    switch (type) {
+      case 'standard': return t('overview.typeStandard');
+      case 'decoupled': return t('overview.typeMultiNode');
+      default: return '—';
+    }
+  };
 
   const fetchOverview = useCallback(async (forceRefresh = false) => {
     setLoading(true);
@@ -249,6 +311,7 @@ const Overview = () => {
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('overview.columnInstance')}</Table.Th>
+                  <Table.Th>{t('overview.columnInstanceType')}</Table.Th>
                   <Table.Th>{t('overview.columnConnectivity')}</Table.Th>
                   <Table.Th>{t('overview.columnClusterHealth')}</Table.Th>
                   <Table.Th>{t('overview.columnLastCheck')}</Table.Th>
@@ -256,11 +319,38 @@ const Overview = () => {
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {data?.all_instances.map((inst, index) => (
-                  <Table.Tr key={inst.instance_id} className={`stagger-${(index % 5) + 1}`}>
+                {data?.all_instances.map((inst, index) => {
+                  const expandable = !!inst.nodes && inst.nodes.length > 0;
+                  const isOpen = expanded.has(inst.instance_id);
+                  return (
+                  <Fragment key={inst.instance_id}>
+                  <Table.Tr
+                    className={`stagger-${(index % 5) + 1}${expandable ? ' overview-cp-row' : ''}`}
+                    onClick={expandable ? () => toggleExpanded(inst.instance_id) : undefined}
+                    style={expandable ? { cursor: 'pointer' } : undefined}
+                  >
                     <Table.Td>
-                      <Text fw={600} size="sm">{inst.name}</Text>
-                      <Text size="10px" ff="monospace" c="dimmed">{inst.instance_id}</Text>
+                      <Group gap="xs" wrap="nowrap">
+                        {expandable && (
+                          <IconChevronDown
+                            width="16"
+                            height="16"
+                            style={{
+                              transition: 'transform 150ms ease',
+                              transform: isOpen ? 'rotate(180deg)' : 'none',
+                              flexShrink: 0,
+                              color: 'var(--mantine-color-dimmed)',
+                            }}
+                          />
+                        )}
+                        <Box>
+                          <Text fw={600} size="sm">{inst.name}</Text>
+                          <Text size="10px" ff="monospace" c="dimmed">{inst.instance_id}</Text>
+                        </Box>
+                      </Group>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm">{instanceTypeLabel(inst.type)}</Text>
                     </Table.Td>
                     <Table.Td>
                       {/* Three states, not two: a gateway the refresh did not
@@ -290,12 +380,14 @@ const Overview = () => {
                       </Group>
                     </Table.Td>
                     <Table.Td>
-                      {/* Node health summary for decoupled instances - visible to ALL roles */}
+                      {/* Node health summary for decoupled instances - visible to ALL roles. */}
+                      {/* One line: the cluster state, then the node count in
+                          parentheses, e.g. "Healthy (2/2 nodes · 1 disabled)". */}
                       {inst.cluster_health && inst.cluster_health !== 'absent' ? (
-                        <Stack gap="xs">
+                        <Group gap="xs" wrap="nowrap">
                           <ClusterHealthBadge health={inst.cluster_health} />
                           <Text size="xs" c="dimmed">
-                            {inst.node_disabled_count && inst.node_disabled_count > 0
+                            ({inst.node_disabled_count && inst.node_disabled_count > 0
                               ? t('nodes.instance.clusterSummary', {
                                   active: inst.nodes_healthy ?? 0,
                                   total: inst.nodes_active_count ?? 0,
@@ -305,19 +397,9 @@ const Overview = () => {
                                   active: inst.nodes_healthy ?? 0,
                                   total: inst.nodes_active_count ?? 0,
                                 })}
+                            )
                           </Text>
-                          {/* Manage nodes link - only visible to super_admin */}
-                          {isSuperAdmin && (
-                            <Anchor
-                              component={Link}
-                              to="/instances/$id/nodes"
-                              params={{ id: inst.instance_id }}
-                              size="xs"
-                            >
-                              {t('nodes.instance.manageNodes')} →
-                            </Anchor>
-                          )}
-                        </Stack>
+                        </Group>
                       ) : (
                         <Text size="xs" c="dimmed">—</Text>
                       )}
@@ -331,7 +413,81 @@ const Overview = () => {
                       <RefreshBadge health={inst} />
                     </Table.Td>
                   </Table.Tr>
-                ))}
+                  {isOpen && inst.nodes && (
+                    <Table.Tr key={`${inst.instance_id}-nodes`}>
+                      <Table.Td colSpan={6} p={0} style={{ backgroundColor: 'var(--mantine-color-gray-0)' }}>
+                        <Box px="md" py="sm">
+                          <Text size="xs" fw={600} c="dimmed" tt="uppercase" mb={4}>
+                            {t('nodes.overview.clusterNodes')}
+                          </Text>
+                          <Table verticalSpacing={4} horizontalSpacing="sm" fz="xs">
+                            <Table.Thead>
+                              <Table.Tr>
+                                <Table.Th>{t('nodes.columnName')}</Table.Th>
+                                <Table.Th>{t('nodes.columnState')}</Table.Th>
+                                <Table.Th>{t('nodes.columnGateway')}</Table.Th>
+                                <Table.Th>{t('nodes.columnConfig')}</Table.Th>
+                                <Table.Th>{t('nodes.columnPlugins')}</Table.Th>
+                              </Table.Tr>
+                            </Table.Thead>
+                            <Table.Tbody>
+                              {inst.nodes.map((node: InstanceNodeHealth) => (
+                                <Table.Tr
+                                  key={node.id}
+                                  style={node.enabled ? undefined : { opacity: 0.55 }}
+                                >
+                                  <Table.Td>
+                                    <Text size="sm" fw={500} c={node.enabled ? undefined : 'dimmed'}>
+                                      {node.name}
+                                    </Text>
+                                    {!node.enabled && node.disabled_at && (
+                                      <Text size="10px" c="dimmed">
+                                        {t('nodes.disabledSince', {
+                                          date: new Date(node.disabled_at).toLocaleDateString(),
+                                        })}
+                                      </Text>
+                                    )}
+                                    {node.disabled_reminder && (
+                                      <Text size="10px" c="orange">
+                                        ⚠ {t('nodes.drawer.disabledReminder', {
+                                          days: node.disabled_at
+                                            ? dayjs().diff(dayjs(node.disabled_at), 'day')
+                                            : 0,
+                                        })}
+                                      </Text>
+                                    )}
+                                  </Table.Td>
+                                  <Table.Td>
+                                    <NodeStatusBadge state={node.state as NodeState} reason={node.degraded_reason} />
+                                  </Table.Td>
+                                  <Table.Td>
+                                    {node.enabled ? (
+                                      <Text size="sm">{gatewayStateLabel(node.gateway_state)}</Text>
+                                    ) : (
+                                      <Text size="sm" c="dimmed">—</Text>
+                                    )}
+                                  </Table.Td>
+                                  <Table.Td>
+                                    <Text size="sm">
+                                      {node.enabled ? configStateLabel(node.config_state) : '—'}
+                                    </Text>
+                                  </Table.Td>
+                                  <Table.Td>
+                                    <Text size="sm">
+                                      {node.enabled ? pluginsStateLabel(node.plugins_state) : '—'}
+                                    </Text>
+                                  </Table.Td>
+                                </Table.Tr>
+                              ))}
+                            </Table.Tbody>
+                          </Table>
+                        </Box>
+                      </Table.Td>
+                    </Table.Tr>
+                  )}
+                  </Fragment>
+                  );
+                })}
               </Table.Tbody>
             </Table>
           </Paper>

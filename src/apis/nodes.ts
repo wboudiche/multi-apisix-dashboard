@@ -24,7 +24,6 @@ import { apiClient } from './client';
 export type NodeState = 'unknown' | 'healthy' | 'degraded' | 'unreachable' | 'disabled';
 export type ConfigSyncState = 'unknown' | 'in_sync' | 'drift_pending' | 'drift' | 'too_large' | 'na';
 export type GatewayState = 'up' | 'down' | 'tls_error' | 'not_configured' | 'unknown';
-export type BackendsState = 'measured' | 'not_measured' | 'not_configured';
 export type PluginSyncState = 'same' | 'different' | 'na' | 'unknown';
 export type ClusterHealth = 'absent' | 'unknown' | 'critical' | 'degraded' | 'healthy';
 
@@ -67,11 +66,6 @@ export type NodeStatusCache = {
     max_index_upstreams: number;
     behind?: boolean;
     ahead?: boolean;
-  };
-  health: {
-    backends_state: BackendsState;
-    backends_healthy: number;
-    backends_total: number;
   };
   plugins: {
     state: PluginSyncState;

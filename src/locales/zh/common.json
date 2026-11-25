@@ -97,13 +97,13 @@
     "fieldAdminKeyHintNew": "认证所需的 X-API-Key",
     "fieldAdminKeyPlaceholder": "输入 Admin 密钥",
     "fieldGatewayUrl": "网关地址",
-    "fieldGatewayUrlHint": "APISIX 网关的访问地址（用于路由测试）",
+    "fieldGatewayUrlHint": "可选：流量的公共入口点，用于路由测试。标准模式：你的网关。解耦模式：Data Plane 前面的负载均衡器，或一个代表性 Data Plane（绝不是 Control Plane，因为它不提供流量）。没有则留空。",
     "fieldControlUrl": "Control API 地址",
     "fieldControlUrlHint": "此网关提供 APISIX Control API 的地址（如果开放）。用于读取上游健康状态。APISIX 默认将其绑定到本地回环且不带任何认证，因此对外开放是一个需要慎重的选择。若未开放请留空。",
     "fieldType": "部署类型",
-    "fieldTypeHint": "标准：单一网关。解耦：控制平面管理独立的数据平面节点。",
+    "fieldTypeHint": "标准：单一网关。多节点（解耦）：控制平面管理独立的数据平面节点。",
     "typeStandard": "标准",
-    "typeDecoupled": "解耦",
+    "typeDecoupled": "多节点（解耦）",
     "decoupledHelp": "Admin API 地址必须指向集群的控制平面。数据平面节点将在节点标签页中单独管理。",
     "hasNodesError": "存在节点时无法切换为标准模式。请先删除所有节点。",
     "successTitle": "成功",
@@ -123,10 +123,13 @@
     "addInstance": "添加实例",
     "createInstance": "创建实例",
     "columnName": "名字",
+    "columnInstanceType": "实例类型",
     "columnAdminUrl": "Admin API 地址",
     "columnEnabled": "已启用",
     "columnConnectivity": "连通性",
     "columnActiveManager": "当前管理",
+    "activeManagerHint": "选择 Routes、Services 和 Upstreams 页面操作的实例。与启用/禁用无关。",
+    "disabledCannotManage": "此实例已被禁用，无法选择进行管理。请先重新启用。",
     "enabled": "已启用",
     "disabled": "已禁用",
     "connected": "已连接",
@@ -811,7 +814,6 @@
         "unsafeMethod": "测试所有节点时仅允许 GET、HEAD 和 OPTIONS"
       },
       "results": {
-        "title": "测试结果",
         "target": "目标",
         "node": "节点",
         "status": "状态",
@@ -903,7 +905,9 @@
     },
     "error": {
       "submitFailed": "提交失败",
-      "tryAgain": "请检查配置后重试"
+      "tryAgain": "请检查配置后重试",
+      "required": "This field is required",
+      "invalidUrl": "Invalid URL. Must be http:// or https://"
     },
     "draft": {
       "restored": "已恢复上次会话的草稿",
@@ -964,7 +968,13 @@
       "lengthExactly_other": "长度必须为 {{count}} 个字符",
       "tooFewItems_other": "至少需要 {{count}} 项",
       "tooManyItems_other": "最多只能有 {{count}} 项",
-      "itemsExactly_other": "必须正好有 {{count}} 项"
+      "itemsExactly_other": "必须正好有 {{count}} 项",
+      "tooShort_one": "Must be at least {{count}} character long",
+      "tooLong_one": "Must be at most {{count}} character long",
+      "lengthExactly_one": "Must be exactly {{count}} character long",
+      "tooFewItems_one": "Must have at least {{count}} item",
+      "tooManyItems_one": "Must have at most {{count}} item",
+      "itemsExactly_one": "Must have exactly {{count}} item"
     }
   },
   "globalRules": {
@@ -1340,6 +1350,9 @@
     "columnClusterHealth": "集群健康",
     "columnLastCheck": "上次检查",
     "columnDiagnostic": "诊断",
+    "columnInstanceType": "实例类型",
+    "typeStandard": "Standard",
+    "typeMultiNode": "Multi-Node",
     "logError": "错误",
     "stable": "稳定",
     "loadFailedTitle": "错误",
@@ -1350,7 +1363,6 @@
     "title": "数据平面节点",
     "addNode": "添加节点",
     "editNode": "编辑节点",
-    "deleteNode": "删除节点",
     "noNodes": "未配置节点",
     "noNodesBody": "添加数据平面节点以监控其健康状况和配置同步。",
     "decoupledOnly": "节点仅适用于解耦实例",
@@ -1359,10 +1371,13 @@
       "healthy": "健康",
       "degraded": "降级",
       "unreachable": "不可达",
-      "disabled": "已禁用"
+      "disabled": "已禁用",
+      "up": "Up",
+      "down": "Down",
+      "tls_error": "ERROR",
+      "not_configured": "Not Configured"
     },
     "clusterHealth": {
-      "absent": "无集群",
       "unknown": "验证中",
       "critical": "严重",
       "degraded": "降级",
@@ -1375,11 +1390,6 @@
       "too_large": "过大",
       "na": "不适用",
       "unknown": "未知"
-    },
-    "backends": {
-      "measured": "{{healthy}}/{{total}} 健康",
-      "notMeasured": "尚无流量",
-      "notConfigured": "未配置健康检查"
     },
     "plugins": {
       "same": "相同",
@@ -1395,45 +1405,55 @@
       "controlApiUrl": "控制 API URL",
       "controlApiUrlHint": "此节点的控制 API 可访问的 URL",
       "gatewayUrl": "网关 URL",
-      "gatewayUrlHint": "可选：此节点的网关可访问的 URL",
+      "gatewayUrlHint": "推荐：此节点网关提供流量服务的 URL（数据平面网关，而非控制 API）。它使仪表板能够检查流量通道并在此节点上运行路由测试。若为空，则不会监控流量通道。",
       "enabled": "已启用",
       "enabledHint": "已禁用的节点不会被监控",
       "disableWarning": "此节点将不再被监控或计入集群健康状况。",
-      "enableWarning": "此节点将纳入监控和健康检查。"
+      "enableWarning": "此节点将纳入监控和健康检查。",
+      "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed"
     },
     "drawer": {
       "general": "常规",
       "state": "状态",
       "config": "配置同步",
-      "backends": "后端",
       "plugins": "插件",
       "metadata": "元数据",
       "controlApi": "控制 API",
       "gateway": "网关",
       "reachable": "可达",
-      "latency": "延迟",
       "lastChecked": "最后检查",
       "routes": "路由",
       "services": "服务",
       "upstreams": "上游",
-      "overall": "总体",
       "driftTypes": "漂移类型",
       "driftCycles": "周期",
       "behind": "落后",
       "ahead": "领先",
       "lastError": "最后错误",
-      "disabledSince": "自 {{date}} 起禁用",
       "disabledReminder": "已禁用 {{days}} 天",
-      "testPropagationHint": "要测试传播，请使用路由测试抽屉并选择"所有节点"。"
+      "testPropagationHint": "要测试传播，请使用路由测试抽屉并选择\"所有节点\"。",
+      "overallState": "Overall State",
+      "overallConfig": "Overall Config",
+      "name": "Name",
+      "description": "Description",
+      "controlApiUrl": "Control API URL",
+      "gatewayUrl": "Gateway URL",
+      "enabled": "Enabled",
+      "enabledYes": "Yes",
+      "enabledNo": "No",
+      "createdAt": "Created at",
+      "updatedAt": "Updated at",
+      "unreachable": "Unreachable",
+      "pluginState": "Plugin State",
+      "schemaFingerprint": "Schema Fingerprint",
+      "cycles": "{{count}} cycle(s)",
+      "disabledAt": "Disabled at"
     },
     "conflicts": {
-      "duplicateName": "此实例中已存在名为"{{name}}"的节点。",
-      "duplicateUrl": "此控制 API URL 已被节点"{{name}}"使用。",
-      "limitReached": "已达到每个实例 {{limit}} 个节点的上限。",
-      "nodeDisabled": "此节点已禁用。"
+      "duplicateName": "此实例中已存在名为\"{{name}}\"的节点。",
+      "duplicateUrl": "此控制 API URL 已被节点\"{{name}}\"使用。"
     },
     "instance": {
-      "decoupled": "解耦",
       "clusterSummary": "{{active}}/{{total}} 节点 · {{disabled}} 已禁用",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} 节点",
       "manageNodes": "管理节点"
@@ -1443,13 +1463,12 @@
     "columnGateway": "网关",
     "columnState": "状态",
     "columnConfig": "配置",
-    "columnBackends": "后端",
     "columnPlugins": "插件",
     "columnActions": "操作",
     "actionEdit": "编辑",
     "actionDelete": "删除",
     "actionTest": "测试连接",
-    "deleteTitle": "删除节点"{{name}}"？",
+    "deleteTitle": "删除节点\"{{name}}\"？",
     "deleteConfirm": "此节点将从监控中移除。数据平面本身将继续运行。",
     "deleteSuccess": "节点已成功删除",
     "deleteFailed": "删除节点失败",
@@ -1459,9 +1478,9 @@
     "updateFailed": "更新节点失败",
     "testSuccess": "连接测试成功",
     "testFailed": "连接测试失败",
-    "connectionWarning": "节点已保存但连接测试失败：{{warning}}",
     "disabledSince": "自 {{date}} 起禁用",
-    "disabledDays": "{{count}} 天",
-    "disabledDays_other": "{{count}} 天"
+    "overview": {
+      "clusterNodes": "集群节点"
+    }
   }
 }

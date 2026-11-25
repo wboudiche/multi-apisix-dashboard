@@ -438,6 +438,13 @@ const (
 type InstanceHealth struct {
 	InstanceID string    `json:"instance_id"`
 	Name       string    `json:"name"`
+	// Deployment type: standard or decoupled (spec v3.0 §3.7). The frontend
+	// renders it as a friendly label in the overview's instance-type column.
+	Type string `json:"type"`
+	// CreatedAt lets the overview sort its rows in registration order, the
+	// same order the instances list is read in. Omitted for answers that do
+	// not carry it (an older backend), where the overview falls back to id.
+	CreatedAt  NullTime  `json:"created_at,omitempty"`
 	Status     string    `json:"status"` // Connected, Disconnected, Unknown
 	LastCheck  time.Time `json:"last_check"`
 	// Code is set whenever Status is not Connected: one of the HealthCode*
@@ -447,13 +454,35 @@ type InstanceHealth struct {
 	// Admin API address (#309). Everyone else reads Code.
 	Error string `json:"error,omitempty"`
 	// Cluster health fields (added for decoupled instances)
-	NodesActiveCount   int           `json:"nodes_active_count,omitempty"`
-	NodeDisabledCount  int           `json:"node_disabled_count,omitempty"`
-	NodesHealthy       int           `json:"nodes_healthy,omitempty"`
-	NodesDegraded      int           `json:"nodes_degraded,omitempty"`
-	NodesUnreachable   int           `json:"nodes_unreachable,omitempty"`
-	NodesUnknown       int           `json:"nodes_unknown,omitempty"`
-	ClusterHealth      ClusterHealth `json:"cluster_health,omitempty"`
+	NodesActiveCount  int           `json:"nodes_active_count,omitempty"`
+	NodeDisabledCount int           `json:"node_disabled_count,omitempty"`
+	NodesHealthy      int           `json:"nodes_healthy,omitempty"`
+	NodesDegraded     int           `json:"nodes_degraded,omitempty"`
+	NodesUnreachable  int           `json:"nodes_unreachable,omitempty"`
+	NodesUnknown      int           `json:"nodes_unknown,omitempty"`
+	ClusterHealth     ClusterHealth `json:"cluster_health,omitempty"`
+	// Nodes lists each supervised node with its current state, for the
+	// overview's expandable CP row (spec v3.0 §6.9 — all roles). It carries
+	// states only: no URLs, no actions (§5.3 — the topology stays
+	// super_admin-only).
+	Nodes []InstanceNodeHealth `json:"nodes,omitempty"`
+}
+
+// InstanceNodeHealth is the overview's read-only snapshot of one node.
+type InstanceNodeHealth struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	State   string `json:"state"`
+	// DegradedReason explains a degraded state: control_api_down or
+	// gateway_down (spec v3.0 §3.2).
+	DegradedReason   string    `json:"degraded_reason,omitempty"`
+	GatewayState     string    `json:"gateway_state,omitempty"`
+	ControlReachable bool      `json:"control_reachable"`
+	ConfigState      string    `json:"config_state,omitempty"`
+	PluginsState     string    `json:"plugins_state,omitempty"`
+	DisabledAt       *NullTime `json:"disabled_at"`
+	DisabledReminder bool      `json:"disabled_reminder"`
 }
 
 // InstanceDependencies describes everything that still references an instance.
@@ -577,7 +606,7 @@ type Node struct {
 	GatewayURL    string    `json:"gateway_url"`
 	ControlAPIURL string    `json:"control_api_url"`
 	Tags          []string  `json:"tags"`
-	Status        string    `json:"status"` // active | disabled
+	Enabled       bool      `json:"enabled"` // spec v3.0 §4: disabled nodes are not probed nor counted
 	DisabledAt    *NullTime `json:"disabled_at"`
 	CreatedAt     NullTime  `json:"created_at"`
 	UpdatedAt     NullTime  `json:"updated_at"`
@@ -587,11 +616,11 @@ type Node struct {
 type NodeState string
 
 const (
-	NodeStateUnknown      NodeState = "unknown"
-	NodeStateHealthy      NodeState = "healthy"
-	NodeStateDegraded     NodeState = "degraded"
-	NodeStateUnreachable  NodeState = "unreachable"
-	NodeStateDisabled     NodeState = "disabled"
+	NodeStateUnknown     NodeState = "unknown"
+	NodeStateHealthy     NodeState = "healthy"
+	NodeStateDegraded    NodeState = "degraded"
+	NodeStateUnreachable NodeState = "unreachable"
+	NodeStateDisabled    NodeState = "disabled"
 )
 
 // ConfigSyncState represents configuration synchronization state
@@ -615,15 +644,6 @@ const (
 	GatewayStateTLSError      GatewayState = "tls_error"
 	GatewayStateNotConfigured GatewayState = "not_configured"
 	GatewayStateUnknown       GatewayState = "unknown"
-)
-
-// BackendsState represents upstream backend health state
-type BackendsState string
-
-const (
-	BackendsStateMeasured      BackendsState = "measured"
-	BackendsStateNotMeasured   BackendsState = "not_measured"
-	BackendsStateNotConfigured BackendsState = "not_configured"
 )
 
 // PluginSyncState represents plugin schema synchronization state
@@ -675,11 +695,6 @@ type NodeStatusCache struct {
 		Behind            bool            `json:"behind,omitempty"`
 		Ahead             bool            `json:"ahead,omitempty"`
 	} `json:"config"`
-	Health struct {
-		BackendsState   BackendsState `json:"backends_state"`
-		BackendsHealthy int           `json:"backends_healthy"`
-		BackendsTotal   int           `json:"backends_total"`
-	} `json:"health"`
 	Plugins struct {
 		State             PluginSyncState `json:"state"`
 		SchemaFingerprint string          `json:"schema_fingerprint,omitempty"`
@@ -714,8 +729,8 @@ type RouteTestResult struct {
 
 // Error codes for route testing
 const (
-	ErrorCodeNodeNotFound               = "node_not_found"
-	ErrorCodeNodeDisabled               = "node_disabled"
-	ErrorCodeUnsafeMethodForAllNodes    = "unsafe_method_for_all_nodes"
-	ErrorCodeNoGatewayURL               = "no_gateway_url"
+	ErrorCodeNodeNotFound            = "node_not_found"
+	ErrorCodeNodeDisabled            = "node_disabled"
+	ErrorCodeUnsafeMethodForAllNodes = "unsafe_method_for_all_nodes"
+	ErrorCodeNoGatewayURL            = "no_gateway_url"
 )

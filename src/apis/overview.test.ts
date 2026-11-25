@@ -117,6 +117,26 @@ describe('the overview a page is allowed to render', () => {
     ).toBeTruthy();
   });
 
+  it('is an answer whose instances carry a deployment type', () => {
+    // The instance-type column reads inst.type: a string renders Standard or
+    // Multi-Node. Absent (an older backend) is allowed; anything but a string
+    // is refused like the other rendered fields.
+    for (const type of ['standard', 'decoupled']) {
+      expect(
+        parseOverview({
+          ...overview,
+          all_instances: [{ ...overview.all_instances[0], type }],
+        })
+      ).toBeTruthy();
+    }
+    expect(() =>
+      parseOverview({
+        ...overview,
+        all_instances: [{ ...overview.all_instances[0], type: 7 }],
+      })
+    ).toThrow(/instance health/);
+  });
+
   it('is not a list, a string or nothing', () => {
     expect(() => parseOverview([])).toThrow(/got a list/);
     expect(() => parseOverview('<!doctype html>')).toThrow(/got string/);

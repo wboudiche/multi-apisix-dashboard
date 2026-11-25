@@ -97,13 +97,13 @@
     "fieldAdminKeyHintNew": "Kimlik doğrulama için gereken X-API-Key",
     "fieldAdminKeyPlaceholder": "Yönetim anahtarını girin",
     "fieldGatewayUrl": "Ağ geçidi URL'si",
-    "fieldGatewayUrlHint": "APISIX ağ geçidinin erişilebilir olduğu URL (rota testi için)",
+    "fieldGatewayUrlHint": "İsteğe bağlı: rota testi için kullanılan trafiğin genel giriş noktası. Standart mod: ağ geçidiniz. Decoupled mod: Data Plane'lerinizin önündeki yük dengeleyici veya temsili bir Data Plane (asla trafik sunmayan Control Plane değil). Yoksa boş bırakın.",
     "fieldControlUrl": "Kontrol API'si URL'si",
     "fieldControlUrlHint": "Bu ağ geçidi APISIX Kontrol API'sini sunuyorsa nerede sunduğu. Upstream sağlığını okumak için kullanılır. APISIX bunu varsayılan olarak yerel geri döngü adresine bağlar ve kendi kimlik doğrulaması yoktur; dışarı açmak bilinçli bir tercihtir. Sunulmuyorsa boş bırakın.",
     "fieldType": "Dağıtım türü",
-    "fieldTypeHint": "Standart: tek ağ geçidi. Ayrık: Kontrol Düzlemi ayrı Veri Düzlemi düğümlerini yönetir.",
+    "fieldTypeHint": "Standart: tek ağ geçidi. Çok Düğümlü (Ayrık): Kontrol Düzlemi ayrı Veri Düzlemi düğümlerini yönetir.",
     "typeStandard": "Standart",
-    "typeDecoupled": "Ayrık",
+    "typeDecoupled": "Çok Düğümlü (Ayrık)",
     "decoupledHelp": "Yönetim API'si URL'si kümenizin Kontrol Düzlemine işaret etmelidir. Veri Düzlemi düğümleri Düğümler sekmesinde ayrıca yönetilecektir.",
     "hasNodesError": "Düğümler mevcut iken Standart'a geçilemez. Önce tüm düğümleri silin.",
     "successTitle": "Başarılı",
@@ -123,10 +123,13 @@
     "addInstance": "Örnek ekle",
     "createInstance": "Örnek oluştur",
     "columnName": "İsim",
+    "columnInstanceType": "Örnek Türü",
     "columnAdminUrl": "Yönetim API'si URL'si",
     "columnEnabled": "Etkin",
     "columnConnectivity": "Bağlantı durumu",
     "columnActiveManager": "Etkin yönetim",
+    "activeManagerHint": "Routes, Services ve Upstreams sayfalarının hangi örnekle çalışacağını seçer. Etkin/Devre dışından bağımsızdır.",
+    "disabledCannotManage": "Bu örnek devre dışı bırakıldığı için yönetim için seçilemez. Önce yeniden etkinleştirin.",
     "enabled": "Etkin",
     "disabled": "Devre dışı",
     "connected": "Bağlı",
@@ -220,6 +223,12 @@
     "singular": "Credential"
   },
   "form": {
+    "error": {
+      "submitFailed": "Gönderilemedi",
+      "tryAgain": "Lütfen yapılandırmanızı gözden geçirip tekrar deneyin",
+      "required": "This field is required",
+      "invalidUrl": "Invalid URL. Must be http:// or https://"
+    },
     "basic": {
       "desc": "Açıklama",
       "labels": {
@@ -811,7 +820,6 @@
         "unsafeMethod": "Tüm düğümleri test ederken yalnızca GET, HEAD ve OPTIONS'a izin verilir"
       },
       "results": {
-        "title": "Test Sonuçları",
         "target": "Hedef",
         "node": "Düğüm",
         "status": "Durum",
@@ -900,10 +908,6 @@
       "message": "Kaydedilmemiş değişiklikleriniz var; bu sayfadan ayrılırsanız kaybolacak.",
       "leave": "Ayrıl",
       "stay": "Kal"
-    },
-    "error": {
-      "submitFailed": "Gönderilemedi",
-      "tryAgain": "Lütfen yapılandırmanızı gözden geçirip tekrar deneyin"
     },
     "draft": {
       "restored": "Önceki oturumdaki taslak geri yüklendi",
@@ -1346,6 +1350,9 @@
     "columnClusterHealth": "Küme Sağlığı",
     "columnLastCheck": "Son Denetim",
     "columnDiagnostic": "Tanı",
+    "columnInstanceType": "Örnek Türü",
+    "typeStandard": "Standard",
+    "typeMultiNode": "Multi-Node",
     "logError": "Hata",
     "stable": "Kararlı",
     "loadFailedTitle": "Hata",
@@ -1356,7 +1363,6 @@
     "title": "Veri Düzlemi Düğümleri",
     "addNode": "Düğüm Ekle",
     "editNode": "Düğümü Düzenle",
-    "deleteNode": "Düğümü Sil",
     "noNodes": "Yapılandırılmış düğüm yok",
     "noNodesBody": "Sağlıklarını ve yapılandırma senkronizasyonlarını izlemek için Veri Düzlemi düğümlerini ekleyin.",
     "decoupledOnly": "Düğümler yalnızca ayrıştırılmış örnekler için kullanılabilir",
@@ -1365,10 +1371,13 @@
       "healthy": "Sağlıklı",
       "degraded": "Bozulmuş",
       "unreachable": "Ulaşılamaz",
-      "disabled": "Devre Dışı"
+      "disabled": "Devre Dışı",
+      "up": "Up",
+      "down": "Down",
+      "tls_error": "ERROR",
+      "not_configured": "Not Configured"
     },
     "clusterHealth": {
-      "absent": "Küme yok",
       "unknown": "Doğrulanıyor",
       "critical": "Kritik",
       "degraded": "Bozulmuş",
@@ -1381,11 +1390,6 @@
       "too_large": "Çok büyük",
       "na": "Y/D",
       "unknown": "Bilinmiyor"
-    },
-    "backends": {
-      "measured": "{{healthy}}/{{total}} sağlıklı",
-      "notMeasured": "Henüz trafik yok",
-      "notConfigured": "Sağlık kontrolü yapılandırılmamış"
     },
     "plugins": {
       "same": "Özdeş",
@@ -1401,45 +1405,55 @@
       "controlApiUrl": "Kontrol API URL'si",
       "controlApiUrlHint": "Bu düğümün Kontrol API'sinin erişilebilir olduğu URL",
       "gatewayUrl": "Ağ Geçidi URL'si",
-      "gatewayUrlHint": "İsteğe bağlı: Bu düğümün ağ geçidinin erişilebilir olduğu URL",
+      "gatewayUrlHint": "Önerilir: bu düğümün ağ geçidinin trafiğe hizmet verdiği URL (Veri Düzlemi'nin ağ geçidi, Kontrol API değil). Pano'nun trafik kanalını denetlemesini ve bu düğümde rota testleri çalıştırmasını sağlar. Olmadan, trafik kanalı izlenmez.",
       "enabled": "Etkin",
       "enabledHint": "Devre dışı düğümler izlenmez",
       "disableWarning": "Bu düğüm artık izlenmeyecek veya küme sağlığında sayılmayacak.",
-      "enableWarning": "Bu düğüm izleme ve sağlık kontrollerine dahil edilecek."
+      "enableWarning": "Bu düğüm izleme ve sağlık kontrollerine dahil edilecek.",
+      "noCredentialsInUrl": "Kimlik bilgileri (user:pass@) içeren URL'ler izin verilmemektedir"
     },
     "drawer": {
       "general": "Genel",
       "state": "Durum",
       "config": "Yapılandırma Senkronizasyonu",
-      "backends": "Arka Uçlar",
       "plugins": "Eklentiler",
       "metadata": "Meta Veri",
       "controlApi": "Kontrol API",
       "gateway": "Ağ Geçidi",
       "reachable": "Ulaşılabilir",
-      "latency": "Gecikme",
       "lastChecked": "Son kontrol",
       "routes": "Rotalar",
       "services": "Servisler",
       "upstreams": "Yukarı Akışlar",
-      "overall": "Genel",
       "driftTypes": "Sapma türleri",
       "driftCycles": "Döngüler",
       "behind": "Geride",
       "ahead": "İleride",
       "lastError": "Son hata",
-      "disabledSince": "{{date}} tarihinden beri devre dışı",
       "disabledReminder": "{{days}} gündür devre dışı",
-      "testPropagationHint": "Yayılmayı test etmek için 'Tüm Düğümler' seçeneğiyle rota test çekmecesini kullanın."
+      "testPropagationHint": "Yayılmayı test etmek için 'Tüm Düğümler' seçeneğiyle rota test çekmecesini kullanın.",
+      "overallState": "Overall State",
+      "overallConfig": "Overall Config",
+      "name": "Name",
+      "description": "Description",
+      "controlApiUrl": "Control API URL",
+      "gatewayUrl": "Gateway URL",
+      "enabled": "Enabled",
+      "enabledYes": "Yes",
+      "enabledNo": "No",
+      "createdAt": "Created at",
+      "updatedAt": "Updated at",
+      "unreachable": "Unreachable",
+      "pluginState": "Plugin State",
+      "schemaFingerprint": "Schema Fingerprint",
+      "cycles": "{{count}} döngü",
+      "disabledAt": "Devre dışı bırakılma tarihi"
     },
     "conflicts": {
       "duplicateName": "Bu örnekte \"{{name}}\" adında bir düğüm zaten mevcut.",
-      "duplicateUrl": "Bu Kontrol API URL'si zaten \"{{name}}\" düğümü tarafından kullanılıyor.",
-      "limitReached": "Örnek başına maksimum {{limit}} düğüm sınırına ulaşıldı.",
-      "nodeDisabled": "Bu düğüm devre dışı."
+      "duplicateUrl": "Bu Kontrol API URL'si zaten \"{{name}}\" düğümü tarafından kullanılıyor."
     },
     "instance": {
-      "decoupled": "Ayrıştırılmış",
       "clusterSummary": "{{active}}/{{total}} düğüm · {{disabled}} devre dışı",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} düğüm",
       "manageNodes": "Düğümleri yönet"
@@ -1449,7 +1463,6 @@
     "columnGateway": "Ağ Geçidi",
     "columnState": "Durum",
     "columnConfig": "Yapılandırma",
-    "columnBackends": "Arka Uçlar",
     "columnPlugins": "Eklentiler",
     "columnActions": "İşlemler",
     "actionEdit": "Düzenle",
@@ -1465,9 +1478,9 @@
     "updateFailed": "Düğüm güncellenirken hata oluştu",
     "testSuccess": "Bağlantı testi başarılı",
     "testFailed": "Bağlantı testi başarısız",
-    "connectionWarning": "Düğüm kaydedildi ancak bağlantı testi başarısız oldu: {{warning}}",
     "disabledSince": "{{date}} tarihinden beri devre dışı",
-    "disabledDays": "{{count}} gün",
-    "disabledDays_other": "{{count}} gün"
+    "overview": {
+      "clusterNodes": "Küme düğümleri"
+    }
   }
 }

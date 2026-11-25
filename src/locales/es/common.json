@@ -97,13 +97,13 @@
     "fieldAdminKeyHintNew": "La X-API-Key necesaria para la autenticación",
     "fieldAdminKeyPlaceholder": "Introduce la clave de administración",
     "fieldGatewayUrl": "URL de la pasarela",
-    "fieldGatewayUrlHint": "La URL donde está accesible la pasarela APISIX (para probar rutas)",
+    "fieldGatewayUrlHint": "Opcional: el punto de entrada público del tráfico, usado para probar rutas. Modo estándar: su pasarela. Modo desacoplado: el balanceador de carga frente a sus Data Planes, o un Data Plane representativo (nunca el Control Plane, que no sirve tráfico). Déjelo vacío si no tiene ninguno.",
     "fieldControlUrl": "URL de la API de control",
     "fieldControlUrlHint": "Dónde sirve esta pasarela la API de control de APISIX, si expone una. Se usa para leer el estado de los upstreams. APISIX la enlaza a la interfaz local de forma predeterminada y no lleva autenticación propia, así que exponerla es una decisión deliberada. Déjalo vacío si no la expone.",
     "fieldType": "Tipo de despliegue",
-    "fieldTypeHint": "Estándar: pasarela única. Desacoplado: Control Plane gestiona nodos Data Plane separados.",
+    "fieldTypeHint": "Estándar: pasarela única. Multi-nodo (Desacoplado): Control Plane gestiona nodos Data Plane separados.",
     "typeStandard": "Estándar",
-    "typeDecoupled": "Desacoplado",
+    "typeDecoupled": "Multi-nodo (Desacoplado)",
     "decoupledHelp": "La URL de la API de administración debe apuntar al Control Plane de tu clúster. Los nodos Data Plane se gestionarán por separado en la pestaña Nodos.",
     "hasNodesError": "No se puede cambiar a Estándar mientras existan nodos. Elimina primero todos los nodos.",
     "successTitle": "Éxito",
@@ -123,10 +123,13 @@
     "addInstance": "Añadir instancia",
     "createInstance": "Crear instancia",
     "columnName": "Nombre",
+    "columnInstanceType": "Tipo de instancia",
     "columnAdminUrl": "URL de la API de administración",
     "columnEnabled": "Habilitado",
     "columnConnectivity": "Conectividad",
     "columnActiveManager": "Gestión activa",
+    "activeManagerHint": "Selecciona sobre qué instancia operan las páginas Notas, Servicios y Upstreams. Independiente de Habilitado/Deshabilitado.",
+    "disabledCannotManage": "Esta instancia está deshabilitada y no puede seleccionarse para la gestión. Vuelve a habilitarla primero.",
     "enabled": "Habilitado",
     "disabled": "Deshabilitado",
     "connected": "Conectado",
@@ -220,6 +223,12 @@
     "singular": "Credencial"
   },
   "form": {
+    "error": {
+      "submitFailed": "No se ha podido enviar",
+      "tryAgain": "Revisa la configuración e inténtalo de nuevo",
+      "required": "This field is required",
+      "invalidUrl": "Invalid URL. Must be http:// or https://"
+    },
     "basic": {
       "desc": "Descripción",
       "labels": {
@@ -813,7 +822,6 @@
         "unsafeMethod": "Solo se permiten GET, HEAD y OPTIONS al probar todos los nodos"
       },
       "results": {
-        "title": "Resultados de prueba",
         "target": "Objetivo",
         "node": "Nodo",
         "status": "Estado",
@@ -902,10 +910,6 @@
       "message": "Tienes cambios sin guardar que se perderán si sales de esta página.",
       "leave": "Salir",
       "stay": "Quedarse"
-    },
-    "error": {
-      "submitFailed": "No se ha podido enviar",
-      "tryAgain": "Revisa la configuración e inténtalo de nuevo"
     },
     "draft": {
       "restored": "Borrador restaurado de la sesión anterior",
@@ -1348,6 +1352,9 @@
     "columnClusterHealth": "Salud del clúster",
     "columnLastCheck": "Última comprobación",
     "columnDiagnostic": "Diagnóstico",
+    "columnInstanceType": "Tipo de instancia",
+    "typeStandard": "Standard",
+    "typeMultiNode": "Multi-Node",
     "logError": "Error",
     "stable": "Estable",
     "loadFailedTitle": "Error",
@@ -1358,7 +1365,6 @@
     "title": "Nodos del Plano de Datos",
     "addNode": "Agregar Nodo",
     "editNode": "Editar Nodo",
-    "deleteNode": "Eliminar Nodo",
     "noNodes": "No hay nodos configurados",
     "noNodesBody": "Agregue nodos del Plano de Datos para supervisar su salud y sincronización de configuración.",
     "decoupledOnly": "Los nodos solo están disponibles para instancias desacopladas",
@@ -1367,10 +1373,13 @@
       "healthy": "Saludable",
       "degraded": "Degradado",
       "unreachable": "Inalcanzable",
-      "disabled": "Deshabilitado"
+      "disabled": "Deshabilitado",
+      "up": "Up",
+      "down": "Down",
+      "tls_error": "ERROR",
+      "not_configured": "Not Configured"
     },
     "clusterHealth": {
-      "absent": "Sin clúster",
       "unknown": "Verificando",
       "critical": "Crítico",
       "degraded": "Degradado",
@@ -1383,11 +1392,6 @@
       "too_large": "Demasiado grande",
       "na": "N/A",
       "unknown": "Desconocido"
-    },
-    "backends": {
-      "measured": "{{healthy}}/{{total}} saludables",
-      "notMeasured": "Sin tráfico aún",
-      "notConfigured": "Sin verificación de salud configurada"
     },
     "plugins": {
       "same": "Idénticos",
@@ -1403,45 +1407,55 @@
       "controlApiUrl": "URL de Control API",
       "controlApiUrlHint": "La URL donde es accesible la Control API de este nodo",
       "gatewayUrl": "URL de Gateway",
-      "gatewayUrlHint": "Opcional: La URL donde es accesible el gateway de este nodo",
+      "gatewayUrlHint": "Recomendado: la URL donde el gateway de este nodo sirve tráfico (el gateway del Data Plane, no la Control API). Permite al dashboard verificar el canal de tráfico y ejecutar pruebas de rutas en este nodo. Sin ella, el canal de tráfico no se supervisa.",
       "enabled": "Habilitado",
       "enabledHint": "Los nodos deshabilitados no se supervisan",
       "disableWarning": "Este nodo ya no será supervisado ni contado en la salud del clúster.",
-      "enableWarning": "Este nodo se incluirá en la supervisión y verificaciones de salud."
+      "enableWarning": "Este nodo se incluirá en la supervisión y verificaciones de salud.",
+      "noCredentialsInUrl": "Las URLs con credenciales (user:pass@) no están permitidas"
     },
     "drawer": {
       "general": "General",
       "state": "Estado",
       "config": "Sincronización de Configuración",
-      "backends": "Backends",
       "plugins": "Plugins",
       "metadata": "Metadatos",
       "controlApi": "Control API",
       "gateway": "Gateway",
       "reachable": "Alcanzable",
-      "latency": "Latencia",
       "lastChecked": "Última verificación",
       "routes": "Routes",
       "services": "Services",
       "upstreams": "Upstreams",
-      "overall": "General",
       "driftTypes": "Tipos de deriva",
       "driftCycles": "Ciclos",
       "behind": "Atrás",
       "ahead": "Adelante",
       "lastError": "Último error",
-      "disabledSince": "Deshabilitado desde {{date}}",
       "disabledReminder": "Deshabilitado durante {{days}} días",
-      "testPropagationHint": "Para probar la propagación, use el cajón de prueba de ruta con 'Todos los nodos' seleccionado."
+      "testPropagationHint": "Para probar la propagación, use el cajón de prueba de ruta con 'Todos los nodos' seleccionado.",
+      "overallState": "Overall State",
+      "overallConfig": "Overall Config",
+      "name": "Name",
+      "description": "Description",
+      "controlApiUrl": "Control API URL",
+      "gatewayUrl": "Gateway URL",
+      "enabled": "Enabled",
+      "enabledYes": "Yes",
+      "enabledNo": "No",
+      "createdAt": "Created at",
+      "updatedAt": "Updated at",
+      "unreachable": "Unreachable",
+      "pluginState": "Plugin State",
+      "schemaFingerprint": "Schema Fingerprint",
+      "cycles": "{{count}} ciclo(s)",
+      "disabledAt": "Desactivado el"
     },
     "conflicts": {
       "duplicateName": "Ya existe un nodo llamado \"{{name}}\" en esta instancia.",
-      "duplicateUrl": "Esta URL de Control API ya está en uso por el nodo \"{{name}}\".",
-      "limitReached": "Se alcanzó el máximo de {{limit}} nodos por instancia.",
-      "nodeDisabled": "Este nodo está deshabilitado."
+      "duplicateUrl": "Esta URL de Control API ya está en uso por el nodo \"{{name}}\"."
     },
     "instance": {
-      "decoupled": "Desacoplado",
       "clusterSummary": "{{active}}/{{total}} nodos · {{disabled}} deshabilitados",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} nodos",
       "manageNodes": "Gestionar nodos"
@@ -1451,7 +1465,6 @@
     "columnGateway": "Gateway",
     "columnState": "Estado",
     "columnConfig": "Configuración",
-    "columnBackends": "Backends",
     "columnPlugins": "Plugins",
     "columnActions": "Acciones",
     "actionEdit": "Editar",
@@ -1467,9 +1480,9 @@
     "updateFailed": "Error al actualizar el nodo",
     "testSuccess": "Prueba de conexión exitosa",
     "testFailed": "Prueba de conexión fallida",
-    "connectionWarning": "Nodo guardado pero la prueba de conexión falló: {{warning}}",
     "disabledSince": "Deshabilitado desde {{date}}",
-    "disabledDays": "{{count}} día",
-    "disabledDays_other": "{{count}} días"
+    "overview": {
+      "clusterNodes": "Nodos del clúster"
+    }
   }
 }

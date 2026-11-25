@@ -25,6 +25,8 @@ import (
 	"testing"
 	"time"
 
+	cacheLib "github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/config"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/probe"
 )
@@ -189,5 +191,94 @@ func TestRefreshOverviewStaysInsideItsCeiling(t *testing.T) {
 	}
 	if got := peakServing(); got < 2 {
 		t.Errorf("peak of %d: the instances were read one at a time, so this pins nothing", got)
+	}
+}
+
+// TestOverview_DecoupledClusterFields — spec v3.0 §5.6/§6.9: a decoupled
+// instance's overview entry carries the cluster counters, cluster_health and
+// the per-node snapshot, read from the poller's cache without any synchronous
+// probe. A standard instance carries none.
+func TestOverview_DecoupledClusterFields(t *testing.T) {
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"count":0,"list":[]}`))
+	}))
+	defer gateway.Close()
+
+	instances := []*models.Instance{
+		{ID: "inst-cp", Name: "CP", AdminAPIURL: gateway.URL, Type: models.InstanceTypeDecoupled},
+		{ID: "inst-std", Name: "Standard", AdminAPIURL: gateway.URL, Type: models.InstanceTypeStandard},
+	}
+
+	statusCache := cacheLib.NewNodeStatusCache()
+	healthy := models.NodeStatusCache{State: models.NodeStateHealthy, LastCheckAt: time.Now()}
+	healthy.Gateway.State = models.GatewayStateUp
+	healthy.ControlAPI.Reachable = true
+	statusCache.Set("inst-cp", "n1", healthy)
+
+	nodeStore := newMemStore()
+	_ = nodeStore.PutJSON(context.Background(), nodeKey("inst-cp", "n1"), models.Node{
+		ID: "n1", InstanceID: "inst-cp", Name: "DP1", ControlAPIURL: "http://dp1:9090", Enabled: true,
+	})
+	nodeSvc := NewNodeServiceWithStore(nodeStore, &config.Config{Node: config.NodeConfig{MaxPerInstance: 10}})
+
+	service := NewOverviewService(nil, nil)
+	service.instanceService = stubLister{instances: instances}
+	service.WithNodeSupervision(nodeSvc, statusCache)
+
+	data, err := service.ForceRefresh(context.Background())
+	if err != nil {
+		t.Fatalf("refresh failed: %v", err)
+	}
+
+	byID := map[string]models.InstanceHealth{}
+	for _, h := range data.AllInstances {
+		byID[h.InstanceID] = h
+	}
+
+	cp := byID["inst-cp"]
+	if cp.ClusterHealth != models.ClusterHealthHealthy {
+		t.Errorf("CP cluster_health expected healthy, got %s", cp.ClusterHealth)
+	}
+	if cp.NodesActiveCount != 1 || cp.NodesHealthy != 1 {
+		t.Errorf("CP counters expected 1 active / 1 healthy, got %d / %d", cp.NodesActiveCount, cp.NodesHealthy)
+	}
+	if len(cp.Nodes) != 1 || cp.Nodes[0].Name != "DP1" || cp.Nodes[0].State != string(models.NodeStateHealthy) {
+		t.Errorf("CP per-node snapshot expected DP1 healthy, got %+v", cp.Nodes)
+	}
+
+	std := byID["inst-std"]
+	if std.ClusterHealth != "" || len(std.Nodes) != 0 {
+		t.Errorf("a standard instance must carry no cluster fields, got health=%q nodes=%d", std.ClusterHealth, len(std.Nodes))
+	}
+}
+
+// TestBuildOverviewFromCache_NewestFirst — buildOverviewFromCache reads the
+// rows out of a map, whose iteration order is random in Go. It must return
+// them newest-first so the overview keeps a stable order across refreshes:
+// created_at, unknown dates last, then id.
+func TestBuildOverviewFromCache_NewestFirst(t *testing.T) {
+	s := NewOverviewService(nil, nil)
+	t0 := models.NullTime(time.Now().Add(-3 * time.Hour))
+	t1 := models.NullTime(time.Now().Add(-1 * time.Hour))
+	s.cache = map[string]models.InstanceHealth{
+		"old":   {InstanceID: "old", CreatedAt: t0, Status: "Connected"},
+		"new":   {InstanceID: "new", CreatedAt: t1, Status: "Connected"},
+		"nulld": {InstanceID: "nulld", Status: "Connected"}, // unknown date -> last
+	}
+
+	data := s.buildOverviewFromCache()
+
+	var got []string
+	for _, h := range data.AllInstances {
+		got = append(got, h.InstanceID)
+	}
+	want := []string{"new", "old", "nulld"}
+	if len(got) != len(want) {
+		t.Fatalf("expected %d rows, got %d (%v)", len(want), len(got), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("order[%d] = %s, want %s (full: %v)", i, got[i], want[i], got)
+		}
 	}
 }

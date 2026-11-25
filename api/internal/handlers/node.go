@@ -16,10 +16,12 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/config"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
@@ -39,12 +41,63 @@ const (
 // NodeHandler handles node-related HTTP requests
 type NodeHandler struct {
 	nodeService     *services.NodeService
-	instanceService *services.InstanceService
+	instanceService instanceGetter
 	guard           services.NodeGuard
+	statusCache     *cache.NodeStatusCache
+	// poller triggers an immediate cycle on node create/URL change (nil in
+	// some tests).
+	poller services.NodeProber
 }
 
-// NewNodeHandler creates a new node handler
-func NewNodeHandler(nodeService *services.NodeService, instanceService *services.InstanceService, cfg *config.Config) *NodeHandler {
+// instanceGetter fetches one instance by ID (*services.InstanceService
+// satisfies it).
+type instanceGetter interface {
+	GetInstance(ctx context.Context, id string) (*models.Instance, error)
+}
+
+// nodeWithStatus is the wire shape of a node: its stored record plus the
+// poller's current status (spec v3.0 §5.2 — "liste + statut courant").
+type nodeWithStatus struct {
+	models.Node
+	Status *models.NodeStatusCache `json:"status,omitempty"`
+}
+
+// withStatus attaches the cached poller status to a node, omitting it when
+// no cycle has run yet.
+func (h *NodeHandler) withStatus(instanceID string, node *models.Node) nodeWithStatus {
+	out := nodeWithStatus{Node: *node}
+	if h.statusCache != nil {
+		if status, ok := h.statusCache.Get(instanceID, node.ID); ok {
+			out.Status = &status
+		}
+	}
+	return out
+}
+
+// upsertNodeRequest is the wire format for POST/PUT node bodies. Enabled is a
+// pointer so an omitted field can default to true on create (spec v3.0 §4)
+// and be preserved on update instead of silently disabling the node.
+type upsertNodeRequest struct {
+	Name          string   `json:"name"`
+	Description   string   `json:"description"`
+	GatewayURL    string   `json:"gateway_url"`
+	ControlAPIURL string   `json:"control_api_url"`
+	Tags          []string `json:"tags"`
+	Enabled       *bool    `json:"enabled"`
+}
+
+// instanceTypeOf returns the instance type, defaulting to standard when the
+// field is absent (retro-compatibility, spec v3.0 §3.7).
+func instanceTypeOf(instance *models.Instance) string {
+	if instance.Type == "" {
+		return models.InstanceTypeStandard
+	}
+	return instance.Type
+}
+
+// NewNodeHandler creates a new node handler. instanceService is taken as the
+// instanceGetter seam so tests can supply a fake; poller may be nil.
+func NewNodeHandler(nodeService *services.NodeService, instanceService instanceGetter, cfg *config.Config, statusCache *cache.NodeStatusCache, poller services.NodeProber) *NodeHandler {
 	return &NodeHandler{
 		nodeService:     nodeService,
 		instanceService: instanceService,
@@ -52,6 +105,8 @@ func NewNodeHandler(nodeService *services.NodeService, instanceService *services
 			AllowLoopback:  cfg.Node.AllowLoopback,
 			TestTimeoutSec: cfg.Node.TestTimeoutSec,
 		},
+		statusCache: statusCache,
+		poller:      poller,
 	}
 }
 
@@ -85,7 +140,12 @@ func (h *NodeHandler) ListNodes(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, nodes)
+	out := make([]nodeWithStatus, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, h.withStatus(instance.ID, n))
+	}
+
+	c.JSON(http.StatusOK, out)
 }
 
 // CreateNode creates a new node
@@ -101,29 +161,63 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		return
 	}
 
-	var node models.Node
-	if err := c.ShouldBindJSON(&node); err != nil {
+	// Spec v3.0 §3.7: nodes can only be declared on decoupled instances.
+	if instanceTypeOf(instance) != models.InstanceTypeDecoupled {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "nodes require a decoupled instance",
+			"code":  nodeOnStandardInstanceCode,
+		})
+		return
+	}
+
+	var req upsertNodeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Validate URLs
-	if err := services.ValidateNodeURL(node.GatewayURL, h.guard.AllowLoopback); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid gateway URL: " + err.Error()})
+	// Spec v3.0 §4: control_api_url is required, gateway_url is optional.
+	if req.ControlAPIURL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "control API URL is required"})
 		return
 	}
 
-	if node.ControlAPIURL != "" {
-		if err := services.ValidateNodeURL(node.ControlAPIURL, h.guard.AllowLoopback); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid control API URL: " + err.Error()})
+	if err := services.ValidateNodeURL(req.ControlAPIURL, h.guard.AllowLoopback); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid control API URL: " + err.Error()})
+		return
+	}
+
+	if req.GatewayURL != "" {
+		if err := services.ValidateNodeURL(req.GatewayURL, h.guard.AllowLoopback); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid gateway URL: " + err.Error()})
 			return
 		}
+	}
+
+	enabled := true
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	node := models.Node{
+		Name:          req.Name,
+		Description:   req.Description,
+		GatewayURL:    req.GatewayURL,
+		ControlAPIURL: req.ControlAPIURL,
+		Tags:          req.Tags,
+		// Resolved here: an omitted field defaults to true, an explicit false
+		// is honored (spec v3.0 §3.1 — disabling is a declared act).
+		Enabled: enabled,
 	}
 
 	// Create node
 	if err := h.nodeService.CreateNode(c.Request.Context(), instance.ID, &node); err != nil {
 		h.handleNodeError(c, err)
 		return
+	}
+
+	// Spec v3.0 §5.5: a freshly created node is probed immediately.
+	if h.poller != nil {
+		go h.poller.ProbeNodeNow(c.Request.Context(), instance.ID, &node)
 	}
 
 	// Test connection
@@ -157,7 +251,7 @@ func (h *NodeHandler) GetNode(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, node)
+	c.JSON(http.StatusOK, h.withStatus(instance.ID, node))
 }
 
 // UpdateNode updates a node
@@ -175,33 +269,66 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 
 	nodeID := c.Param("nodeId")
 
-	var node models.Node
-	if err := c.ShouldBindJSON(&node); err != nil {
+	var req upsertNodeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	node.ID = nodeID
-
-	// Validate URLs
-	if err := services.ValidateNodeURL(node.GatewayURL, h.guard.AllowLoopback); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid gateway URL: " + err.Error()})
+	stored, err := h.nodeService.GetNode(c.Request.Context(), instance.ID, nodeID)
+	if err != nil {
+		h.handleNodeError(c, err)
 		return
 	}
 
-	if node.ControlAPIURL != "" {
-		if err := services.ValidateNodeURL(node.ControlAPIURL, h.guard.AllowLoopback); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid control API URL: " + err.Error()})
+	// Spec v3.0 §4: control_api_url is required, gateway_url is optional.
+	if req.ControlAPIURL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "control API URL is required"})
+		return
+	}
+
+	if err := services.ValidateNodeURL(req.ControlAPIURL, h.guard.AllowLoopback); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid control API URL: " + err.Error()})
+		return
+	}
+
+	if req.GatewayURL != "" {
+		if err := services.ValidateNodeURL(req.GatewayURL, h.guard.AllowLoopback); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid gateway URL: " + err.Error()})
 			return
 		}
 	}
+
+	// Merge onto the stored node: enabled is only changed when explicitly
+	// provided, so a partial body never disables a node by accident.
+	node := *stored
+	node.Name = req.Name
+	node.Description = req.Description
+	node.ControlAPIURL = req.ControlAPIURL
+	node.GatewayURL = req.GatewayURL
+	if req.Tags != nil {
+		node.Tags = req.Tags
+	}
+	if req.Enabled != nil {
+		node.Enabled = *req.Enabled
+	}
+	node.ID = nodeID
+
+	// Spec v3.0 §5.2: an URL change re-tests and resets the status. A change
+	// of URLs (or re-enablement) triggers an immediate cycle.
+	urlsChanged := node.ControlAPIURL != stored.ControlAPIURL || node.GatewayURL != stored.GatewayURL
+	reEnabled := node.Enabled && !stored.Enabled
 
 	if err := h.nodeService.UpdateNode(c.Request.Context(), instance.ID, &node); err != nil {
 		h.handleNodeError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, node)
+	if h.poller != nil && (urlsChanged || reEnabled) {
+		go h.poller.ProbeNodeNow(c.Request.Context(), instance.ID, &node)
+	}
+
+	c.JSON(http.StatusOK, h.withStatus(instance.ID, &node))
 }
 
 // DeleteNode deletes a node
@@ -272,25 +399,31 @@ func (h *NodeHandler) handleNodeError(c *gin.Context, err error) {
 			"code":  nodeNotFoundCode,
 		})
 	case errors.Is(err, services.ErrNodeOnStandardInstance):
-		c.JSON(http.StatusUnprocessableEntity, gin.H{
+		c.JSON(http.StatusConflict, gin.H{
 			"error": err.Error(),
 			"code":  nodeOnStandardInstanceCode,
 		})
 	case errors.Is(err, services.ErrNodeLimitExceeded):
-		c.JSON(http.StatusUnprocessableEntity, gin.H{
+		c.JSON(http.StatusConflict, gin.H{
 			"error": err.Error(),
 			"code":  nodeLimitExceededCode,
 		})
-	case errors.Is(err, services.ErrDuplicateNodeName):
-		c.JSON(http.StatusConflict, gin.H{
+	case errors.Is(err, services.ErrDuplicateNodeName), errors.Is(err, services.ErrDuplicateNodeURL):
+		code := duplicateNodeNameCode
+		if errors.Is(err, services.ErrDuplicateNodeURL) {
+			code = duplicateNodeURLCode
+		}
+		response := gin.H{
 			"error": err.Error(),
-			"code":  duplicateNodeNameCode,
-		})
-	case errors.Is(err, services.ErrDuplicateNodeURL):
-		c.JSON(http.StatusConflict, gin.H{
-			"error": err.Error(),
-			"code":  duplicateNodeURLCode,
-		})
+			"code":  code,
+		}
+		// The UI names the node that holds the slot when the service could
+		// read it (services.NodeConflictError).
+		var conflict *services.NodeConflictError
+		if errors.As(err, &conflict) && conflict.NodeName != "" {
+			response["conflicting_node"] = conflict.NodeName
+		}
+		c.JSON(http.StatusConflict, response)
 	case errors.Is(err, services.ErrNodeDisabled):
 		c.JSON(http.StatusConflict, gin.H{
 			"error": err.Error(),

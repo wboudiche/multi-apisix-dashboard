@@ -25,6 +25,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	cacheLib "github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/config"
@@ -66,7 +67,7 @@ func TestFetchConfigList_Empty(t *testing.T) {
 	poller := newTestPoller(t, 8388608, 2)
 	ctx := context.Background()
 
-	fingerprint, maxIndex, err := poller.fetchConfigList(ctx, server.URL, "routes")
+	fingerprint, maxIndex, err := poller.fetchFingerprint(ctx, server.URL, "")
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -100,13 +101,13 @@ func TestFetchConfigList_WithItems(t *testing.T) {
 	ctx := context.Background()
 
 	// First call
-	fingerprint1, maxIndex1, err1 := poller.fetchConfigList(ctx, server.URL, "routes")
+	fingerprint1, maxIndex1, err1 := poller.fetchFingerprint(ctx, server.URL, "")
 	if err1 != nil {
 		t.Fatalf("first call failed: %v", err1)
 	}
 
 	// Second call - should produce same fingerprint
-	fingerprint2, maxIndex2, err2 := poller.fetchConfigList(ctx, server.URL, "routes")
+	fingerprint2, maxIndex2, err2 := poller.fetchFingerprint(ctx, server.URL, "")
 	if err2 != nil {
 		t.Fatalf("second call failed: %v", err2)
 	}
@@ -144,7 +145,7 @@ func TestFetchConfigList_TooLarge(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, _, err := poller.fetchConfigList(ctx, server.URL, "routes")
+	_, _, err := poller.fetchFingerprint(ctx, server.URL, "")
 
 	if !errors.Is(err, ErrTooLarge) {
 		t.Errorf("expected ErrTooLarge, got %v", err)
@@ -162,7 +163,7 @@ func TestFetchConfigList_InvalidJSON(t *testing.T) {
 	poller := newTestPoller(t, 8388608, 2)
 	ctx := context.Background()
 
-	_, _, err := poller.fetchConfigList(ctx, server.URL, "routes")
+	_, _, err := poller.fetchFingerprint(ctx, server.URL, "")
 
 	if err == nil {
 		t.Error("expected error for invalid JSON, got nil")
@@ -442,13 +443,17 @@ func TestCanonicalizeJSON_Nested(t *testing.T) {
 }
 
 func TestCanonicalizeJSON_Array(t *testing.T) {
-	// Array values should be passed through unchanged (order not sorted)
+	// Arrays are sorted by canonical form: measured on real Data Planes, the
+	// /v1/schema enum arrays (e.g. the HTTP method list of proxy-rewrite)
+	// come back in a different order on every worker despite identical
+	// content, so preserving order would make the plugins fingerprint
+	// unstable (spec v3.0 §3.6 — the fingerprint must reflect content only).
 	input := []interface{}{3, 1, 2}
 	canonical, _ := json.Marshal(canonicalizeJSON(input))
 
-	expected := `[3,1,2]`
+	expected := `[1,2,3]`
 	if string(canonical) != expected {
-		t.Errorf("array order should be preserved: expected %s, got %s", expected, canonical)
+		t.Errorf("array should be canonicalized (sorted): expected %s, got %s", expected, canonical)
 	}
 }
 
@@ -473,7 +478,7 @@ func TestCanonicalizeJSON_Primitive(t *testing.T) {
 
 func TestProbeReachability_Up(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/v1/status") {
+		if !strings.HasSuffix(r.URL.Path, "/v1/healthcheck") {
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
 		w.WriteHeader(http.StatusOK)
@@ -649,132 +654,6 @@ func TestProbeTraffic_404(t *testing.T) {
 	}
 }
 
-// probeHealth tests
-
-func TestProbeHealth_NotConfigured_EmptyObject(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/v1/healthcheck") {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{}`))
-	}))
-	defer server.Close()
-
-	poller := newTestPoller(t, 8388608, 2)
-	ctx := context.Background()
-
-	node := &models.Node{
-		ControlAPIURL: server.URL,
-	}
-
-	backendState, healthy, total, err := poller.probeHealth(ctx, node)
-
-	if err != nil {
-		t.Errorf("expected no error, got %v", err)
-	}
-	if backendState != models.BackendsStateNotConfigured {
-		t.Errorf("expected BackendsStateNotConfigured, got %s", backendState)
-	}
-	if healthy != 0 || total != 0 {
-		t.Errorf("expected 0 healthy and 0 total, got %d healthy, %d total", healthy, total)
-	}
-}
-
-func TestProbeHealth_NotMeasured_EmptyNodes(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"nodes":{}}`))
-	}))
-	defer server.Close()
-
-	poller := newTestPoller(t, 8388608, 2)
-	ctx := context.Background()
-
-	node := &models.Node{
-		ControlAPIURL: server.URL,
-	}
-
-	backendState, healthy, total, err := poller.probeHealth(ctx, node)
-
-	if err != nil {
-		t.Errorf("expected no error, got %v", err)
-	}
-	if backendState != models.BackendsStateNotMeasured {
-		t.Errorf("expected BackendsStateNotMeasured, got %s", backendState)
-	}
-	if healthy != 0 || total != 0 {
-		t.Errorf("expected 0 healthy and 0 total, got %d healthy, %d total", healthy, total)
-	}
-}
-
-func TestProbeHealth_Measured_WithNodes(t *testing.T) {
-	healthData := map[string]interface{}{
-		"nodes": map[string]interface{}{
-			"10.0.0.1:80": map[string]interface{}{"status": "healthy"},
-			"10.0.0.2:80": map[string]interface{}{"status": "unhealthy"},
-		},
-	}
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(healthData)
-	}))
-	defer server.Close()
-
-	poller := newTestPoller(t, 8388608, 2)
-	ctx := context.Background()
-
-	node := &models.Node{
-		ControlAPIURL: server.URL,
-	}
-
-	backendState, healthy, total, err := poller.probeHealth(ctx, node)
-
-	if err != nil {
-		t.Errorf("expected no error, got %v", err)
-	}
-	if backendState != models.BackendsStateMeasured {
-		t.Errorf("expected BackendsStateMeasured, got %s", backendState)
-	}
-	if total != 2 {
-		t.Errorf("expected total 2, got %d", total)
-	}
-	if healthy != 1 {
-		t.Errorf("expected healthy 1, got %d", healthy)
-	}
-}
-
-func TestProbeHealth_NotConfigured_MissingNodesField(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"checks":[]}`))
-	}))
-	defer server.Close()
-
-	poller := newTestPoller(t, 8388608, 2)
-	ctx := context.Background()
-
-	node := &models.Node{
-		ControlAPIURL: server.URL,
-	}
-
-	backendState, healthy, total, err := poller.probeHealth(ctx, node)
-
-	if err != nil {
-		t.Errorf("expected no error, got %v", err)
-	}
-	if backendState != models.BackendsStateNotConfigured {
-		t.Errorf("expected BackendsStateNotConfigured, got %s", backendState)
-	}
-	if healthy != 0 || total != 0 {
-		t.Errorf("expected 0 healthy and 0 total, got %d healthy, %d total", healthy, total)
-	}
-}
 
 // computeNodeState tests
 
@@ -840,3 +719,427 @@ func TestComputeNodeState(t *testing.T) {
 		})
 	}
 }
+
+// --- Cycle tests over the in-memory store (spec v3.0 §8: poller) ---
+
+// pollTestEnv wires a poller, a store seeded with one decoupled instance and
+// its nodes, and HTTP servers standing in for the CP Admin API and each
+// node's Control API.
+type pollTestEnv struct {
+	poller *NodePoller
+	store  *memStore
+	cp     *httptest.Server
+	nodes  map[string]*httptest.Server
+}
+
+// seed makes the CP serve the Admin shape for a route and each DP serve the
+// Control API shape. differing=true puts the node one route behind the CP.
+func (e *pollTestEnv) seedNodeResponses(t *testing.T, nodeID string, fingerprint string) {
+	t.Helper()
+	e.nodes[nodeID] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/healthcheck":
+			w.WriteHeader(http.StatusOK)
+		case "/v1/routes":
+			// A bare array: one route whose modifiedIndex encodes the
+			// fingerprint ("a" => same as the CP at 7, "b" => one behind at 6).
+			if fingerprint == "b" {
+				w.Write([]byte(`[{"value":{"id":"r1","uri":"/x"},"modifiedIndex":6}]`))
+			} else {
+				w.Write([]byte(`[{"value":{"id":"r1","uri":"/x"},"modifiedIndex":7}]`))
+			}
+		default:
+			// services / upstreams: empty Control API responses are {}.
+			w.Write([]byte("{}"))
+		}
+	}))
+}
+
+func newPollTestEnv(t *testing.T, driftK int, nodeIDs ...string) *pollTestEnv {
+	t.Helper()
+	env := &pollTestEnv{store: newMemStore(), nodes: map[string]*httptest.Server{}}
+
+	// CP Admin API: one route at modifiedIndex 7, empty lists for the other
+	// resource types, and requires the admin key.
+	env.cp = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-KEY") != "cp-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/apisix/admin/routes" {
+			w.Write([]byte(`{"total":1,"list":[{"key":"/apisix/routes/r1","value":{"id":"r1","uri":"/x"},"modifiedIndex":7}]}`))
+			return
+		}
+		w.Write([]byte(`{"total":0,"list":[]}`))
+	}))
+
+	for _, id := range nodeIDs {
+		env.seedNodeResponses(t, id, "a")
+	}
+
+	cfg := &config.Config{
+		Node: config.NodeConfig{
+			PollTimeout:        "3s",
+			PollConcurrency:    5,
+			MaxBodyBytes:       8388608,
+			DriftConfirmations: driftK,
+			AllowLoopback:      true,
+		},
+	}
+	env.poller = &NodePoller{
+		store: env.store,
+		cfg:   cfg,
+		cache: cacheLib.NewNodeStatusCache(),
+		guard: NodeGuard{AllowLoopback: true, TestTimeoutSec: 3},
+		sem:   make(chan struct{}, 5),
+	}
+
+	ctx := context.Background()
+	if err := env.store.PutJSON(ctx, models.KeyPrefixInstances+"inst-1", map[string]interface{}{
+		"id":            "inst-1",
+		"name":          "CP",
+		"admin_api_url": env.cp.URL,
+		"admin_key":     "cp-key",
+		"type":          models.InstanceTypeDecoupled,
+	}); err != nil {
+		t.Fatalf("seed instance: %v", err)
+	}
+	for _, id := range nodeIDs {
+		if err := env.store.PutJSON(ctx, nodeKey("inst-1", id), models.Node{
+			ID:            id,
+			InstanceID:    "inst-1",
+			Name:          id,
+			ControlAPIURL: env.nodes[id].URL,
+			Enabled:       true,
+		}); err != nil {
+			t.Fatalf("seed node: %v", err)
+		}
+	}
+	return env
+}
+
+func (e *pollTestEnv) configState(t *testing.T, nodeID string) models.NodeStatusCache {
+	t.Helper()
+	status, ok := e.poller.cache.Get("inst-1", nodeID)
+	if !ok {
+		t.Fatalf("no status cached for %s", nodeID)
+	}
+	return status
+}
+
+// TestRunSyncCycle_InSyncAgainstCPReference — spec v3.0 §3.5: the CP Admin
+// API is the primary reference; a node serving the same resources (via the
+// Control API shape) reads in_sync, with the max index carried through.
+func TestRunSyncCycle_InSyncAgainstCPReference(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1")
+	defer env.cp.Close()
+	defer env.nodes["dp1"].Close()
+
+	env.poller.runSyncCycle(context.Background(), "inst-1")
+
+	cfg := env.configState(t, "dp1")
+	if cfg.Config.RoutesState != models.ConfigSyncInSync {
+		t.Errorf("expected routes in_sync against the CP reference, got %s", cfg.Config.RoutesState)
+	}
+	if cfg.Config.MaxIndexRoutes != 7 {
+		t.Errorf("expected max index 7, got %d", cfg.Config.MaxIndexRoutes)
+	}
+	if cfg.Config.State != models.ConfigSyncInSync {
+		t.Errorf("overall config state expected in_sync, got %s", cfg.Config.State)
+	}
+}
+
+// TestRunSyncCycle_DriftAgainstCPReference — a node whose Control API reports
+// a different modifiedIndex diverges: drift_pending first, then drift once K
+// cycles confirm (spec v3.0 §3.5), with the behind hint set.
+func TestRunSyncCycle_DriftAgainstCPReference(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1")
+	defer env.cp.Close()
+	defer env.nodes["dp1"].Close()
+
+	// Re-seed the node one index behind the CP
+	env.nodes["dp1"].Close()
+	env.seedNodeResponses(t, "dp1", "b")
+	env.store.PutJSON(context.Background(), nodeKey("inst-1", "dp1"), models.Node{
+		ID: "dp1", InstanceID: "inst-1", Name: "dp1",
+		ControlAPIURL: env.nodes["dp1"].URL, Enabled: true,
+	})
+
+	env.poller.runSyncCycle(context.Background(), "inst-1")
+	cfg := env.configState(t, "dp1")
+	if cfg.Config.RoutesState != models.ConfigSyncDriftPending {
+		t.Fatalf("first cycle: expected drift_pending, got %s", cfg.Config.RoutesState)
+	}
+	env.poller.runSyncCycle(context.Background(), "inst-1")
+	cfg = env.configState(t, "dp1")
+	if cfg.Config.RoutesState != models.ConfigSyncDrift {
+		t.Errorf("second cycle: expected confirmed drift, got %s", cfg.Config.RoutesState)
+	}
+	if !cfg.Config.Behind {
+		t.Error("a node behind the CP must carry the behind hint")
+	}
+}
+
+// TestRunSyncCycle_InterNodeFallback — spec v3.0 §3.5: when the CP reference
+// is unavailable, the comparison falls back to the inter-node group. Two
+// nodes agreeing stay in_sync; a node away from the group drifts.
+func TestRunSyncCycle_InterNodeFallback(t *testing.T) {
+	env := newPollTestEnv(t, 1, "dp1", "dp2", "dp3")
+	defer env.cp.Close()
+
+	// dp1 and dp2 agree with the CP (index 7); dp3 diverges (index 8).
+	env.nodes["dp1"].Close()
+	env.nodes["dp2"].Close()
+	env.nodes["dp3"].Close()
+	env.seedNodeResponses(t, "dp1", "a")
+	env.seedNodeResponses(t, "dp2", "a")
+	env.seedNodeResponses(t, "dp3", "b")
+	for _, id := range []string{"dp1", "dp2", "dp3"} {
+		env.store.PutJSON(context.Background(), nodeKey("inst-1", id), models.Node{
+			ID: id, InstanceID: "inst-1", Name: id,
+			ControlAPIURL: env.nodes[id].URL, Enabled: true,
+		})
+	}
+
+	// Kill the CP so the reference cannot be fetched
+	env.cp.Close()
+
+	env.poller.runSyncCycle(context.Background(), "inst-1")
+
+	if cfg := env.configState(t, "dp1"); cfg.Config.RoutesState != models.ConfigSyncInSync {
+		t.Errorf("a node in the majority group must read in_sync, got %s", cfg.Config.RoutesState)
+	}
+	if cfg := env.configState(t, "dp3"); cfg.Config.RoutesState != models.ConfigSyncDrift {
+		t.Errorf("a node away from the reference group must drift (K=1), got %s", cfg.Config.RoutesState)
+	}
+}
+
+// TestRunPollCycle_PreservesConfigSection — regression: a poll cycle merges
+// its own sections and must not wipe what the sync cycle wrote (the poller
+// used to reset the whole cache entry every 10s).
+func TestRunPollCycle_PreservesConfigSection(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1")
+	defer env.cp.Close()
+	defer env.nodes["dp1"].Close()
+
+	env.poller.runSyncCycle(context.Background(), "inst-1")
+	env.poller.runPollCycle(context.Background(), "inst-1")
+
+	cfg := env.configState(t, "dp1")
+	if cfg.Config.RoutesState != models.ConfigSyncInSync {
+		t.Errorf("a poll cycle must not wipe the config section, got %s", cfg.Config.RoutesState)
+	}
+}
+
+// TestRunPollCycle_States — spec v3.0 §3.2: healthy when all channels
+// respond; disabled nodes are stamped and never probed.
+func TestRunPollCycle_States(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1", "dp2")
+	defer env.cp.Close()
+	defer env.nodes["dp1"].Close()
+	defer env.nodes["dp2"].Close()
+
+	// dp2 gets a dead Control API (server closed)
+	env.nodes["dp2"].Close()
+
+	env.poller.runPollCycle(context.Background(), "inst-1")
+
+	if status, _ := env.poller.cache.Get("inst-1", "dp1"); status.State != models.NodeStateHealthy {
+		t.Errorf("dp1 expected healthy, got %s", status.State)
+	}
+	if status, _ := env.poller.cache.Get("inst-1", "dp2"); status.State != models.NodeStateUnreachable {
+		t.Errorf("dp2 (dead control API) expected unreachable, got %s", status.State)
+	}
+
+	// A disabled node is stamped disabled and its dead Control API is not
+	// touched (a fresh unreachable stamp would not appear either way).
+	env.store.PutJSON(context.Background(), nodeKey("inst-1", "dp1"), models.Node{
+		ID: "dp1", InstanceID: "inst-1", Name: "dp1",
+		ControlAPIURL: env.nodes["dp1"].URL, Enabled: false,
+	})
+	env.poller.runPollCycle(context.Background(), "inst-1")
+	if status, _ := env.poller.cache.Get("inst-1", "dp1"); status.State != models.NodeStateDisabled {
+		t.Errorf("a disabled node must read disabled, got %s", status.State)
+	}
+}
+
+// TestRunSchemaCycle_States — spec v3.0 §3.6: same / different / na (single
+// node) / unknown, informative only.
+func TestRunSchemaCycle_States(t *testing.T) {
+	// Two nodes serving byte-identical schemas read same.
+	env := newPollTestEnv(t, 2, "dp1", "dp2")
+	defer env.cp.Close()
+	env.nodes["dp1"].Close()
+	env.nodes["dp2"].Close()
+	schema := `{"plugins":{"proxy-rewrite":{"priority":1}},"version":1}`
+	for _, id := range []string{"dp1", "dp2"} {
+		body := schema
+		if id == "dp2" {
+			// Same content, different key AND array order — the canonical
+			// form must hash identically.
+			body = `{"version":1,"plugins":{"proxy-rewrite":{"priority":1}}}`
+		}
+		env.nodes[id] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(body))
+		}))
+		env.store.PutJSON(context.Background(), nodeKey("inst-1", id), models.Node{
+			ID: id, InstanceID: "inst-1", Name: id,
+			ControlAPIURL: env.nodes[id].URL, Enabled: true,
+		})
+	}
+
+	env.poller.runSchemaCycle(context.Background(), "inst-1")
+	for _, id := range []string{"dp1", "dp2"} {
+		status, _ := env.poller.cache.Get("inst-1", id)
+		if status.Plugins.State != models.PluginSyncSame {
+			t.Errorf("%s expected plugins same (order-insensitive fingerprint), got %s", id, status.Plugins.State)
+		}
+	}
+
+	// One node alone reads na.
+	env2 := newPollTestEnv(t, 2, "dp1")
+	defer env2.cp.Close()
+	env2.nodes["dp1"].Close()
+	env2.nodes["dp1"] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(schema))
+	}))
+	env2.store.PutJSON(context.Background(), nodeKey("inst-1", "dp1"), models.Node{
+		ID: "dp1", InstanceID: "inst-1", Name: "dp1",
+		ControlAPIURL: env2.nodes["dp1"].URL, Enabled: true,
+	})
+	env2.poller.runSchemaCycle(context.Background(), "inst-1")
+	status, _ := env2.poller.cache.Get("inst-1", "dp1")
+	if status.Plugins.State != models.PluginSyncNA {
+		t.Errorf("a single node must read plugins na, got %s", status.Plugins.State)
+	}
+}
+
+// TestDiscoverInstances_CoversNewInstances — spec v3.0 §5.5: an instance
+// registered after the backend started gets its poller too.
+func TestDiscoverInstances_CoversNewInstances(t *testing.T) {
+	env := newPollTestEnv(t, 2)
+	defer env.cp.Close()
+
+	// The seeded instance is picked up by the first scan.
+	env.poller.discoverInstances(context.Background())
+	env.poller.mu.Lock()
+	count := len(env.poller.polled)
+	env.poller.mu.Unlock()
+	if count != 1 {
+		t.Fatalf("the first scan must register the seeded instance, got %d", count)
+	}
+
+	// Register a second decoupled instance; a re-scan must pick it up.
+	if err := env.store.PutJSON(context.Background(), models.KeyPrefixInstances+"inst-2", map[string]interface{}{
+		"id": "inst-2", "name": "CP2", "admin_api_url": env.cp.URL,
+		"admin_key": "cp-key", "type": models.InstanceTypeDecoupled,
+	}); err != nil {
+		t.Fatalf("seed inst-2: %v", err)
+	}
+	env.poller.discoverInstances(context.Background())
+	env.poller.mu.Lock()
+	count = len(env.poller.polled)
+	env.poller.mu.Unlock()
+	if count != 2 {
+		t.Errorf("the re-scan must register the new instance, got %d", count)
+	}
+}
+
+// TestStartStop_CoversRegisteredInstances — the Start/Stop wiring: Start
+// discovers the seeded decoupled instance and runs its first cycle, and Stop
+// returns cleanly.
+func TestStartStop_CoversRegisteredInstances(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1")
+	defer env.cp.Close()
+	defer env.nodes["dp1"].Close()
+
+	// Realistic intervals so the constructor's parsing is exercised too.
+	env.poller.cfg.Node.PollInterval = "1h"
+	env.poller.cfg.Node.SyncInterval = "1h"
+	env.poller.cfg.Node.SchemaInterval = "1h"
+
+	done := make(chan struct{})
+	go func() {
+		env.poller.Start(context.Background())
+		close(done)
+	}()
+
+	// The immediate first cycle must have produced a status.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := env.poller.cache.Get("inst-1", "dp1"); ok {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, ok := env.poller.cache.Get("inst-1", "dp1"); !ok {
+		t.Fatal("Start must run an immediate first cycle for the seeded instance")
+	}
+
+	env.poller.Stop()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop must unblock Start")
+	}
+}
+
+// TestNewNodePoller_Defaults builds the poller through the real constructor.
+func TestNewNodePoller_Defaults(t *testing.T) {
+	cfg := &config.Config{
+		Node: config.NodeConfig{
+			PollTimeout:     "3s",
+			PollConcurrency: 10,
+			MaxBodyBytes:    8388608,
+		},
+	}
+	p := NewNodePoller(&EtcdClient{}, cfg, cacheLib.NewNodeStatusCache())
+	if p.guard.TestTimeoutSec != 3 {
+		t.Errorf("guard timeout must come from the config, got %d", p.guard.TestTimeoutSec)
+	}
+	if cap(p.sem) != 10 {
+		t.Errorf("concurrency must come from the config, got %d", cap(p.sem))
+	}
+}
+
+// TestRunPollCycle_DisabledStampPreservesSections — spec v3.0 §3.1: a
+// disabled node is not probed, reads disabled, keeps its last known config
+// and health sections (the UI shows them greyed out, not blank), and carries
+// disabled_reminder computed server-side once the threshold is crossed.
+func TestRunPollCycle_DisabledStampPreservesSections(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1")
+	defer env.cp.Close()
+	defer env.nodes["dp1"].Close()
+
+	// First cycle fills the sections; the node then gets disabled.
+	env.poller.runSyncCycle(context.Background(), "inst-1")
+	env.poller.runPollCycle(context.Background(), "inst-1")
+
+	yesterday := models.NullTime(time.Now().Add(-48 * time.Hour))
+	env.store.PutJSON(context.Background(), nodeKey("inst-1", "dp1"), models.Node{
+		ID: "dp1", InstanceID: "inst-1", Name: "dp1",
+		ControlAPIURL: env.nodes["dp1"].URL,
+		Enabled:       false,
+		DisabledAt:    &yesterday,
+	})
+	// DisableReminderDays is unset in the test config (0): any nonzero age
+	// crosses it, which is exactly what the stamp must reflect.
+	env.poller.runPollCycle(context.Background(), "inst-1")
+
+	status, ok := env.poller.cache.Get("inst-1", "dp1")
+	if !ok {
+		t.Fatal("no cache entry")
+	}
+	if status.State != models.NodeStateDisabled {
+		t.Errorf("expected disabled state, got %s", status.State)
+	}
+	if status.Config.RoutesState != models.ConfigSyncInSync {
+		t.Errorf("the last known config section must survive the disabled stamp, got %s", status.Config.RoutesState)
+	}
+	if !status.DisabledReminder {
+		t.Error("a node disabled for 2 days must carry disabled_reminder")
+	}
+}
+

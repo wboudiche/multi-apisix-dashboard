@@ -51,6 +51,7 @@ import { Route as SslsDetailIdRouteImport } from './routes/ssls/detail.$id'
 import { Route as Stream_routesDetailIdRouteImport } from './routes/stream_routes/detail.$id'
 import { Route as UpstreamsDetailIdRouteImport } from './routes/upstreams/detail.$id'
 import { Route as ConsumersDetailUsernameIndexRouteImport } from './routes/consumers/detail.$username/index'
+import { Route as InstancesIdNodesIndexRouteImport } from './routes/instances/$id.nodes/index'
 import { Route as SecretsDetailManagerIdRouteImport } from './routes/secrets/detail.$manager.$id'
 import { Route as ServicesDetailIdIndexRouteImport } from './routes/services/detail.$id/index'
 import { Route as ConsumersDetailUsernameCredentialsIndexRouteImport } from './routes/consumers/detail.$username/credentials/index'
@@ -274,6 +275,11 @@ const ConsumersDetailUsernameIndexRoute =
     path: '/',
     getParentRoute: () => ConsumersDetailUsernameRoute,
   } as any)
+const InstancesIdNodesIndexRoute = InstancesIdNodesIndexRouteImport.update({
+  id: '/instances/$id/nodes/',
+  path: '/instances/$id/nodes/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SecretsDetailManagerIdRoute = SecretsDetailManagerIdRouteImport.update({
   id: '/secrets/detail/$manager/$id',
   path: '/secrets/detail/$manager/$id',
@@ -383,6 +389,7 @@ export interface FileRoutesByFullPath {
   '/upstreams/detail/$id': typeof UpstreamsDetailIdRoute
   '/secrets/detail/$manager/$id': typeof SecretsDetailManagerIdRoute
   '/consumers/detail/$username/': typeof ConsumersDetailUsernameIndexRoute
+  '/instances/$id/nodes/': typeof InstancesIdNodesIndexRoute
   '/services/detail/$id/': typeof ServicesDetailIdIndexRoute
   '/consumers/detail/$username/credentials/add': typeof ConsumersDetailUsernameCredentialsAddRoute
   '/services/detail/$id/routes/add': typeof ServicesDetailIdRoutesAddRoute
@@ -436,6 +443,7 @@ export interface FileRoutesByTo {
   '/upstreams/detail/$id': typeof UpstreamsDetailIdRoute
   '/secrets/detail/$manager/$id': typeof SecretsDetailManagerIdRoute
   '/consumers/detail/$username': typeof ConsumersDetailUsernameIndexRoute
+  '/instances/$id/nodes': typeof InstancesIdNodesIndexRoute
   '/services/detail/$id': typeof ServicesDetailIdIndexRoute
   '/consumers/detail/$username/credentials/add': typeof ConsumersDetailUsernameCredentialsAddRoute
   '/services/detail/$id/routes/add': typeof ServicesDetailIdRoutesAddRoute
@@ -492,6 +500,7 @@ export interface FileRoutesById {
   '/upstreams/detail/$id': typeof UpstreamsDetailIdRoute
   '/secrets/detail/$manager/$id': typeof SecretsDetailManagerIdRoute
   '/consumers/detail/$username/': typeof ConsumersDetailUsernameIndexRoute
+  '/instances/$id/nodes/': typeof InstancesIdNodesIndexRoute
   '/services/detail/$id/': typeof ServicesDetailIdIndexRoute
   '/consumers/detail/$username/credentials/add': typeof ConsumersDetailUsernameCredentialsAddRoute
   '/services/detail/$id/routes/add': typeof ServicesDetailIdRoutesAddRoute
@@ -549,6 +558,7 @@ export interface FileRouteTypes {
     | '/upstreams/detail/$id'
     | '/secrets/detail/$manager/$id'
     | '/consumers/detail/$username/'
+    | '/instances/$id/nodes/'
     | '/services/detail/$id/'
     | '/consumers/detail/$username/credentials/add'
     | '/services/detail/$id/routes/add'
@@ -602,6 +612,7 @@ export interface FileRouteTypes {
     | '/upstreams/detail/$id'
     | '/secrets/detail/$manager/$id'
     | '/consumers/detail/$username'
+    | '/instances/$id/nodes'
     | '/services/detail/$id'
     | '/consumers/detail/$username/credentials/add'
     | '/services/detail/$id/routes/add'
@@ -657,6 +668,7 @@ export interface FileRouteTypes {
     | '/upstreams/detail/$id'
     | '/secrets/detail/$manager/$id'
     | '/consumers/detail/$username/'
+    | '/instances/$id/nodes/'
     | '/services/detail/$id/'
     | '/consumers/detail/$username/credentials/add'
     | '/services/detail/$id/routes/add'
@@ -712,6 +724,7 @@ export interface RootRouteChildren {
   Stream_routesDetailIdRoute: typeof Stream_routesDetailIdRoute
   UpstreamsDetailIdRoute: typeof UpstreamsDetailIdRoute
   SecretsDetailManagerIdRoute: typeof SecretsDetailManagerIdRoute
+  InstancesIdNodesIndexRoute: typeof InstancesIdNodesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1010,6 +1023,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsumersDetailUsernameIndexRouteImport
       parentRoute: typeof ConsumersDetailUsernameRoute
     }
+    '/instances/$id/nodes/': {
+      id: '/instances/$id/nodes/'
+      path: '/instances/$id/nodes'
+      fullPath: '/instances/$id/nodes/'
+      preLoaderRoute: typeof InstancesIdNodesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/secrets/detail/$manager/$id': {
       id: '/secrets/detail/$manager/$id'
       path: '/secrets/detail/$manager/$id'
@@ -1182,6 +1202,7 @@ const rootRouteChildren: RootRouteChildren = {
   Stream_routesDetailIdRoute: Stream_routesDetailIdRoute,
   UpstreamsDetailIdRoute: UpstreamsDetailIdRoute,
   SecretsDetailManagerIdRoute: SecretsDetailManagerIdRoute,
+  InstancesIdNodesIndexRoute: InstancesIdNodesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -55,8 +55,8 @@ import {
   type InstanceDependencies,
   type InstanceHealth,
 } from '@/apis/instances';
-import type { ClusterHealth } from '@/apis/nodes';
 import { instancesQueryOptions } from '@/apis/queries';
+import { RouteActionIconBtn } from '@/components/Btn';
 import { healthReason } from '@/config/health-reason';
 import { usePermission } from '@/hooks/usePermission';
 import { currentUserAtom } from '@/stores/auth';
@@ -68,6 +68,7 @@ import IconDelete from '~icons/material-symbols/delete-forever-outline';
 import IconServer from '~icons/material-symbols/dns-outline';
 import IconEdit from '~icons/material-symbols/edit-outline';
 import IconInfo from '~icons/material-symbols/info-outline';
+import IconLan from '~icons/material-symbols/lan-outline';
 import IconRefresh from '~icons/material-symbols/refresh';
 import IconPlugConnected from '~icons/material-symbols/wifi-tethering';
 
@@ -570,6 +571,7 @@ const InstancesPage = () => {
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('instances.columnName')}</Table.Th>
+              <Table.Th>{t('instances.columnInstanceType')}</Table.Th>
               <Table.Th>{t('instances.columnAdminUrl')}</Table.Th>
               <Table.Th>
                 <Tooltip label={t('instances.enabledHint')}>
@@ -613,17 +615,24 @@ const InstancesPage = () => {
                           <Text fw={600} size="sm" c={isActive ? 'apisix-red' : undefined}>
                             {instance.name}
                           </Text>
-                          {instance.type === 'decoupled' && (
-                            <Badge size="xs" color="violet" variant="light">
-                              {t('nodes.instance.decoupled')}
-                            </Badge>
-                          )}
                         </Group>
                         <Text size="xs" c="dimmed" style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {instance.description || t('instances.noDescription')}
                         </Text>
                       </Box>
                     </Group>
+                  </Table.Td>
+                  <Table.Td>
+                    {/* Friendly deployment type: "Standard" for a single/traditional
+                        gateway, "Multi-Node" for a decoupled instance — the same
+                        labels the overview's instance-type column shows. */}
+                    <Text size="sm">
+                      {instance.type === 'decoupled'
+                        ? t('overview.typeMultiNode')
+                        : instance.type === 'standard'
+                          ? t('overview.typeStandard')
+                          : '—'}
+                    </Text>
                   </Table.Td>
                   <Table.Td>
                     <Text size="sm" ff="monospace" c="dimmed">
@@ -646,15 +655,40 @@ const InstancesPage = () => {
                     />
                   </Table.Td>
                   <Table.Td>
-                    <Switch
-                      checked={isActive}
-                      onChange={() => handleSetActive(instance)}
-                      color="apisix-red"
-                      size="md"
-                    />
+                    {/* Picks the current instance for the resource pages. A
+                        disabled instance cannot be managed, so its switch is
+                        greyed out and the reason is explained (#…). */}
+                    <Tooltip
+                      label={instance.is_active
+                        ? t('instances.activeManagerHint')
+                        : t('instances.disabledCannotManage')}
+                    >
+                      <span>
+                        <Switch
+                          checked={isActive}
+                          onChange={() => handleSetActive(instance)}
+                          disabled={!instance.is_active}
+                          color={instance.is_active ? 'apisix-red' : 'gray'}
+                          size="md"
+                        />
+                      </span>
+                    </Tooltip>
                   </Table.Td>
                   <Table.Td style={{ textAlign: 'right' }}>
                     <Group gap="xs" justify="flex-end">
+                      {instance.type === 'decoupled' && (
+                        <Tooltip label={t('nodes.instance.manageNodes')}>
+                          <RouteActionIconBtn
+                            variant="light"
+                            color="grape"
+                            aria-label={t('nodes.instance.manageNodes')}
+                            to="/instances/$id/nodes"
+                            params={{ id: instance.id }}
+                          >
+                            <IconLan width="18" height="18" />
+                          </RouteActionIconBtn>
+                        </Tooltip>
+                      )}
                       <Tooltip label={t('instances.actionTest')}>
                         <ActionIcon
                           variant="light"
@@ -687,7 +721,7 @@ const InstancesPage = () => {
                 blanking the row would take it away. */}
             {instances.length === 0 && (loadError || !loading) && (
               <Table.Tr>
-                <Table.Td colSpan={6}>
+                <Table.Td colSpan={7}>
                   {loadError ? (
                     // Not the same as having none. "Get started by connecting
                     // to your first APISIX instance", said to someone who has

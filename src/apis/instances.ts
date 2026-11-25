@@ -99,6 +99,10 @@ export const getInstanceConflict = (error: unknown): InstanceConflict | null => 
 export type InstanceHealth = {
   instance_id: string;
   name: string;
+  // Deployment type: standard (single/traditional gateway) or decoupled
+  // (Control Plane + Data Plane nodes). The overview renders it as a friendly
+  // label in the instance-type column. Absent from an older backend.
+  type?: 'standard' | 'decoupled';
   // Unknown: the refresh did not get to this gateway - it ran out of the
   // budget for the round - so nothing is known about it. Not the same as
   // reached and unwell (#330).
@@ -118,6 +122,23 @@ export type InstanceHealth = {
   nodes_unreachable?: number;
   nodes_unknown?: number;
   cluster_health?: ClusterHealth;
+  // Per-node states for the overview's expandable CP row (spec v3.0 §6.9):
+  // read-only, states only — no URLs, no actions.
+  nodes?: InstanceNodeHealth[];
+};
+
+export type InstanceNodeHealth = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  state: string;
+  degraded_reason?: string;
+  gateway_state?: string;
+  control_reachable: boolean;
+  config_state?: string;
+  plugins_state?: string;
+  disabled_at: string | null;
+  disabled_reminder: boolean;
 };
 
 export type CreateInstanceRequest = {

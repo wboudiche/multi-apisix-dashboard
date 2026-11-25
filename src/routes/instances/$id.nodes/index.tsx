@@ -47,23 +47,27 @@ import { instanceApi } from '@/apis/instances';
 import {
   type CreateNodeRequest,
   getNodeConflict,
-  nodeApi,
   NODE_CONFLICT,
+  nodeApi,
   type NodeWithStatus,
 } from '@/apis/nodes';
 import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
 import { usePermission } from '@/hooks/usePermission';
 import { describeError } from '@/utils/api-error';
+import IconPlus from '~icons/material-symbols/add';
 import IconDelete from '~icons/material-symbols/delete-forever-outline';
 import IconEdit from '~icons/material-symbols/edit-outline';
-import IconPlus from '~icons/material-symbols/add';
 import IconTest from '~icons/material-symbols/network-check';
 import IconWarning from '~icons/material-symbols/warning-outline';
 
-import { NodeDrawer } from './NodeDrawer';
+import { NodeDrawer } from './-NodeDrawer';
 
 dayjs.extend(relativeTime);
+
+// Whole days since a node was disabled, 0 when it carries no date.
+const daysSince = (date: string | null): number =>
+  date ? dayjs().diff(dayjs(date), 'day') : 0;
 
 export const Route = createFileRoute('/instances/$id/nodes/')({
   component: NodesPage,
@@ -167,7 +171,7 @@ function NodesPage() {
       } else {
         notifications.show({
           title: t('nodes.createFailed'),
-          message: describeError(t, error),
+          message: describeError(error, t('nodes.createFailed')),
           color: 'red',
         });
       }
@@ -191,7 +195,7 @@ function NodesPage() {
     onError: (error) => {
       notifications.show({
         title: t('nodes.updateFailed'),
-        message: describeError(t, error),
+        message: describeError(error, t('nodes.updateFailed')),
         color: 'red',
       });
     },
@@ -211,7 +215,7 @@ function NodesPage() {
     onError: (error) => {
       notifications.show({
         title: t('nodes.deleteFailed'),
-        message: describeError(t, error),
+        message: describeError(error, t('nodes.deleteFailed')),
         color: 'red',
       });
     },
@@ -229,7 +233,7 @@ function NodesPage() {
     onError: (error) => {
       notifications.show({
         title: t('nodes.testFailed'),
-        message: describeError(t, error),
+        message: describeError(error, t('nodes.testFailed')),
         color: 'red',
       });
     },
@@ -280,6 +284,15 @@ function NodesPage() {
     );
   }
 
+  // Field bindings, read outside the JSX: the names are form keys, not prose.
+  const fieldProps = {
+    name: form.getInputProps('name'),
+    description: form.getInputProps('description'),
+    controlApiUrl: form.getInputProps('control_api_url'),
+    gatewayUrl: form.getInputProps('gateway_url'),
+    enabled: form.getInputProps('enabled', { type: 'checkbox' }),
+  };
+
   return (
     <Container size="xl" py="md">
       <Stack gap="md">
@@ -312,7 +325,6 @@ function NodesPage() {
                     <Table.Th>{t('nodes.columnGateway')}</Table.Th>
                     <Table.Th>{t('nodes.columnState')}</Table.Th>
                     <Table.Th>{t('nodes.columnConfig')}</Table.Th>
-                    <Table.Th>{t('nodes.columnBackends')}</Table.Th>
                     <Table.Th>{t('nodes.columnPlugins')}</Table.Th>
                     <Table.Th>{t('nodes.columnActions')}</Table.Th>
                   </Table.Tr>
@@ -320,9 +332,7 @@ function NodesPage() {
                 <Table.Tbody>
                   {nodes.map((node) => {
                     const isDisabled = !node.enabled;
-                    const disabledDays = node.disabled_at
-                      ? dayjs().diff(dayjs(node.disabled_at), 'day')
-                      : 0;
+                    const disabledDays = daysSince(node.disabled_at);
                     const showReminder = node.status?.disabled_reminder;
 
                     return (
@@ -370,7 +380,7 @@ function NodesPage() {
                             )}
                             {showReminder && (
                               <Group gap="xs">
-                                <IconWarning size={14} />
+                                <IconWarning style={{ width: 14, height: 14 }} />
                                 <Text size="xs" c="orange">
                                   {t('nodes.drawer.disabledReminder', { days: disabledDays })}
                                 </Text>
@@ -379,7 +389,7 @@ function NodesPage() {
                           </Stack>
                         </Table.Td>
                         <Table.Td>
-                          {node.status?.config ? (
+                          {node.status?.config?.state ? (
                             <ConfigSyncBadge state={node.status.config.state} />
                           ) : (
                             <Text size="sm" c="dimmed">
@@ -388,29 +398,7 @@ function NodesPage() {
                           )}
                         </Table.Td>
                         <Table.Td>
-                          {node.status?.health.backends_state === 'measured' ? (
-                            <Text size="sm">
-                              {t('nodes.backends.measured', {
-                                healthy: node.status.health.backends_healthy,
-                                total: node.status.health.backends_total,
-                              })}
-                            </Text>
-                          ) : node.status?.health.backends_state === 'not_measured' ? (
-                            <Tooltip label={t('nodes.backends.notMeasured')}>
-                              <Text size="sm" c="dimmed">
-                                —
-                              </Text>
-                            </Tooltip>
-                          ) : (
-                            <Tooltip label={t('nodes.backends.notConfigured')}>
-                              <Text size="sm" c="dimmed">
-                                —
-                              </Text>
-                            </Tooltip>
-                          )}
-                        </Table.Td>
-                        <Table.Td>
-                          {node.status?.plugins.state === 'same' ? (
+                          {node.status?.plugins?.state === 'same' ? (
                             <Badge color="green">{t('nodes.plugins.same')}</Badge>
                           ) : node.status?.plugins.state === 'different' ? (
                             <Badge color="orange">{t('nodes.plugins.different')}</Badge>
@@ -422,6 +410,7 @@ function NodesPage() {
                           <Group gap="xs">
                             <Tooltip label={t('nodes.actionTest')}>
                               <ActionIcon
+                                aria-label={t('nodes.actionTest')}
                                 variant="subtle"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -434,6 +423,7 @@ function NodesPage() {
                             </Tooltip>
                             <Tooltip label={t('nodes.actionEdit')}>
                               <ActionIcon
+                                aria-label={t('nodes.actionEdit')}
                                 variant="subtle"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -445,6 +435,7 @@ function NodesPage() {
                             </Tooltip>
                             <Tooltip label={t('nodes.actionDelete')}>
                               <ActionIcon
+                                aria-label={t('nodes.actionDelete')}
                                 variant="subtle"
                                 color="red"
                                 onClick={(e) => {
@@ -484,35 +475,37 @@ function NodesPage() {
               label={t('nodes.form.name')}
               placeholder={t('nodes.form.namePlaceholder')}
               required
-              {...form.getInputProps('name')}
+              {...fieldProps.name}
             />
 
             <Textarea
               label={t('nodes.form.description')}
               placeholder={t('nodes.form.descriptionPlaceholder')}
-              {...form.getInputProps('description')}
+              {...fieldProps.description}
             />
 
             <TextInput
               label={t('nodes.form.controlApiUrl')}
+              /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
               placeholder="https://node1.example.com:9090"
               description={t('nodes.form.controlApiUrlHint')}
               required
-              {...form.getInputProps('control_api_url')}
+              {...fieldProps.controlApiUrl}
             />
 
             <TextInput
               label={t('nodes.form.gatewayUrl')}
+              /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
               placeholder="https://node1.example.com:9080"
               description={t('nodes.form.gatewayUrlHint')}
-              {...form.getInputProps('gateway_url')}
+              {...fieldProps.gatewayUrl}
             />
 
             <Box>
               <Switch
                 label={t('nodes.form.enabled')}
                 description={t('nodes.form.enabledHint')}
-                {...form.getInputProps('enabled', { type: 'checkbox' })}
+                {...fieldProps.enabled}
               />
               {form.values.enabled ? (
                 <Text size="sm" c="dimmed" mt="xs">

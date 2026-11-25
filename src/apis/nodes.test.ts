@@ -88,11 +88,6 @@ const mockNodeWithStatus: NodeWithStatus = {
       max_index_services: 5,
       max_index_upstreams: 3,
     },
-    health: {
-      backends_state: 'measured',
-      backends_healthy: 5,
-      backends_total: 5,
-    },
     plugins: {
       state: 'same',
     },

@@ -24,6 +24,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -197,7 +198,27 @@ func (s *InstanceService) ListInstances(ctx context.Context) ([]*models.Instance
 		instances = append(instances, &instance)
 	}
 
+	// Registration order, newest first (etcd.List returns a map, whose
+	// iteration order is random — without the sort the list would reorder on
+	// every read). Unknown dates last, id as the tie-break.
+	sort.Slice(instances, func(i, j int) bool {
+		return instanceListLess(instances[i], instances[j])
+	})
+
 	return instances, nil
+}
+
+// instanceListLess orders two instances newest-first by creation time, unknown
+// dates last, id as the tie-break.
+func instanceListLess(a, b *models.Instance) bool {
+	az, bz := a.CreatedAt.IsZero(), b.CreatedAt.IsZero()
+	if az != bz {
+		return !az
+	}
+	if !az && !a.CreatedAt.Time().Equal(b.CreatedAt.Time()) {
+		return a.CreatedAt.Time().After(b.CreatedAt.Time())
+	}
+	return a.ID < b.ID
 }
 
 // UpdateInstance persists changes to an instance, rejecting a rename onto a
@@ -323,6 +344,15 @@ func (s *InstanceService) countAdminResource(ctx context.Context, instance *mode
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// APISIX answers 400 "stream mode is disabled, can not add stream
+		// routes" on a gateway whose config does not enable stream_proxy:
+		// the resource type does not apply there at all. That is a count of
+		// zero, not a broken gateway — reporting it as unknown made every
+		// delete of a stream-less instance ask for a blind confirmation.
+		if resp.StatusCode == http.StatusBadRequest && resource == "stream_routes" {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			return 0, nil
+		}
 		return 0, fmt.Errorf("APISIX returned status %d for %s", resp.StatusCode, resource)
 	}
 

@@ -43,12 +43,12 @@ export default defineConfig({
     proxy: {
       // Proxy APISIX Admin requests to our Go backend (which handles multi-instance routing)
       [API_PREFIX]: {
-        target: 'http://127.0.0.1:8086',
+        target: 'http://127.0.0.1:9000',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/apisix\/admin/, '/api/v1/apisix/admin'),
       },
       '/api': {
-        target: 'http://127.0.0.1:8086',
+        target: 'http://127.0.0.1:9000',
         changeOrigin: true,
       },
     },

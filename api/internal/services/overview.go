@@ -20,11 +20,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/probe"
 )
@@ -52,6 +54,27 @@ type OverviewService struct {
 	mu               sync.RWMutex
 	// refreshing collapses the concurrent reads of every instance into one.
 	refreshing singleflight.Group
+
+	// nodeSupervision carries what the decoupled instances' cluster fields
+	// read from: the node records and the poller's status cache. Optional —
+	// nil leaves the cluster fields empty (the overview then shows no node
+	// grouping), and no probe ever runs from here (spec v3.0 §5.6).
+	nodeLister  nodeClusterLister
+	statusCache *cache.NodeStatusCache
+}
+
+// nodeClusterLister is the slice of *NodeService the overview reads.
+type nodeClusterLister interface {
+	ListNodes(ctx context.Context, instanceID string) ([]*models.Node, error)
+}
+
+// WithNodeSupervision wires the node records and the poller's status cache
+// into the overview, so decoupled instances carry their cluster_health and
+// per-node states (spec v3.0 §6.9).
+func (s *OverviewService) WithNodeSupervision(nodes nodeClusterLister, statusCache *cache.NodeStatusCache) *OverviewService {
+	s.nodeLister = nodes
+	s.statusCache = statusCache
+	return s
 }
 
 func NewOverviewService(instanceService *InstanceService, ownershipService *OwnershipService) *OverviewService {
@@ -143,6 +166,8 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 			health := models.InstanceHealth{
 				InstanceID: instance.ID,
 				Name:       instance.Name,
+				Type:       instance.Type,
+				CreatedAt:  instance.CreatedAt,
 				Status:     "Connected",
 				LastCheck:  time.Now(),
 			}
@@ -198,6 +223,51 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 				uncounted++
 			}
 			mu.Unlock()
+
+			// Decoupled instances carry their cluster fields read straight
+			// from the poller's cache — no synchronous probe here, so the
+			// overview's refresh stays as cheap as it was (spec v3.0 §5.6).
+			if s.nodeLister != nil && s.statusCache != nil &&
+				instanceTypeOfInstance(instance) == models.InstanceTypeDecoupled {
+				nodeCtx, nodeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer nodeCancel()
+				if nodes, err := s.nodeLister.ListNodes(nodeCtx, instance.ID); err == nil {
+					active, disabled, healthyC, degradedC, unreachableC, unknownC := 0, 0, 0, 0, 0, 0
+					for _, n := range nodes {
+						if !n.Enabled {
+							disabled++
+							continue
+						}
+						active++
+						status, ok := s.statusCache.Get(instance.ID, n.ID)
+						if !ok || status.State == models.NodeStateUnknown {
+							unknownC++
+						} else {
+							switch status.State {
+							case models.NodeStateHealthy:
+								healthyC++
+							case models.NodeStateDegraded:
+								degradedC++
+							case models.NodeStateUnreachable:
+								unreachableC++
+							default:
+								unknownC++
+							}
+						}
+					}
+					mu.Lock()
+					health.NodesActiveCount = active
+					health.NodeDisabledCount = disabled
+					health.NodesHealthy = healthyC
+					health.NodesDegraded = degradedC
+					health.NodesUnreachable = unreachableC
+					health.NodesUnknown = unknownC
+					health.ClusterHealth = ComputeClusterHealth(nodes, s.statusCache, instance.ID)
+					health.Nodes = BuildInstanceNodeHealths(nodes, s.statusCache, instance.ID)
+					newCache[instance.ID] = health
+					mu.Unlock()
+				}
+			}
 		}(inst)
 	}
 
@@ -269,5 +339,26 @@ func (s *OverviewService) buildOverviewFromCache() *models.OverviewData {
 		}
 	}
 
+	// Registration order, newest first — the same order the instances list is
+	// read in (created_at, unknown dates last, then id). The cache is a map,
+	// whose iteration order is random in Go — without the sort the overview
+	// would reorder its rows on every refresh.
+	sort.Slice(data.AllInstances, func(i, j int) bool {
+		return instanceHealthBefore(data.AllInstances[i], data.AllInstances[j])
+	})
+
 	return data
+}
+
+// instanceHealthBefore orders two overview rows newest-first by creation time,
+// unknown dates last, id as the tie-break — the same order ListInstances reads.
+func instanceHealthBefore(a, b models.InstanceHealth) bool {
+	az, bz := a.CreatedAt.IsZero(), b.CreatedAt.IsZero()
+	if az != bz {
+		return !az
+	}
+	if !az && !a.CreatedAt.Time().Equal(b.CreatedAt.Time()) {
+		return a.CreatedAt.Time().After(b.CreatedAt.Time())
+	}
+	return a.InstanceID < b.InstanceID
 }

@@ -16,7 +16,11 @@
 package services
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 )
@@ -200,5 +204,84 @@ func TestNormalizeInstanceNameRejectsBlank(t *testing.T) {
 	}
 	if got := NormalizeInstanceName("  Prod  "); got != "prod" {
 		t.Errorf("NormalizeInstanceName(\"  Prod  \") = %q, want %q", got, "prod")
+	}
+}
+
+// TestCountAdminResource_StreamRoutesDisabled tests that APISIX's 400
+// "stream mode is disabled" answer reads as a count of zero, not as a broken
+// gateway — it used to make every dependency check on a stream-less instance
+// report "unknown" and force a blind "delete anyway" confirmation.
+func TestCountAdminResource_StreamRoutesDisabled(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/apisix/admin/stream_routes" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error_msg":"stream mode is disabled, can not add stream routes"}`))
+			return
+		}
+		w.Write([]byte(`{"total":3,"list":[]}`))
+	}))
+	defer srv.Close()
+
+	svc := &InstanceService{}
+	instance := &models.Instance{ID: "i1", AdminAPIURL: srv.URL, AdminKey: "k"}
+
+	count, err := svc.countAdminResource(context.Background(), instance, "stream_routes")
+	if err != nil {
+		t.Fatalf("a stream-disabled gateway must read as zero, got error: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("expected 0 stream routes, got %d", count)
+	}
+
+	// Other resources still count normally through the same server.
+	count, err = svc.countAdminResource(context.Background(), instance, "routes")
+	if err != nil || count != 3 {
+		t.Errorf("expected 3 routes, got %d (err %v)", count, err)
+	}
+}
+
+// TestCountAdminResource_Other400IsAnError — a 400 on a resource that has no
+// "not enabled" answer stays a genuine anomaly: the caller must report
+// unknown counts rather than a zero.
+func TestCountAdminResource_Other400IsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error_msg":"nonsense"}`))
+	}))
+	defer srv.Close()
+
+	svc := &InstanceService{}
+	instance := &models.Instance{ID: "i1", AdminAPIURL: srv.URL}
+
+	_, err := svc.countAdminResource(context.Background(), instance, "routes")
+	if err == nil {
+		t.Error("a 400 on routes must be an error, not a zero count")
+	}
+}
+
+// TestInstanceListLess orders instances newest-first by creation time, unknown
+// dates last, id as the tie-break. This is the comparator the instances list
+// (and, with InstanceHealth, the overview) is sorted with, so the rows keep a
+// stable order across refreshes instead of the etcd map's random one.
+func TestInstanceListLess(t *testing.T) {
+	t0 := models.NullTime(time.Now().Add(-3 * time.Hour))
+	t1 := models.NullTime(time.Now().Add(-1 * time.Hour))
+
+	cases := []struct {
+		name string
+		a, b *models.Instance
+		want bool // a sorts before b
+	}{
+		{"newer first", &models.Instance{ID: "a", CreatedAt: t1}, &models.Instance{ID: "b", CreatedAt: t0}, true},
+		{"equal date, lower id first", &models.Instance{ID: "a", CreatedAt: t0}, &models.Instance{ID: "b", CreatedAt: t0}, true},
+		{"unknown date last", &models.Instance{ID: "a", CreatedAt: t0}, &models.Instance{ID: "b"}, true},
+		{"newer is not before older", &models.Instance{ID: "a", CreatedAt: t0}, &models.Instance{ID: "b", CreatedAt: t1}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := instanceListLess(tc.a, tc.b); got != tc.want {
+				t.Errorf("instanceListLess(%s,%s) = %v, want %v", tc.a.ID, tc.b.ID, got, tc.want)
+			}
+		})
 	}
 }

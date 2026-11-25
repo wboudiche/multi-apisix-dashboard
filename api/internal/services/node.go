@@ -17,12 +17,14 @@ package services
 
 import (
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -41,17 +43,51 @@ var (
 	ErrNodeDisabled           = errors.New("node is disabled")
 )
 
+// NodeConflictError reports which stored node a uniqueness check collided
+// with, so the API can name it in the response (the UI shows
+// "conflicting_node" next to the duplicate_node_name / duplicate_node_url
+// codes).
+type NodeConflictError struct {
+	Err      error
+	NodeName string
+}
+
+func (e *NodeConflictError) Error() string { return e.Err.Error() }
+func (e *NodeConflictError) Unwrap() error { return e.Err }
+
+// NodeStore is the persistence surface the NodeService needs. *EtcdClient
+// satisfies it; tests supply an in-memory fake, which is what lets the CRUD,
+// uniqueness-under-concurrency and disabled_at transition requirements
+// (spec v3.0 §8) run hermetically instead of being skipped for want of etcd.
+type NodeStore interface {
+	GetJSON(ctx context.Context, key string, dest interface{}) error
+	PutJSON(ctx context.Context, key string, value interface{}) error
+	PutJSONIfAbsent(ctx context.Context, key string, value interface{}) (bool, error)
+	List(ctx context.Context, prefix string) (map[string][]byte, error)
+	Delete(ctx context.Context, key string) error
+	DeletePrefix(ctx context.Context, prefix string) error
+}
+
 // NodeService manages data plane nodes
 type NodeService struct {
-	etcd *EtcdClient
-	cfg  *config.Config
+	store NodeStore
+	cfg   *config.Config
 }
 
 // NewNodeService creates a new node service
 func NewNodeService(etcd *EtcdClient, cfg *config.Config) *NodeService {
 	return &NodeService{
-		etcd: etcd,
-		cfg:  cfg,
+		store: etcd,
+		cfg:   cfg,
+	}
+}
+
+// NewNodeServiceWithStore builds a NodeService over any store — the seam the
+// handler tests use to run against an in-memory fake.
+func NewNodeServiceWithStore(store NodeStore, cfg *config.Config) *NodeService {
+	return &NodeService{
+		store: store,
+		cfg:   cfg,
 	}
 }
 
@@ -60,30 +96,68 @@ func nodeKey(instanceID, nodeID string) string {
 	return models.KeyPrefixNodes + instanceID + "/" + nodeID
 }
 
-// ListNodes returns all nodes for an instance
+// nodeIndexPrefix returns the prefix of the per-instance secondary index keys
+// used for transactional uniqueness. They live under the node prefix so a
+// cascade delete takes them with the nodes.
+func nodeIndexPrefix(instanceID string) string {
+	return models.KeyPrefixNodes + instanceID + "/__idx_"
+}
+
+// nodeIndexKey returns the secondary index key for a normalized value
+// (lowercased trimmed name, or normalized URL). The value is hashed so
+// arbitrary URL characters cannot collide with the path structure.
+func nodeIndexKey(instanceID, kind, value string) string {
+	sum := sha1.Sum([]byte(value))
+	return fmt.Sprintf("%s__idx_%s/%s", models.KeyPrefixNodes+instanceID+"/", kind, hex.EncodeToString(sum[:]))
+}
+
+// ListNodes returns all nodes for an instance, index keys excluded
 func (s *NodeService) ListNodes(ctx context.Context, instanceID string) ([]*models.Node, error) {
-	kvs, err := s.etcd.List(ctx, models.KeyPrefixNodes+instanceID+"/")
+	kvs, err := s.store.List(ctx, models.KeyPrefixNodes+instanceID+"/")
 	if err != nil {
 		return nil, err
 	}
 
 	nodes := make([]*models.Node, 0, len(kvs))
-	for _, data := range kvs {
+	for key, data := range kvs {
+		// Skip the uniqueness index entries — they are bookkeeping, not nodes.
+		if strings.Contains(key, "/__idx_") {
+			continue
+		}
 		var node models.Node
 		if err := json.Unmarshal(data, &node); err != nil {
-			log.Printf("[node] failed to unmarshal node in instance %s: %v", instanceID, err)
 			continue
 		}
 		nodes = append(nodes, &node)
 	}
 
+	// Registration order, newest first (the etcd read returns a map, whose
+	// iteration order is random — without the sort the nodes would reorder on
+	// every read). Unknown dates last, id as the tie-break.
+	sort.Slice(nodes, func(i, j int) bool {
+		return nodeListLess(nodes[i], nodes[j])
+	})
+
 	return nodes, nil
+}
+
+// nodeListLess orders two nodes newest-first by creation time, unknown dates
+// last, id as the tie-break.
+func nodeListLess(a, b *models.Node) bool {
+	az, bz := a.CreatedAt.IsZero(), b.CreatedAt.IsZero()
+	if az != bz {
+		return !az
+	}
+	if !az && !a.CreatedAt.Time().Equal(b.CreatedAt.Time()) {
+		return a.CreatedAt.Time().After(b.CreatedAt.Time())
+	}
+	return a.ID < b.ID
 }
 
 // GetNode returns a single node by ID
 func (s *NodeService) GetNode(ctx context.Context, instanceID, nodeID string) (*models.Node, error) {
 	var node models.Node
-	if err := s.etcd.GetJSON(ctx, nodeKey(instanceID, nodeID), &node); err != nil {
+	if err := s.store.GetJSON(ctx, nodeKey(instanceID, nodeID), &node); err != nil {
 		return nil, err
 	}
 
@@ -99,6 +173,39 @@ func (s *NodeService) GetNode(ctx context.Context, instanceID, nodeID string) (*
 	return &node, nil
 }
 
+// reserveIndex claims a uniqueness slot in one etcd transaction. It reports
+// the nodeID currently holding the slot when the claim fails, so the caller
+// can raise a conflict naming that node.
+func (s *NodeService) reserveIndex(ctx context.Context, instanceID, kind, value, nodeID string) (holder string, err error) {
+	ok, err := s.store.PutJSONIfAbsent(ctx, nodeIndexKey(instanceID, kind, value), nodeID)
+	if err != nil {
+		return "", err
+	}
+	if ok {
+		return "", nil
+	}
+	// The slot exists: it is a conflict unless it is our own reservation
+	// (an update that re-writes the same value).
+	var holderID string
+	if err := s.store.GetJSON(ctx, nodeIndexKey(instanceID, kind, value), &holderID); err != nil {
+		return "", err
+	}
+	return holderID, nil
+}
+
+// releaseIndex drops a uniqueness slot only when it is held by nodeID, so an
+// update never frees another node's reservation.
+func (s *NodeService) releaseIndex(ctx context.Context, instanceID, kind, value, nodeID string) error {
+	var holder string
+	if err := s.store.GetJSON(ctx, nodeIndexKey(instanceID, kind, value), &holder); err != nil {
+		return err
+	}
+	if holder != nodeID {
+		return nil
+	}
+	return s.store.Delete(ctx, nodeIndexKey(instanceID, kind, value))
+}
+
 // CreateNode creates a new node
 func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *models.Node) error {
 	// 1. Verify instance exists and is decoupled
@@ -108,12 +215,7 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 	}
 
 	// Default to standard if type is not set
-	instanceType := instance.Type
-	if instanceType == "" {
-		instanceType = models.InstanceTypeStandard
-	}
-
-	if instanceType != models.InstanceTypeDecoupled {
+	if instanceTypeOfInstance(instance) != models.InstanceTypeDecoupled {
 		return ErrNodeOnStandardInstance
 	}
 
@@ -127,37 +229,76 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 		return ErrNodeLimitExceeded
 	}
 
-	// 3. Check name uniqueness (case-insensitive)
-	normalizedName := strings.ToLower(strings.TrimSpace(node.Name))
-	for _, n := range existing {
-		if strings.ToLower(strings.TrimSpace(n.Name)) == normalizedName {
-			return ErrDuplicateNodeName
-		}
+	if strings.TrimSpace(node.Name) == "" {
+		return errors.New("node name is required")
+	}
+	if strings.TrimSpace(node.ControlAPIURL) == "" {
+		return errors.New("node control API URL is required")
 	}
 
-	// 4. Check URL uniqueness (normalized)
-	normalizedURL := NormalizeAdminAPIURL(node.GatewayURL)
-	for _, n := range existing {
-		if NormalizeAdminAPIURL(n.GatewayURL) == normalizedURL {
-			return ErrDuplicateNodeURL
-		}
+	// 3. Reserve the uniqueness slots in etcd transactions (spec v3.0 §4:
+	// uniqueness must hold under concurrency). Name first, then URL; the URL
+	// reservation is rolled back when the name one fails.
+	nodeID := uuid.New().String()
+	nameValue := strings.ToLower(strings.TrimSpace(node.Name))
+	urlValue := NormalizeAdminAPIURL(node.ControlAPIURL)
+
+	nameHolder, err := s.reserveIndex(ctx, instanceID, "name", nameValue, nodeID)
+	if err != nil {
+		return err
+	}
+	if nameHolder != "" {
+		return s.nodeConflict(ctx, instanceID, nameHolder, ErrDuplicateNodeName)
 	}
 
-	// 5. Initialize node fields
-	node.ID = uuid.New().String()
+	urlHolder, err := s.reserveIndex(ctx, instanceID, "url", urlValue, nodeID)
+	if err != nil {
+		_ = s.releaseIndex(ctx, instanceID, "name", nameValue, nodeID)
+		return err
+	}
+	if urlHolder != "" {
+		_ = s.releaseIndex(ctx, instanceID, "name", nameValue, nodeID)
+		return s.nodeConflict(ctx, instanceID, urlHolder, ErrDuplicateNodeURL)
+	}
+
+	// 4. Initialize node fields. Enabled comes from the caller resolved
+	// already (the handler defaults an omitted field to true, spec v3.0 §4) —
+	// an explicit false must survive.
+	node.ID = nodeID
 	node.InstanceID = instanceID
-	node.Status = "active"
 	node.DisabledAt = nil
 	now := models.NullTime(time.Now())
 	node.CreatedAt = now
 	node.UpdatedAt = now
 
-	// 6. Store in etcd
-	if err := s.etcd.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
+	// 5. Store in etcd; on failure, free the reservations made above.
+	if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
+		_ = s.releaseIndex(ctx, instanceID, "name", nameValue, nodeID)
+		_ = s.releaseIndex(ctx, instanceID, "url", urlValue, nodeID)
 		return fmt.Errorf("failed to create node: %w", err)
 	}
 
 	return nil
+}
+
+// nodeConflict reads the node holding a claimed slot to name it in the
+// conflict error.
+func (s *NodeService) nodeConflict(ctx context.Context, instanceID, holderID string, sentinel error) error {
+	holder, err := s.GetNode(ctx, instanceID, holderID)
+	name := holderID
+	if err == nil && holder != nil {
+		name = holder.Name
+	}
+	return &NodeConflictError{Err: sentinel, NodeName: name}
+}
+
+// instanceTypeOfInstance returns the instance type, defaulting to standard
+// when the field is absent (retro-compatibility, spec v3.0 §3.7).
+func instanceTypeOfInstance(instance *models.Instance) string {
+	if instance.Type == "" {
+		return models.InstanceTypeStandard
+	}
+	return instance.Type
 }
 
 // UpdateNode updates an existing node
@@ -168,46 +309,57 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 		return err
 	}
 
-	// Check name uniqueness (excluding self)
-	existing, err := s.ListNodes(ctx, instanceID)
-	if err != nil {
-		return err
+	if strings.TrimSpace(node.Name) == "" {
+		return errors.New("node name is required")
+	}
+	if strings.TrimSpace(node.ControlAPIURL) == "" {
+		return errors.New("node control API URL is required")
 	}
 
-	normalizedName := strings.ToLower(strings.TrimSpace(node.Name))
-	for _, n := range existing {
-		if n.ID == node.ID {
-			continue
+	// Name transition: release the old slot, claim the new one.
+	oldName := strings.ToLower(strings.TrimSpace(stored.Name))
+	newName := strings.ToLower(strings.TrimSpace(node.Name))
+	if newName != oldName {
+		holder, err := s.reserveIndex(ctx, instanceID, "name", newName, node.ID)
+		if err != nil {
+			return err
 		}
-		if strings.ToLower(strings.TrimSpace(n.Name)) == normalizedName {
-			return ErrDuplicateNodeName
+		if holder != "" {
+			return s.nodeConflict(ctx, instanceID, holder, ErrDuplicateNodeName)
+		}
+		if err := s.releaseIndex(ctx, instanceID, "name", oldName, node.ID); err != nil {
+			return err
 		}
 	}
 
-	// Check URL uniqueness (excluding self)
-	normalizedURL := NormalizeAdminAPIURL(node.GatewayURL)
-	for _, n := range existing {
-		if n.ID == node.ID {
-			continue
+	// URL transition: same protocol as the name.
+	oldURL := NormalizeAdminAPIURL(stored.ControlAPIURL)
+	newURL := NormalizeAdminAPIURL(node.ControlAPIURL)
+	if newURL != oldURL {
+		holder, err := s.reserveIndex(ctx, instanceID, "url", newURL, node.ID)
+		if err != nil {
+			return err
 		}
-		if NormalizeAdminAPIURL(n.GatewayURL) == normalizedURL {
-			return ErrDuplicateNodeURL
+		if holder != "" {
+			return s.nodeConflict(ctx, instanceID, holder, ErrDuplicateNodeURL)
+		}
+		if err := s.releaseIndex(ctx, instanceID, "url", oldURL, node.ID); err != nil {
+			return err
 		}
 	}
 
 	// Preserve creation date
 	node.CreatedAt = stored.CreatedAt
 
-	// Handle status transitions
-	if stored.Status != node.Status {
-		if node.Status == "disabled" {
-			now := models.NullTime(time.Now())
-			node.DisabledAt = &now
-		} else if node.Status == "active" {
-			node.DisabledAt = nil
-		}
+	// Handle enabled transitions (spec v3.0 §3.1: disabled_at is set when
+	// the node goes from enabled to disabled, and cleared on the way back)
+	if stored.Enabled && !node.Enabled {
+		now := models.NullTime(time.Now())
+		node.DisabledAt = &now
+	} else if !stored.Enabled && node.Enabled {
+		node.DisabledAt = nil
 	} else {
-		// Status unchanged, preserve DisabledAt
+		// Enabled unchanged, preserve DisabledAt
 		node.DisabledAt = stored.DisabledAt
 	}
 
@@ -215,7 +367,10 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	node.UpdatedAt = models.NullTime(time.Now())
 	node.InstanceID = instanceID
 
-	return s.etcd.PutJSON(ctx, nodeKey(instanceID, node.ID), node)
+	if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
+		return fmt.Errorf("failed to update node: %w", err)
+	}
+	return nil
 }
 
 // DisableNode disables a node
@@ -225,12 +380,12 @@ func (s *NodeService) DisableNode(ctx context.Context, instanceID, nodeID string
 		return err
 	}
 
-	node.Status = "disabled"
+	node.Enabled = false
 	now := models.NullTime(time.Now())
 	node.DisabledAt = &now
 	node.UpdatedAt = now
 
-	return s.etcd.PutJSON(ctx, nodeKey(instanceID, nodeID), node)
+	return s.store.PutJSON(ctx, nodeKey(instanceID, nodeID), node)
 }
 
 // EnableNode enables a node
@@ -240,27 +395,36 @@ func (s *NodeService) EnableNode(ctx context.Context, instanceID, nodeID string)
 		return err
 	}
 
-	node.Status = "active"
+	node.Enabled = true
 	node.DisabledAt = nil
 	node.UpdatedAt = models.NullTime(time.Now())
 
-	return s.etcd.PutJSON(ctx, nodeKey(instanceID, nodeID), node)
+	return s.store.PutJSON(ctx, nodeKey(instanceID, nodeID), node)
 }
 
 // DeleteNode deletes a node
 func (s *NodeService) DeleteNode(ctx context.Context, instanceID, nodeID string) error {
 	// Verify node exists and belongs to instance
-	_, err := s.GetNode(ctx, instanceID, nodeID)
+	node, err := s.GetNode(ctx, instanceID, nodeID)
 	if err != nil {
 		return err
 	}
 
-	return s.etcd.Delete(ctx, nodeKey(instanceID, nodeID))
+	if err := s.store.Delete(ctx, nodeKey(instanceID, nodeID)); err != nil {
+		return err
+	}
+
+	// Free the uniqueness slots this node held.
+	_ = s.releaseIndex(ctx, instanceID, "name", strings.ToLower(strings.TrimSpace(node.Name)), nodeID)
+	_ = s.releaseIndex(ctx, instanceID, "url", NormalizeAdminAPIURL(node.ControlAPIURL), nodeID)
+
+	return nil
 }
 
-// CascadeDeleteNodes deletes all nodes for an instance
+// CascadeDeleteNodes deletes all nodes for an instance — the uniqueness index
+// keys live under the same prefix, so one prefix delete takes both.
 func (s *NodeService) CascadeDeleteNodes(ctx context.Context, instanceID string) error {
-	return s.etcd.DeletePrefix(ctx, models.KeyPrefixNodes+instanceID+"/")
+	return s.store.DeletePrefix(ctx, models.KeyPrefixNodes+instanceID+"/")
 }
 
 // NodeTestResult contains the result of a node connection test
@@ -271,19 +435,30 @@ type NodeTestResult struct {
 	Error      string `json:"error,omitempty"`
 }
 
-// TestNodeConnection tests connectivity to a node
+// TestNodeConnection tests connectivity to a node's Control API (spec v3.0 §5.2:
+// the test probes control_api_url, never the gateway, which is optional).
 func (s *NodeService) TestNodeConnection(ctx context.Context, node *models.Node, guard NodeGuard) (*NodeTestResult, error) {
-	if node.Status == "disabled" {
+	if !node.Enabled {
 		return nil, ErrNodeDisabled
 	}
 
 	start := time.Now()
 
+	// The Control API is the mandatory channel of a node
+	if node.ControlAPIURL == "" {
+		return &NodeTestResult{
+			Reachable:  false,
+			DurationMs: 0,
+			Error:      "node has no control API URL configured",
+		}, nil
+	}
+
 	// Build HTTP client with security guard
 	client := BuildHTTPClient(guard)
 
-	// Determine test URL - prefer healthcheck endpoint
-	testURL := strings.TrimRight(node.GatewayURL, "/") + "/apisix/healthcheck"
+	// Probe the fixed Control API healthcheck path (paths are rebuilt, never
+	// taken from user input — spec v3.0 §5.4)
+	testURL := strings.TrimRight(node.ControlAPIURL, "/") + "/v1/healthcheck"
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, testURL, nil)
 	if err != nil {
@@ -306,11 +481,14 @@ func (s *NodeService) TestNodeConnection(ctx context.Context, node *models.Node,
 	}
 	defer resp.Body.Close()
 
+	// Spec v3.0 §3.3: reachable means the Control API answers 2xx.
+	reachable := resp.StatusCode >= 200 && resp.StatusCode < 300
+
 	// Read limited response body
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
 	return &NodeTestResult{
-		Reachable:  true,
+		Reachable:  reachable,
 		StatusCode: resp.StatusCode,
 		DurationMs: duration,
 	}, nil
@@ -319,7 +497,7 @@ func (s *NodeService) TestNodeConnection(ctx context.Context, node *models.Node,
 // getInstance is a helper to fetch an instance
 func (s *NodeService) getInstance(ctx context.Context, instanceID string) (*models.Instance, error) {
 	var instance models.Instance
-	if err := s.etcd.GetJSON(ctx, models.KeyPrefixInstances+instanceID, &instance); err != nil {
+	if err := s.store.GetJSON(ctx, models.KeyPrefixInstances+instanceID, &instance); err != nil {
 		return nil, err
 	}
 

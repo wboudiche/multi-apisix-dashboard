@@ -14,6 +14,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// @vitest-environment node
+// This test reads the source tree from disk; happy-dom's URL global is not one
+// node:fs accepts, so it runs in node rather than the suite's default DOM.
 import { readdirSync, readFileSync } from 'node:fs';
 
 import tseslint from 'typescript-eslint';

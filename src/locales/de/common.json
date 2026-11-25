@@ -97,13 +97,13 @@
     "fieldAdminKeyHintNew": "Der für die Authentifizierung erforderliche X-API-Key",
     "fieldAdminKeyPlaceholder": "Admin-Schlüssel eingeben",
     "fieldGatewayUrl": "Gateway-URL",
-    "fieldGatewayUrlHint": "Die URL, unter der das APISIX-Gateway erreichbar ist (für Routentests)",
+    "fieldGatewayUrlHint": "Optional: der öffentliche Einstiegspunkt des Datenverkehrs, für Routentests. Standard-Modus: Ihre Gateway. Decoupled-Modus: der Load-Balancer vor Ihren Data Planes oder ein repräsentativer Data Plane (niemals der Control Plane, der keinen Datenverkehr bedient). Leer lassen, falls keiner vorhanden ist.",
     "fieldControlUrl": "Control-API-URL",
     "fieldControlUrlHint": "Wo dieses Gateway die Control-API von APISIX bereitstellt, sofern es eine anbietet. Wird gelesen, um den Zustand der Upstreams zu ermitteln. APISIX bindet sie standardmäßig an die Loopback-Adresse und sie trägt keine eigene Authentifizierung, ihre Freigabe ist also eine bewusste Entscheidung. Leer lassen, wenn es keine gibt.",
     "fieldType": "Bereitstellungstyp",
-    "fieldTypeHint": "Standard: einzelnes Gateway. Entkoppelt: Control Plane verwaltet separate Data Plane-Knoten.",
+    "fieldTypeHint": "Standard: einzelnes Gateway. Multi-Node (Entkoppelt): Control Plane verwaltet separate Data Plane-Knoten.",
     "typeStandard": "Standard",
-    "typeDecoupled": "Entkoppelt",
+    "typeDecoupled": "Multi-Node (Entkoppelt)",
     "decoupledHelp": "Die Admin-API-URL muss auf die Control Plane Ihres Clusters verweisen. Data Plane-Knoten werden separat im Knoten-Tab verwaltet.",
     "hasNodesError": "Kann nicht auf Standard wechseln, während Knoten existieren. Löschen Sie zuerst alle Knoten.",
     "successTitle": "Erfolg",
@@ -123,10 +123,13 @@
     "addInstance": "Instanz hinzufügen",
     "createInstance": "Instanz erstellen",
     "columnName": "Name",
+    "columnInstanceType": "Instanztyp",
     "columnAdminUrl": "Admin-API-URL",
     "columnEnabled": "Aktiviert",
     "columnConnectivity": "Erreichbarkeit",
     "columnActiveManager": "Aktive Verwaltung",
+    "activeManagerHint": "Wählt, mit welcher Instanz die Seiten Routes, Services und Upstreams arbeiten. Unabhängig von Aktiviert/Deaktiviert.",
+    "disabledCannotManage": "Diese Instanz ist deaktiviert und kann daher nicht für die Verwaltung ausgewählt werden. Aktivieren Sie sie zuerst wieder.",
     "enabled": "Aktiviert",
     "disabled": "Deaktiviert",
     "connected": "Verbunden",
@@ -220,6 +223,12 @@
     "singular": "Anmeldeinformation"
   },
   "form": {
+    "error": {
+      "submitFailed": "Absenden fehlgeschlagen",
+      "tryAgain": "Bitte prüfen Sie Ihre Konfiguration und versuchen Sie es erneut",
+      "required": "This field is required",
+      "invalidUrl": "Invalid URL. Must be http:// or https://"
+    },
     "basic": {
       "desc": "Beschreibung",
       "labels": {
@@ -811,7 +820,6 @@
         "unsafeMethod": "Nur GET, HEAD und OPTIONS sind beim Testen aller Knoten erlaubt"
       },
       "results": {
-        "title": "Testergebnisse",
         "target": "Ziel",
         "node": "Knoten",
         "status": "Status",
@@ -900,10 +908,6 @@
       "message": "Sie haben nicht gespeicherte Änderungen, die verloren gehen, wenn Sie diese Seite verlassen.",
       "leave": "Verlassen",
       "stay": "Bleiben"
-    },
-    "error": {
-      "submitFailed": "Absenden fehlgeschlagen",
-      "tryAgain": "Bitte prüfen Sie Ihre Konfiguration und versuchen Sie es erneut"
     },
     "draft": {
       "restored": "Entwurf aus der letzten Sitzung wiederhergestellt",
@@ -1346,6 +1350,9 @@
     "columnClusterHealth": "Cluster-Zustand",
     "columnLastCheck": "Letzte Prüfung",
     "columnDiagnostic": "Diagnose",
+    "columnInstanceType": "Instanztyp",
+    "typeStandard": "Standard",
+    "typeMultiNode": "Multi-Node",
     "logError": "Fehler",
     "stable": "Stabil",
     "loadFailedTitle": "Fehler",
@@ -1356,7 +1363,6 @@
     "title": "Data Plane Knoten",
     "addNode": "Knoten hinzufügen",
     "editNode": "Knoten bearbeiten",
-    "deleteNode": "Knoten löschen",
     "noNodes": "Keine Knoten konfiguriert",
     "noNodesBody": "Fügen Sie Data Plane Knoten hinzu, um deren Zustand und Konfigurationssynchronisierung zu überwachen.",
     "decoupledOnly": "Knoten sind nur für entkoppelte Instanzen verfügbar",
@@ -1365,10 +1371,13 @@
       "healthy": "Gesund",
       "degraded": "Degradiert",
       "unreachable": "Unerreichbar",
-      "disabled": "Deaktiviert"
+      "disabled": "Deaktiviert",
+      "up": "Up",
+      "down": "Down",
+      "tls_error": "ERROR",
+      "not_configured": "Not Configured"
     },
     "clusterHealth": {
-      "absent": "Kein Cluster",
       "unknown": "Überprüfung läuft",
       "critical": "Kritisch",
       "degraded": "Degradiert",
@@ -1381,11 +1390,6 @@
       "too_large": "Zu groß",
       "na": "N/V",
       "unknown": "Unbekannt"
-    },
-    "backends": {
-      "measured": "{{healthy}}/{{total}} gesund",
-      "notMeasured": "Noch kein Verkehr",
-      "notConfigured": "Keine Gesundheitsprüfung konfiguriert"
     },
     "plugins": {
       "same": "Identisch",
@@ -1401,45 +1405,55 @@
       "controlApiUrl": "Control API URL",
       "controlApiUrlHint": "Die URL, unter der die Control API dieses Knotens erreichbar ist",
       "gatewayUrl": "Gateway URL",
-      "gatewayUrlHint": "Optional: Die URL, unter der das Gateway dieses Knotens erreichbar ist",
+      "gatewayUrlHint": "Empfohlen: die URL, unter der das Gateway dieses Knotens Datenverkehr ausliefert (das Gateway des Data Plane, nicht die Control API). Damit kann das Dashboard den Datenverkehrskanal prüfen und Routentests auf diesem Knoten ausführen. Ohne sie wird der Datenverkehrskanal nicht überwacht.",
       "enabled": "Aktiviert",
       "enabledHint": "Deaktivierte Knoten werden nicht überwacht",
       "disableWarning": "Dieser Knoten wird nicht mehr überwacht oder in der Cluster-Gesundheit gezählt.",
-      "enableWarning": "Dieser Knoten wird in die Überwachung und Gesundheitsprüfungen einbezogen."
+      "enableWarning": "Dieser Knoten wird in die Überwachung und Gesundheitsprüfungen einbezogen.",
+      "noCredentialsInUrl": "URLs mit Anmeldedaten (user:pass@) sind nicht erlaubt"
     },
     "drawer": {
       "general": "Allgemein",
       "state": "Zustand",
       "config": "Konfigurationssynchronisierung",
-      "backends": "Backends",
       "plugins": "Plugins",
       "metadata": "Metadaten",
       "controlApi": "Control API",
       "gateway": "Gateway",
       "reachable": "Erreichbar",
-      "latency": "Latenz",
       "lastChecked": "Zuletzt geprüft",
       "routes": "Routes",
       "services": "Services",
       "upstreams": "Upstreams",
-      "overall": "Gesamt",
       "driftTypes": "Drift-Typen",
       "driftCycles": "Zyklen",
       "behind": "Zurück",
       "ahead": "Voraus",
       "lastError": "Letzter Fehler",
-      "disabledSince": "Deaktiviert seit {{date}}",
       "disabledReminder": "Seit {{days}} Tagen deaktiviert",
-      "testPropagationHint": "Um die Verteilung zu testen, verwenden Sie das Route-Test-Drawer mit 'Alle Knoten' ausgewählt."
+      "testPropagationHint": "Um die Verteilung zu testen, verwenden Sie das Route-Test-Drawer mit 'Alle Knoten' ausgewählt.",
+      "overallState": "Overall State",
+      "overallConfig": "Overall Config",
+      "name": "Name",
+      "description": "Description",
+      "controlApiUrl": "Control API URL",
+      "gatewayUrl": "Gateway URL",
+      "enabled": "Enabled",
+      "enabledYes": "Yes",
+      "enabledNo": "No",
+      "createdAt": "Created at",
+      "updatedAt": "Updated at",
+      "unreachable": "Unreachable",
+      "pluginState": "Plugin State",
+      "schemaFingerprint": "Schema Fingerprint",
+      "cycles": "{{count}} Zyklen",
+      "disabledAt": "Deaktiviert am"
     },
     "conflicts": {
       "duplicateName": "Ein Knoten mit dem Namen \"{{name}}\" existiert bereits in dieser Instanz.",
-      "duplicateUrl": "Diese Control API URL wird bereits von Knoten \"{{name}}\" verwendet.",
-      "limitReached": "Maximum von {{limit}} Knoten pro Instanz erreicht.",
-      "nodeDisabled": "Dieser Knoten ist deaktiviert."
+      "duplicateUrl": "Diese Control API URL wird bereits von Knoten \"{{name}}\" verwendet."
     },
     "instance": {
-      "decoupled": "Entkoppelt",
       "clusterSummary": "{{active}}/{{total}} Knoten · {{disabled}} deaktiviert",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} Knoten",
       "manageNodes": "Knoten verwalten"
@@ -1449,7 +1463,6 @@
     "columnGateway": "Gateway",
     "columnState": "Zustand",
     "columnConfig": "Konfiguration",
-    "columnBackends": "Backends",
     "columnPlugins": "Plugins",
     "columnActions": "Aktionen",
     "actionEdit": "Bearbeiten",
@@ -1465,9 +1478,9 @@
     "updateFailed": "Fehler beim Aktualisieren des Knotens",
     "testSuccess": "Verbindungstest erfolgreich",
     "testFailed": "Verbindungstest fehlgeschlagen",
-    "connectionWarning": "Knoten gespeichert, aber Verbindungstest fehlgeschlagen: {{warning}}",
     "disabledSince": "Deaktiviert seit {{date}}",
-    "disabledDays": "{{count}} Tag",
-    "disabledDays_other": "{{count}} Tage"
+    "overview": {
+      "clusterNodes": "Cluster-Knoten"
+    }
   }
 }

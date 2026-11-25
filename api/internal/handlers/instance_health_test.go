@@ -16,6 +16,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -142,10 +143,10 @@ func TestListInstancesHealth_ClusterFields_Computation(t *testing.T) {
 	// - node-C: active, gateway_url set
 	// - node-D: disabled
 	nodes := []*models.Node{
-		{ID: "node-A", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-a:9080"},
-		{ID: "node-B", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-b:9080"},
-		{ID: "node-C", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-c:9080"},
-		{ID: "node-D", InstanceID: instanceID, Status: "disabled", GatewayURL: "http://node-d:9080"},
+		{ID: "node-A", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-a:9080"},
+		{ID: "node-B", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-b:9080"},
+		{ID: "node-C", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-c:9080"},
+		{ID: "node-D", InstanceID: instanceID, Enabled: false, GatewayURL: "http://node-d:9080"},
 	}
 
 	// Compute cluster health
@@ -167,7 +168,7 @@ func TestListInstancesHealth_ClusterFields_Computation(t *testing.T) {
 	activeCount := 0
 	disabledCount := 0
 	for _, n := range nodes {
-		if n.Status == "disabled" {
+		if !n.Enabled {
 			disabledCount++
 		} else {
 			activeCount++
@@ -187,7 +188,7 @@ func TestListInstancesHealth_ClusterFields_Computation(t *testing.T) {
 	unknownCount := 0
 
 	for _, n := range nodes {
-		if n.Status == "disabled" {
+		if !n.Enabled {
 			continue
 		}
 		status, ok := nodeStatusCache.Get(instanceID, n.ID)
@@ -244,8 +245,8 @@ func TestListInstancesHealth_HealthyCluster(t *testing.T) {
 	nodeStatusCache.Set(instanceID, "node-B", statusB)
 
 	nodes := []*models.Node{
-		{ID: "node-A", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-a:9080"},
-		{ID: "node-B", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-b:9080"},
+		{ID: "node-A", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-a:9080"},
+		{ID: "node-B", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-b:9080"},
 	}
 
 	clusterHealth := services.ComputeClusterHealth(nodes, nodeStatusCache, instanceID)
@@ -278,8 +279,8 @@ func TestListInstancesHealth_CriticalCluster(t *testing.T) {
 	nodeStatusCache.Set(instanceID, "node-B", statusB)
 
 	nodes := []*models.Node{
-		{ID: "node-A", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-a:9080"},
-		{ID: "node-B", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-b:9080"},
+		{ID: "node-A", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-a:9080"},
+		{ID: "node-B", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-b:9080"},
 	}
 
 	clusterHealth := services.ComputeClusterHealth(nodes, nodeStatusCache, instanceID)
@@ -296,8 +297,8 @@ func TestListInstancesHealth_AbsentCluster(t *testing.T) {
 	nodeStatusCache := cache.NewNodeStatusCache()
 
 	nodes := []*models.Node{
-		{ID: "node-A", InstanceID: instanceID, Status: "disabled", GatewayURL: "http://node-a:9080"},
-		{ID: "node-B", InstanceID: instanceID, Status: "disabled", GatewayURL: "http://node-b:9080"},
+		{ID: "node-A", InstanceID: instanceID, Enabled: false, GatewayURL: "http://node-a:9080"},
+		{ID: "node-B", InstanceID: instanceID, Enabled: false, GatewayURL: "http://node-b:9080"},
 	}
 
 	clusterHealth := services.ComputeClusterHealth(nodes, nodeStatusCache, instanceID)
@@ -329,7 +330,7 @@ func TestListInstancesHealth_NoSynchronousProbeVerification(t *testing.T) {
 	nodeStatusCache.Set(instanceID, "node-X", status)
 
 	nodes := []*models.Node{
-		{ID: "node-X", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-x:9080"},
+		{ID: "node-X", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-x:9080"},
 	}
 
 	// No HTTP servers are set up. If ComputeClusterHealth makes an HTTP call,
@@ -389,17 +390,17 @@ func TestComputeNodeCounts(t *testing.T) {
 	nodeStatusCache.Set(instanceID, "node-4", status4)
 
 	nodes := []*models.Node{
-		{ID: "node-1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-1:9080"},
-		{ID: "node-2", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-2:9080"},
-		{ID: "node-3", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-3:9080"},
-		{ID: "node-4", InstanceID: instanceID, Status: "disabled", GatewayURL: "http://node-4:9080"},
+		{ID: "node-1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-1:9080"},
+		{ID: "node-2", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-2:9080"},
+		{ID: "node-3", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-3:9080"},
+		{ID: "node-4", InstanceID: instanceID, Enabled: false, GatewayURL: "http://node-4:9080"},
 	}
 
 	// Count active/disabled
 	activeCount := 0
 	disabledCount := 0
 	for _, n := range nodes {
-		if n.Status == "disabled" {
+		if !n.Enabled {
 			disabledCount++
 		} else {
 			activeCount++
@@ -420,7 +421,7 @@ func TestComputeNodeCounts(t *testing.T) {
 	unknownCount := 0
 
 	for _, n := range nodes {
-		if n.Status == "disabled" {
+		if !n.Enabled {
 			continue
 		}
 		status, ok := nodeStatusCache.Get(instanceID, n.ID)
@@ -472,7 +473,7 @@ func TestClusterHealth_DriftPendingDoesNotDegrade(t *testing.T) {
 	nodeStatusCache.Set(instanceID, "node-1", status)
 
 	nodes := []*models.Node{
-		{ID: "node-1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-1:9080"},
+		{ID: "node-1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-1:9080"},
 	}
 
 	clusterHealth := services.ComputeClusterHealth(nodes, nodeStatusCache, instanceID)
@@ -500,7 +501,7 @@ func TestClusterHealth_ConfirmedDriftDegrades(t *testing.T) {
 	nodeStatusCache.Set(instanceID, "node-1", status)
 
 	nodes := []*models.Node{
-		{ID: "node-1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-1:9080"},
+		{ID: "node-1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-1:9080"},
 	}
 
 	clusterHealth := services.ComputeClusterHealth(nodes, nodeStatusCache, instanceID)
@@ -535,8 +536,8 @@ func TestClusterHealth_MixedUnreachableAndHealthy(t *testing.T) {
 	nodeStatusCache.Set(instanceID, "node-2", status2)
 
 	nodes := []*models.Node{
-		{ID: "node-1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-1:9080"},
-		{ID: "node-2", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-2:9080"},
+		{ID: "node-1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-1:9080"},
+		{ID: "node-2", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-2:9080"},
 	}
 
 	clusterHealth := services.ComputeClusterHealth(nodes, nodeStatusCache, instanceID)
@@ -549,7 +550,7 @@ func TestClusterHealth_MixedUnreachableAndHealthy(t *testing.T) {
 	unreachableCount := 0
 	healthyCount := 0
 	for _, n := range nodes {
-		if n.Status == "disabled" {
+		if !n.Enabled {
 			continue
 		}
 		status, ok := nodeStatusCache.Get(instanceID, n.ID)
@@ -581,8 +582,8 @@ func TestClusterHealth_AllUnknown(t *testing.T) {
 	// No cache entries for any node
 
 	nodes := []*models.Node{
-		{ID: "node-1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-1:9080"},
-		{ID: "node-2", InstanceID: instanceID, Status: "active", GatewayURL: "http://node-2:9080"},
+		{ID: "node-1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-1:9080"},
+		{ID: "node-2", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node-2:9080"},
 	}
 
 	clusterHealth := services.ComputeClusterHealth(nodes, nodeStatusCache, instanceID)
@@ -604,5 +605,56 @@ func TestClusterHealth_EmptyNodesAbsent(t *testing.T) {
 
 	if clusterHealth != models.ClusterHealthAbsent {
 		t.Errorf("expected cluster health to be absent (no nodes), got %s", clusterHealth)
+	}
+}
+
+// TestBuildInstanceNodeHealths verifies the overview's per-node snapshot
+// (spec v3.0 §6.9): states from the poller's cache, no URLs, disabled nodes
+// stamped disabled even without a cached cycle.
+func TestBuildInstanceNodeHealths(t *testing.T) {
+	statusCache := cache.NewNodeStatusCache()
+
+	healthy := models.NodeStatusCache{State: models.NodeStateHealthy, LastCheckAt: time.Now()}
+	healthy.Gateway.State = models.GatewayStateUp
+	healthy.ControlAPI.Reachable = true
+	healthy.Config.State = models.ConfigSyncInSync
+	healthy.Plugins.State = models.PluginSyncSame
+	statusCache.Set("inst-1", "n1", healthy)
+
+	degraded := models.NodeStatusCache{State: models.NodeStateDegraded, LastCheckAt: time.Now(), DegradedReason: "gateway_down"}
+	degraded.Gateway.State = models.GatewayStateDown
+	statusCache.Set("inst-1", "n2", degraded)
+
+	nodes := []*models.Node{
+		{ID: "n1", InstanceID: "inst-1", Name: "DP1", Enabled: true},
+		{ID: "n2", InstanceID: "inst-1", Name: "DP2", Enabled: true},
+		{ID: "n3", InstanceID: "inst-1", Name: "DP3", Enabled: false},
+	}
+
+	out := services.BuildInstanceNodeHealths(nodes, statusCache, "inst-1")
+	if len(out) != 3 {
+		t.Fatalf("expected 3 entries, got %d", len(out))
+	}
+
+	if out[0].State != string(models.NodeStateHealthy) || !out[0].ControlReachable {
+		t.Errorf("n1 must carry the cached healthy state, got %+v", out[0])
+	}
+	if out[0].ConfigState != string(models.ConfigSyncInSync) || out[0].PluginsState != string(models.PluginSyncSame) {
+		t.Errorf("n1 must carry its config and plugins states, got %+v", out[0])
+	}
+	if out[1].State != string(models.NodeStateDegraded) || out[1].DegradedReason != "gateway_down" {
+		t.Errorf("n2 must carry the degraded reason, got %+v", out[1])
+	}
+	if out[2].State != string(models.NodeStateDisabled) || out[2].Enabled {
+		t.Errorf("a disabled node must read disabled, got %+v", out[2])
+	}
+
+	// No URLs anywhere in the payload (spec v3.0 §5.3: the overview stays
+	// aggregate; the topology is super_admin-only on the nodes page).
+	for _, nh := range out {
+		b, _ := json.Marshal(nh)
+		if strings.Contains(string(b), "9080") || strings.Contains(string(b), "control_api_url") {
+			t.Errorf("the overview snapshot must not carry URLs: %s", b)
+		}
 	}
 }

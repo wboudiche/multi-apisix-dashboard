@@ -26,7 +26,7 @@ func ComputeClusterHealth(nodes []*models.Node, statusCache *cache.NodeStatusCac
 	// Filter to enabled nodes only
 	enabledNodes := make([]*models.Node, 0)
 	for _, n := range nodes {
-		if n.Status != "disabled" {
+		if n.Enabled {
 			enabledNodes = append(enabledNodes, n)
 		}
 	}
@@ -81,4 +81,37 @@ func ComputeClusterHealth(nodes []*models.Node, statusCache *cache.NodeStatusCac
 	}
 
 	return models.ClusterHealthHealthy
+}
+
+// BuildInstanceNodeHealths assembles the overview's read-only per-node
+// snapshot (spec v3.0 §6.9): each node with its current state from the
+// poller's cache. It carries states only — no URLs and no actions, since the
+// overview is visible to every role while the topology stays super_admin-only
+// (§5.3). A node no cycle has reached yet reads as disabled when it is
+// disabled, and unknown otherwise.
+func BuildInstanceNodeHealths(nodes []*models.Node, statusCache *cache.NodeStatusCache, instanceID string) []models.InstanceNodeHealth {
+	out := make([]models.InstanceNodeHealth, 0, len(nodes))
+	for _, n := range nodes {
+		nh := models.InstanceNodeHealth{
+			ID:         n.ID,
+			Name:       n.Name,
+			Enabled:    n.Enabled,
+			State:      string(models.NodeStateUnknown),
+			DisabledAt: n.DisabledAt,
+		}
+		if !n.Enabled {
+			nh.State = string(models.NodeStateDisabled)
+		}
+		if status, ok := statusCache.Get(instanceID, n.ID); ok {
+			nh.State = string(status.State)
+			nh.DegradedReason = status.DegradedReason
+			nh.GatewayState = string(status.Gateway.State)
+			nh.ControlReachable = status.ControlAPI.Reachable
+			nh.ConfigState = string(status.Config.State)
+			nh.PluginsState = string(status.Plugins.State)
+			nh.DisabledReminder = status.DisabledReminder
+		}
+		out = append(out, nh)
+	}
+	return out
 }

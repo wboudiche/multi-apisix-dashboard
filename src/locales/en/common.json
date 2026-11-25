@@ -63,8 +63,11 @@
     "accessDeniedTitle": "Access Denied",
     "accessDeniedBody": "Only Super Admins can manage instances.",
     "columnName": "Name",
+    "columnInstanceType": "Instance Type",
     "columnAdminUrl": "Admin API URL",
     "columnActiveManager": "Active Manager",
+    "activeManagerHint": "Picks which instance the Routes, Services and Upstreams pages operate on. Independent of Enabled/Disabled.",
+    "disabledCannotManage": "This instance is disabled, so it cannot be selected for management. Re-enable it first.",
     "emptyTitle": "No instances found",
     "emptyBody": "Get started by connecting to your first APISIX instance.",
     "enabledFieldLabel": "Enabled",
@@ -97,13 +100,13 @@
     "fieldAdminKeyHintNew": "The X-API-Key required for authentication",
     "fieldAdminKeyPlaceholder": "Enter admin key",
     "fieldGatewayUrl": "Gateway URL",
-    "fieldGatewayUrlHint": "The URL where the APISIX gateway is accessible (for route testing)",
+    "fieldGatewayUrlHint": "Optional: the public entry point of the traffic, used for route testing. Standard mode: your gateway. Decoupled mode: the load balancer in front of your Data Planes, or one representative Data Plane (never the Control Plane, which does not serve traffic). Leave empty if you have none.",
     "fieldControlUrl": "Control API URL",
     "fieldControlUrlHint": "Where this gateway serves APISIX's Control API, if it exposes one. Used to read upstream health. APISIX binds it to loopback by default and it carries no authentication, so exposing it is a deliberate choice. Leave empty if it does not.",
     "fieldType": "Deployment Type",
-    "fieldTypeHint": "Standard: single gateway. Decoupled: Control Plane manages separate Data Plane nodes.",
+    "fieldTypeHint": "Standard: single gateway. Multi-node (Decoupled): Control Plane manages separate Data Plane nodes.",
     "typeStandard": "Standard",
-    "typeDecoupled": "Decoupled",
+    "typeDecoupled": "Multi-node (Decoupled)",
     "decoupledHelp": "The Admin API URL must point to your cluster's Control Plane. Data Plane nodes will be managed separately in the Nodes tab.",
     "hasNodesError": "Cannot change to Standard while nodes exist. Delete all nodes first.",
     "successTitle": "Success",
@@ -207,6 +210,8 @@
       "stay": "Stay"
     },
     "error": {
+      "required": "This field is required",
+      "invalidUrl": "Invalid URL. Must be http:// or https://",
       "submitFailed": "Failed to submit",
       "tryAgain": "Please review your configuration and try again"
     },
@@ -316,7 +321,6 @@
         "unsafeMethod": "Only GET, HEAD, and OPTIONS are allowed when testing all nodes"
       },
       "results": {
-        "title": "Test Results",
         "target": "Target",
         "node": "Node",
         "status": "Status",
@@ -1342,6 +1346,9 @@
     "systemConfigDesc": "All data persistent in etcd cluster",
     "connectivity": "Instance Connectivity",
     "columnInstance": "Gateway Instance",
+    "columnInstanceType": "Instance Type",
+    "typeStandard": "Standard",
+    "typeMultiNode": "Multi-Node",
     "columnConnectivity": "Connectivity",
     "columnClusterHealth": "Cluster Health",
     "columnLastCheck": "Last Check",
@@ -1356,7 +1363,6 @@
     "title": "Data Plane Nodes",
     "addNode": "Add Node",
     "editNode": "Edit Node",
-    "deleteNode": "Delete Node",
     "noNodes": "No nodes configured",
     "noNodesBody": "Add Data Plane nodes to supervise their health and configuration sync.",
     "decoupledOnly": "Nodes are only available for decoupled instances",
@@ -1365,10 +1371,13 @@
       "healthy": "Healthy",
       "degraded": "Degraded",
       "unreachable": "Unreachable",
-      "disabled": "Disabled"
+      "disabled": "Disabled",
+      "up": "Up",
+      "down": "Down",
+      "tls_error": "ERROR",
+      "not_configured": "Not Configured"
     },
     "clusterHealth": {
-      "absent": "No cluster",
       "unknown": "Verifying",
       "critical": "Critical",
       "degraded": "Degraded",
@@ -1381,11 +1390,6 @@
       "too_large": "Too large",
       "na": "N/A",
       "unknown": "Unknown"
-    },
-    "backends": {
-      "measured": "{{healthy}}/{{total}} healthy",
-      "notMeasured": "No traffic yet",
-      "notConfigured": "No health check configured"
     },
     "plugins": {
       "same": "Identical",
@@ -1401,45 +1405,55 @@
       "controlApiUrl": "Control API URL",
       "controlApiUrlHint": "The URL where this node's Control API is accessible",
       "gatewayUrl": "Gateway URL",
-      "gatewayUrlHint": "Optional: The URL where this node's gateway is accessible",
+      "gatewayUrlHint": "Recommended: the URL where this node's gateway serves traffic (the Data Plane's gateway, not the Control API). It lets the dashboard check the traffic channel and run route tests on this node. Without it, the traffic channel is not monitored.",
       "enabled": "Enabled",
       "enabledHint": "Disabled nodes are not supervised",
       "disableWarning": "This node will no longer be supervised or counted in cluster health.",
-      "enableWarning": "This node will be included in supervision and health checks."
+      "enableWarning": "This node will be included in supervision and health checks.",
+      "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed"
     },
     "drawer": {
       "general": "General",
       "state": "State",
       "config": "Configuration Sync",
-      "backends": "Backends",
       "plugins": "Plugins",
       "metadata": "Metadata",
       "controlApi": "Control API",
       "gateway": "Gateway",
       "reachable": "Reachable",
-      "latency": "Latency",
       "lastChecked": "Last checked",
       "routes": "Routes",
       "services": "Services",
       "upstreams": "Upstreams",
-      "overall": "Overall",
+      "overallState": "Overall State",
+      "overallConfig": "Overall Config",
       "driftTypes": "Drift types",
       "driftCycles": "Cycles",
       "behind": "Behind",
       "ahead": "Ahead",
       "lastError": "Last error",
-      "disabledSince": "Disabled since {{date}}",
       "disabledReminder": "Disabled for {{days}} days",
-      "testPropagationHint": "To test propagation, use the route test drawer with 'All Nodes' selected."
+      "testPropagationHint": "To test propagation, use the route test drawer with 'All Nodes' selected.",
+      "name": "Name",
+      "description": "Description",
+      "controlApiUrl": "Control API URL",
+      "gatewayUrl": "Gateway URL",
+      "enabled": "Enabled",
+      "enabledYes": "Yes",
+      "enabledNo": "No",
+      "createdAt": "Created at",
+      "updatedAt": "Updated at",
+      "unreachable": "Unreachable",
+      "pluginState": "Plugin State",
+      "schemaFingerprint": "Schema Fingerprint",
+      "cycles": "{{count}} cycle(s)",
+      "disabledAt": "Disabled at"
     },
     "conflicts": {
       "duplicateName": "A node named \"{{name}}\" already exists in this instance.",
-      "duplicateUrl": "This Control API URL is already used by node \"{{name}}\".",
-      "limitReached": "Maximum of {{limit}} nodes per instance reached.",
-      "nodeDisabled": "This node is disabled."
+      "duplicateUrl": "This Control API URL is already used by node \"{{name}}\"."
     },
     "instance": {
-      "decoupled": "Decoupled",
       "clusterSummary": "{{active}}/{{total}} nodes · {{disabled}} disabled",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} nodes",
       "manageNodes": "Manage nodes"
@@ -1449,7 +1463,6 @@
     "columnGateway": "Gateway",
     "columnState": "State",
     "columnConfig": "Config",
-    "columnBackends": "Backends",
     "columnPlugins": "Plugins",
     "columnActions": "Actions",
     "actionEdit": "Edit",
@@ -1465,9 +1478,9 @@
     "updateFailed": "Failed to update node",
     "testSuccess": "Connection test successful",
     "testFailed": "Connection test failed",
-    "connectionWarning": "Node saved but connection test failed: {{warning}}",
     "disabledSince": "Disabled since {{date}}",
-    "disabledDays": "{{count}} day",
-    "disabledDays_other": "{{count}} days"
+    "overview": {
+      "clusterNodes": "Cluster nodes"
+    }
   }
 }

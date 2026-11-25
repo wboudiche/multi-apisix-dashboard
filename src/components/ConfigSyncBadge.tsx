@@ -20,9 +20,9 @@ import { useTranslation } from 'react-i18next';
 
 import type { ConfigSyncState } from '@/apis/nodes';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
-import IconDash from '~icons/material-symbols/remove';
-import IconHourglass from '~icons/material-symbols/hourglass-empty';
 import IconUnknown from '~icons/material-symbols/help-outline';
+import IconHourglass from '~icons/material-symbols/hourglass-empty';
+import IconDash from '~icons/material-symbols/remove';
 import IconWarning from '~icons/material-symbols/warning-outline';
 
 type Props = {
@@ -32,7 +32,9 @@ type Props = {
 export const ConfigSyncBadge = ({ state }: Props) => {
   const { t } = useTranslation();
 
-  const config = {
+  // An unknown or empty state (a disabled node carries no config state until
+  // its first cycle) falls back to the gray unknown badge.
+  const config = ({
     in_sync: {
       color: 'green',
       Icon: IconCheck,
@@ -63,7 +65,11 @@ export const ConfigSyncBadge = ({ state }: Props) => {
       Icon: IconUnknown,
       label: t('nodes.configSync.unknown'),
     },
-  }[state];
+  } as const)[state] ?? {
+    color: 'gray',
+    Icon: IconUnknown,
+    label: t('nodes.configSync.unknown'),
+  };
 
   return (
     <Badge color={config.color} variant="light" aria-label={config.label}>

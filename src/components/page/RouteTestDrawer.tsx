@@ -188,7 +188,7 @@ export const RouteTestDrawer = ({
         headers: Object.keys(headerMap).length > 0 ? headerMap : undefined,
         body: body.trim() || undefined,
         query: Object.keys(queryMap).length > 0 ? queryMap : undefined,
-        target,
+        target: target || undefined,
       };
 
       if (target) {

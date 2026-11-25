@@ -52,6 +52,18 @@ func (c *NodeStatusCache) Get(instanceID, nodeID string) (models.NodeStatusCache
 	return status, ok
 }
 
+// Update applies mutate to a node's status atomically: the read-modify-write
+// holds the lock, so concurrent cycles (poll, sync, schema — spec v3.0 §5.5
+// runs three cadences) cannot overwrite each other's sections.
+func (c *NodeStatusCache) Update(instanceID, nodeID string, mutate func(*models.NodeStatusCache)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key := instanceID + "/" + nodeID
+	status := c.entries[key]
+	mutate(&status)
+	c.entries[key] = status
+}
+
 // Delete removes the status for a node
 func (c *NodeStatusCache) Delete(instanceID, nodeID string) {
 	c.mu.Lock()

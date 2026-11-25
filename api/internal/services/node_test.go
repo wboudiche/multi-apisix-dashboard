@@ -17,124 +17,526 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/config"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 )
 
-// TestCreateNode_HappyPath tests successful node creation
+// memStore is an in-memory nodeStore fake. It mirrors the etcd client's
+// contract closely enough for the node CRUD: List reports keys with the
+// queried prefix trimmed, GetJSON leaves dest untouched when the key is
+// missing, and PutJSONIfAbsent is a real compare-and-set, which is what the
+// uniqueness-under-concurrency test needs.
+type memStore struct {
+	mu   sync.Mutex
+	data map[string][]byte
+}
+
+func newMemStore() *memStore { return &memStore{data: map[string][]byte{}} }
+
+func (m *memStore) GetJSON(_ context.Context, key string, dest interface{}) error {
+	m.mu.Lock()
+	v, ok := m.data[key]
+	m.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	return json.Unmarshal(v, dest)
+}
+
+func (m *memStore) PutJSON(_ context.Context, key string, value interface{}) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.data[key] = data
+	return nil
+}
+
+func (m *memStore) PutJSONIfAbsent(_ context.Context, key string, value interface{}) (bool, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.data[key]; exists {
+		return false, nil
+	}
+	m.data[key] = data
+	return true, nil
+}
+
+func (m *memStore) List(_ context.Context, prefix string) (map[string][]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string][]byte)
+	for k, v := range m.data {
+		if strings.HasPrefix(k, prefix) {
+			out[strings.TrimPrefix(k, prefix)] = v
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) Delete(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.data, key)
+	return nil
+}
+
+func (m *memStore) DeletePrefix(_ context.Context, prefix string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k := range m.data {
+		if strings.HasPrefix(k, prefix) {
+			delete(m.data, k)
+		}
+	}
+	return nil
+}
+
+// newNodeTestService builds a NodeService over a fresh memStore holding one
+// instance of the given type.
+func newNodeTestService(t *testing.T, instanceType string, maxPerInstance int) (*NodeService, *memStore, string) {
+	t.Helper()
+	store := newMemStore()
+	cfg := &config.Config{
+		Node: config.NodeConfig{
+			MaxPerInstance: maxPerInstance,
+			AllowLoopback:  true,
+			TestTimeoutSec: 10,
+		},
+	}
+	svc := &NodeService{store: store, cfg: cfg}
+	id := "inst-1"
+	if err := store.PutJSON(context.Background(), models.KeyPrefixInstances+id, map[string]interface{}{
+		"id":            id,
+		"name":          "CP",
+		"admin_api_url": "http://cp:9180",
+		"type":          instanceType,
+	}); err != nil {
+		t.Fatalf("failed to seed instance: %v", err)
+	}
+	return svc, store, id
+}
+
+func nodeCreateInput(name, controlURL string) *models.Node {
+	return &models.Node{
+		Name:          name,
+		ControlAPIURL: controlURL,
+		GatewayURL:    "",
+	}
+}
+
+// TestCreateNode_HappyPath tests successful node creation (spec v3.0 §4: the
+// stored node carries enabled=true, a null disabled_at and timestamps).
 func TestCreateNode_HappyPath(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create etcd client (or mock)
-	// Create decoupled instance
-	// Create node with valid data
-	// Verify node is stored with correct fields
-	// Verify timestamps are set
-	// Verify status is "active"
+	svc, store, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	node := nodeCreateInput("DP1", "http://dp1:9090")
+	node.Enabled = true // the handler resolves the omitted-field default
+	if err := svc.CreateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("CreateNode failed: %v", err)
+	}
+
+	if node.ID == "" || node.InstanceID != instanceID {
+		t.Fatalf("node fields not initialized: %+v", node)
+	}
+	if !node.Enabled {
+		t.Error("enabled must default to true")
+	}
+	if node.DisabledAt != nil {
+		t.Error("disabled_at must be null on a fresh node")
+	}
+	if node.CreatedAt.IsZero() || node.UpdatedAt.IsZero() {
+		t.Error("timestamps must be set")
+	}
+
+	// Round-trip through the store
+	stored, err := svc.GetNode(context.Background(), instanceID, node.ID)
+	if err != nil {
+		t.Fatalf("GetNode failed: %v", err)
+	}
+	if stored.Name != "DP1" || !stored.Enabled {
+		t.Errorf("stored node mismatch: %+v", stored)
+	}
+	_ = store
 }
 
-// TestCreateNode_StandardInstanceRefused tests that nodes cannot be added to standard instances
+// TestCreateNode_StandardInstanceRefused tests that nodes cannot be added to
+// standard instances (spec v3.0 §3.7).
 func TestCreateNode_StandardInstanceRefused(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create standard instance (or instance with type="standard")
-	// Attempt to create node
-	// Verify ErrNodeOnStandardInstance is returned
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeStandard, 50)
+
+	err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP1", "http://dp1:9090"))
+	if !errors.Is(err, ErrNodeOnStandardInstance) {
+		t.Errorf("expected ErrNodeOnStandardInstance, got %v", err)
+	}
 }
 
-// TestCreateNode_LimitExceeded tests node limit enforcement
-func TestCreateNode_LimitExceeded(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Set NODE_MAX_PER_INSTANCE=2
-	// Create decoupled instance
-	// Create 2 nodes successfully
-	// Attempt to create 3rd node
-	// Verify ErrNodeLimitExceeded is returned
-}
-
-// TestCreateNode_DuplicateName tests name uniqueness enforcement
-func TestCreateNode_DuplicateName(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create decoupled instance
-	// Create node with name "Node-A"
-	// Attempt to create another node with name "node-a" (case-insensitive)
-	// Verify ErrDuplicateNodeName is returned
-}
-
-// TestCreateNode_DuplicateURL tests URL uniqueness enforcement
-func TestCreateNode_DuplicateURL(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create decoupled instance
-	// Create node with gateway_url "http://example.com:9080"
-	// Attempt to create another node with "http://example.com:9080/" (trailing slash)
-	// Verify ErrDuplicateNodeURL is returned (normalization makes them equal)
-}
-
-// TestCreateNode_Concurrent tests concurrent creation with uniqueness constraints
-func TestCreateNode_Concurrent(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create decoupled instance
-	// Launch 10 goroutines attempting to create nodes with same name
-	// Verify exactly 1 succeeds
-	// Verify 9 fail with ErrDuplicateNodeName
-}
-
-// TestDisableNode_SetsDisabledAt tests that disabling a node sets the disabled_at timestamp
-func TestDisableNode_SetsDisabledAt(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create node (status="active", disabled_at=null)
-	// Call DisableNode
-	// Reload node
-	// Verify status="disabled"
-	// Verify disabled_at is set to current time (within tolerance)
-}
-
-// TestEnableNode_ClearsDisabledAt tests that enabling a node clears disabled_at
-func TestEnableNode_ClearsDisabledAt(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create and disable node
-	// Call EnableNode
-	// Reload node
-	// Verify status="active"
-	// Verify disabled_at is null
-}
-
-// TestCascadeDelete tests that deleting an instance deletes all its nodes
-func TestCascadeDelete(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create decoupled instance
-	// Create 3 nodes
-	// Call instance.DeleteInstance
-	// Verify all node keys are removed from etcd
-	// Verify nodes cannot be retrieved
-}
-
-// TestInstanceType_DefaultIsStandard tests backward compatibility for instances without type field
+// TestInstanceType_DefaultIsStandard tests backward compatibility: an
+// instance stored without the type field behaves as standard.
 func TestInstanceType_DefaultIsStandard(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Store instance JSON without "type" field
-	// Retrieve instance
-	// Attempt to create node
-	// Verify ErrNodeOnStandardInstance is returned (default type is standard)
+	svc, store, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+	// Overwrite with a typeless instance JSON
+	raw, _ := json.Marshal(map[string]interface{}{
+		"id":            instanceID,
+		"name":          "CP",
+		"admin_api_url": "http://cp:9180",
+	})
+	store.mu.Lock()
+	store.data[models.KeyPrefixInstances+instanceID] = raw
+	store.mu.Unlock()
+
+	err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP1", "http://dp1:9090"))
+	if !errors.Is(err, ErrNodeOnStandardInstance) {
+		t.Errorf("expected ErrNodeOnStandardInstance for a typeless instance, got %v", err)
+	}
 }
 
-// TestDecoupledToStandardRefused tests that an instance with nodes cannot be changed to standard
-func TestDecoupledToStandardRefused(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create decoupled instance
-	// Create 1 node
-	// Attempt UpdateInstance with type="standard"
-	// Verify error is returned with code "instance_has_nodes"
+// TestCreateNode_LimitExceeded tests node limit enforcement (spec v3.0 §4/§9:
+// NODE_MAX_PER_INSTANCE is configurable).
+func TestCreateNode_LimitExceeded(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 2)
+
+	if err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP1", "http://dp1:9090")); err != nil {
+		t.Fatalf("first create failed: %v", err)
+	}
+	if err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP2", "http://dp2:9090")); err != nil {
+		t.Fatalf("second create failed: %v", err)
+	}
+	err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP3", "http://dp3:9090"))
+	if !errors.Is(err, ErrNodeLimitExceeded) {
+		t.Errorf("expected ErrNodeLimitExceeded, got %v", err)
+	}
 }
 
-// TestTestNodeConnection_HappyPath tests successful node connection test
+// TestCreateNode_DuplicateName tests name uniqueness enforcement with the
+// conflicting node's name surfaced (spec v3.0 §4: 409 duplicate_node_name).
+func TestCreateNode_DuplicateName(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	if err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP1", "http://dp1:9090")); err != nil {
+		t.Fatalf("first create failed: %v", err)
+	}
+	err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("dp1", "http://dp2:9090"))
+	if !errors.Is(err, ErrDuplicateNodeName) {
+		t.Fatalf("expected ErrDuplicateNodeName, got %v", err)
+	}
+	var conflict *NodeConflictError
+	if !errors.As(err, &conflict) || conflict.NodeName != "DP1" {
+		t.Errorf("conflict must name the conflicting node, got %+v", conflict)
+	}
+}
+
+// TestCreateNode_DuplicateURL tests control API URL uniqueness after
+// normalization (spec v3.0 §4: 409 duplicate_node_url). A trailing slash and
+// a case difference must collide.
+func TestCreateNode_DuplicateURL(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	if err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP1", "http://dp1:9090")); err != nil {
+		t.Fatalf("first create failed: %v", err)
+	}
+	err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP2", "http://DP1:9090/"))
+	if !errors.Is(err, ErrDuplicateNodeURL) {
+		t.Errorf("expected ErrDuplicateNodeURL after normalization, got %v", err)
+	}
+}
+
+// TestCreateNode_TwoNodesWithoutGatewayURL tests that the optional gateway_url
+// does not participate in uniqueness — two nodes without one coexist (this
+// used to fail: the uniqueness ran on gateway_url, where two empty values
+// collided).
+func TestCreateNode_TwoNodesWithoutGatewayURL(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	if err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP1", "http://dp1:9090")); err != nil {
+		t.Fatalf("first create failed: %v", err)
+	}
+	if err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP2", "http://dp2:9090")); err != nil {
+		t.Fatalf("second create without gateway_url failed: %v", err)
+	}
+}
+
+// TestCreateNode_ConcurrentUniqueness tests that uniqueness holds under
+// concurrency (spec v3.0 §4: "testé en concurrence"). Ten goroutines race to
+// create the same name and URL; exactly one wins.
+func TestCreateNode_ConcurrentUniqueness(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	const n = 10
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	successes, duplicateNames, duplicateURLs, others := 0, 0, 0, 0
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP-X", "http://dp-x:9090"))
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				successes++
+			case errors.Is(err, ErrDuplicateNodeName):
+				duplicateNames++
+			case errors.Is(err, ErrDuplicateNodeURL):
+				duplicateURLs++
+			default:
+				others++
+			}
+		}()
+	}
+	wg.Wait()
+
+	if successes != 1 {
+		t.Errorf("exactly one create must succeed, got %d", successes)
+	}
+	if duplicateNames+duplicateURLs != n-1 {
+		t.Errorf("the other %d creates must be conflicts, got %d name + %d url (%d other)", n-1, duplicateNames, duplicateURLs, others)
+	}
+}
+
+// TestUpdateNode_DisabledAtTransitions tests the disabled_at lifecycle
+// (spec v3.0 §3.1: set on enabled→disabled, cleared on the way back,
+// preserved when unchanged).
+func TestUpdateNode_DisabledAtTransitions(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	node := nodeCreateInput("DP1", "http://dp1:9090")
+	node.Enabled = true
+	if err := svc.CreateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+
+	// Disable: disabled_at is set
+	node.Enabled = false
+	if err := svc.UpdateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("disable update failed: %v", err)
+	}
+	if node.DisabledAt == nil || node.DisabledAt.IsZero() {
+		t.Fatal("disabled_at must be set when disabling")
+	}
+	disabledAt := *node.DisabledAt
+
+	// Re-enable: disabled_at is cleared
+	node.Enabled = true
+	if err := svc.UpdateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("enable update failed: %v", err)
+	}
+	if node.DisabledAt != nil {
+		t.Fatal("disabled_at must be cleared when re-enabling")
+	}
+
+	// Disable again, then update a field without touching enabled: the date
+	// is preserved.
+	node.Enabled = false
+	if err := svc.UpdateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("second disable failed: %v", err)
+	}
+	disabledAt = *node.DisabledAt
+	node.Description = "maintaining"
+	if err := svc.UpdateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("neutral update failed: %v", err)
+	}
+	if node.DisabledAt == nil || !node.DisabledAt.Time().Equal(disabledAt.Time()) {
+		t.Errorf("disabled_at must be preserved on unrelated updates: %v vs %v", node.DisabledAt, disabledAt)
+	}
+}
+
+// TestUpdateNode_PreservesCreatedAt tests that updating preserves the creation
+// timestamp and refreshes the update one.
+func TestUpdateNode_PreservesCreatedAt(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	node := nodeCreateInput("DP1", "http://dp1:9090")
+	if err := svc.CreateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	createdAt := node.CreatedAt
+
+	node.Description = "edited"
+	if err := svc.UpdateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	if !node.CreatedAt.Time().Equal(createdAt.Time()) {
+		t.Error("created_at must be preserved on update")
+	}
+}
+
+// TestDeleteNode_ReleasesIndexes tests that deleting a node frees its
+// uniqueness slots, so the same name and URL can be reused right away.
+func TestDeleteNode_ReleasesIndexes(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	node := nodeCreateInput("DP1", "http://dp1:9090")
+	if err := svc.CreateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	if err := svc.DeleteNode(context.Background(), instanceID, node.ID); err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+
+	reuse := nodeCreateInput("DP1", "http://dp1:9090")
+	if err := svc.CreateNode(context.Background(), instanceID, reuse); err != nil {
+		t.Errorf("recreating with the same name and URL after delete must succeed, got %v", err)
+	}
+}
+
+// TestListNodes_EmptyInstance tests listing nodes from an instance with none.
+func TestListNodes_EmptyInstance(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	nodes, err := svc.ListNodes(context.Background(), instanceID)
+	if err != nil {
+		t.Fatalf("ListNodes failed: %v", err)
+	}
+	if nodes == nil || len(nodes) != 0 {
+		t.Errorf("expected an empty (non-nil) list, got %+v", nodes)
+	}
+}
+
+// TestDisableEnableNode tests the dedicated endpoints' semantics: disable
+// stamps disabled_at, enable clears it (spec v3.0 §3.1).
+func TestDisableEnableNode(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	node := nodeCreateInput("DP1", "http://dp1:9090")
+	node.Enabled = true
+	if err := svc.CreateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+
+	if err := svc.DisableNode(context.Background(), instanceID, node.ID); err != nil {
+		t.Fatalf("disable failed: %v", err)
+	}
+	stored, _ := svc.GetNode(context.Background(), instanceID, node.ID)
+	if stored.Enabled || stored.DisabledAt == nil {
+		t.Errorf("DisableNode must set enabled=false and stamp disabled_at, got %+v", stored)
+	}
+
+	if err := svc.EnableNode(context.Background(), instanceID, node.ID); err != nil {
+		t.Fatalf("enable failed: %v", err)
+	}
+	stored, _ = svc.GetNode(context.Background(), instanceID, node.ID)
+	if !stored.Enabled || stored.DisabledAt != nil {
+		t.Errorf("EnableNode must set enabled=true and clear disabled_at, got %+v", stored)
+	}
+}
+
+// TestCascadeDeleteNodes tests that deleting the instance removes every node
+// and index entry (spec v3.0 §5.6: cascade on /nodes/<instanceID>/*).
+func TestCascadeDeleteNodes(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	for _, n := range []struct{ name, url string }{
+		{"DP1", "http://dp1:9090"},
+		{"DP2", "http://dp2:9090"},
+	} {
+		node := nodeCreateInput(n.name, n.url)
+		node.Enabled = true
+		if err := svc.CreateNode(context.Background(), instanceID, node); err != nil {
+			t.Fatalf("create %s failed: %v", n.name, err)
+		}
+	}
+
+	if err := svc.CascadeDeleteNodes(context.Background(), instanceID); err != nil {
+		t.Fatalf("cascade failed: %v", err)
+	}
+
+	nodes, err := svc.ListNodes(context.Background(), instanceID)
+	if err != nil {
+		t.Fatalf("list failed: %v", err)
+	}
+	if len(nodes) != 0 {
+		t.Errorf("cascade must leave no node behind, got %d", len(nodes))
+	}
+}
+
+// TestUpdateNode_ErrorPaths tests the update guards: missing required fields
+// and uniqueness conflicts.
+func TestUpdateNode_ErrorPaths(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	first := nodeCreateInput("DP1", "http://dp1:9090")
+	first.Enabled = true
+	if err := svc.CreateNode(context.Background(), instanceID, first); err != nil {
+		t.Fatalf("create first failed: %v", err)
+	}
+	second := nodeCreateInput("DP2", "http://dp2:9090")
+	second.Enabled = true
+	if err := svc.CreateNode(context.Background(), instanceID, second); err != nil {
+		t.Fatalf("create second failed: %v", err)
+	}
+
+	// Blank name refused
+	blank := *first
+	blank.Name = "  "
+	if err := svc.UpdateNode(context.Background(), instanceID, &blank); err == nil {
+		t.Error("a blank name must be refused")
+	}
+
+	// Missing control URL refused
+	missingURL := *first
+	missingURL.ControlAPIURL = ""
+	if err := svc.UpdateNode(context.Background(), instanceID, &missingURL); err == nil {
+		t.Error("a missing control API URL must be refused")
+	}
+
+	// Renaming onto another node's name conflicts and names the holder
+	rename := *first
+	rename.Name = "dp2"
+	err := svc.UpdateNode(context.Background(), instanceID, &rename)
+	if !errors.Is(err, ErrDuplicateNodeName) {
+		t.Errorf("expected ErrDuplicateNodeName, got %v", err)
+	}
+	var conflict *NodeConflictError
+	if !errors.As(err, &conflict) || conflict.NodeName != "DP2" {
+		t.Errorf("conflict must name the holder, got %+v", conflict)
+	}
+
+	// Moving onto another node's URL conflicts too
+	reurl := *first
+	reurl.ControlAPIURL = "http://dp2:9090"
+	if err := svc.UpdateNode(context.Background(), instanceID, &reurl); !errors.Is(err, ErrDuplicateNodeURL) {
+		t.Errorf("expected ErrDuplicateNodeURL, got %v", err)
+	}
+}
+
+// TestGetNode_WrongInstanceIsNotFound tests the belongs-to enforcement
+// (spec v3.0 §5.2: a nodeId of another instance is a 404).
+func TestGetNode_WrongInstanceIsNotFound(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	node := nodeCreateInput("DP1", "http://dp1:9090")
+	if err := svc.CreateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+
+	if _, err := svc.GetNode(context.Background(), "other-instance", node.ID); !errors.Is(err, ErrNodeNotFound) {
+		t.Errorf("expected ErrNodeNotFound for a foreign instance, got %v", err)
+	}
+}
+
+// TestTestNodeConnection_HappyPath tests a successful connection test: the
+// probe hits the node's Control API healthcheck (spec v3.0 §5.2), and
+// reachable means 2xx (§3.3).
 func TestTestNodeConnection_HappyPath(t *testing.T) {
-	// Create mock HTTP server
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/apisix/healthcheck" {
+		if r.URL.Path == "/v1/healthcheck" {
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte("healthy"))
 		}
@@ -148,92 +550,132 @@ func TestTestNodeConnection_HappyPath(t *testing.T) {
 			TestTimeoutSec: 10,
 		},
 	}
-
-	// Mock etcd client
-	etcdClient := &EtcdClient{} // Would need proper mock
-	service := NewNodeService(etcdClient, cfg)
+	service := &NodeService{store: newMemStore(), cfg: cfg}
 
 	node := &models.Node{
-		ID:         "test-node-1",
-		InstanceID: "test-instance",
-		Name:       "Test Node",
-		GatewayURL: ts.URL,
-		Status:     "active",
+		ID:            "test-node-1",
+		InstanceID:    "test-instance",
+		Name:          "Test Node",
+		ControlAPIURL: ts.URL,
+		Enabled:       true,
 	}
 
-	guard := NodeGuard{
-		AllowLoopback:  true,
-		TestTimeoutSec: 10,
-	}
-
-	result, err := service.TestNodeConnection(context.Background(), node, guard)
+	result, err := service.TestNodeConnection(context.Background(), node, NodeGuard{AllowLoopback: true, TestTimeoutSec: 10})
 	if err != nil {
-		t.Fatalf("Expected no error, got: %v", err)
+		t.Fatalf("expected no error, got: %v", err)
 	}
-
 	if !result.Reachable {
-		t.Error("Expected node to be reachable")
+		t.Error("expected node to be reachable")
 	}
-
 	if result.StatusCode != http.StatusOK {
-		t.Errorf("Expected status 200, got %d", result.StatusCode)
+		t.Errorf("expected status 200, got %d", result.StatusCode)
 	}
 }
 
-// TestTestNodeConnection_DisabledNode tests that testing a disabled node returns error
-func TestTestNodeConnection_DisabledNode(t *testing.T) {
-	cfg := &config.Config{
-		Node: config.NodeConfig{
-			AllowLoopback:  true,
-			TestTimeoutSec: 10,
-		},
-	}
+// TestTestNodeConnection_Non2xxIsUnreachable pins the 2xx rule of §3.3: a 404
+// response is a reply, but not a reachable Control API.
+func TestTestNodeConnection_Non2xxIsUnreachable(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer ts.Close()
 
-	etcdClient := &EtcdClient{}
-	service := NewNodeService(etcdClient, cfg)
+	cfg := &config.Config{Node: config.NodeConfig{AllowLoopback: true, TestTimeoutSec: 10}}
+	service := &NodeService{store: newMemStore(), cfg: cfg}
+
+	node := &models.Node{ID: "n1", ControlAPIURL: ts.URL, Enabled: true}
+	result, err := service.TestNodeConnection(context.Background(), node, NodeGuard{AllowLoopback: true, TestTimeoutSec: 10})
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if result.Reachable {
+		t.Errorf("a 404 Control API must not count as reachable")
+	}
+}
+
+// TestTestNodeConnection_DisabledNode tests that testing a disabled node is a conflict.
+func TestTestNodeConnection_DisabledNode(t *testing.T) {
+	cfg := &config.Config{Node: config.NodeConfig{AllowLoopback: true, TestTimeoutSec: 10}}
+	service := &NodeService{store: newMemStore(), cfg: cfg}
 
 	node := &models.Node{
 		ID:         "test-node-1",
 		InstanceID: "test-instance",
 		Name:       "Test Node",
 		GatewayURL: "http://example.com:9080",
-		Status:     "disabled",
+		Enabled:    false,
 	}
 
-	guard := NodeGuard{
-		AllowLoopback:  true,
-		TestTimeoutSec: 10,
-	}
-
-	_, err := service.TestNodeConnection(context.Background(), node, guard)
+	_, err := service.TestNodeConnection(context.Background(), node, NodeGuard{AllowLoopback: true, TestTimeoutSec: 10})
 	if !errors.Is(err, ErrNodeDisabled) {
-		t.Errorf("Expected ErrNodeDisabled, got: %v", err)
+		t.Errorf("expected ErrNodeDisabled, got: %v", err)
 	}
 }
 
-// TestUpdateNode_PreservesCreatedAt tests that updating a node preserves its creation timestamp
-func TestUpdateNode_PreservesCreatedAt(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create node with creation timestamp T1
-	// Wait 1 second
-	// Update node
-	// Verify created_at is still T1
-	// Verify updated_at is T2 (> T1)
+// TestNodeListLess orders two nodes newest-first by creation time, unknown
+// dates last, id as the tie-break — the comparator ListNodes is sorted with.
+func TestNodeListLess(t *testing.T) {
+	t0 := models.NullTime(time.Now().Add(-3 * time.Hour))
+	t1 := models.NullTime(time.Now().Add(-1 * time.Hour))
+
+	cases := []struct {
+		name string
+		a, b *models.Node
+		want bool
+	}{
+		{"newer first", &models.Node{ID: "a", CreatedAt: t1}, &models.Node{ID: "b", CreatedAt: t0}, true},
+		{"equal date, lower id first", &models.Node{ID: "a", CreatedAt: t0}, &models.Node{ID: "b", CreatedAt: t0}, true},
+		{"unknown date last", &models.Node{ID: "a", CreatedAt: t0}, &models.Node{ID: "b"}, true},
+		{"older is not before newer", &models.Node{ID: "a", CreatedAt: t0}, &models.Node{ID: "b", CreatedAt: t1}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := nodeListLess(tc.a, tc.b); got != tc.want {
+				t.Errorf("nodeListLess(%s,%s) = %v, want %v", tc.a.ID, tc.b.ID, got, tc.want)
+			}
+		})
+	}
 }
 
-// TestListNodes_EmptyInstance tests listing nodes from an instance with none
-func TestListNodes_EmptyInstance(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create decoupled instance
-	// Call ListNodes
-	// Verify empty array is returned (not null)
-}
+// TestListNodes_NewestFirst — ListNodes reads an etcd map (random order) and
+// must return the nodes newest-first, with an unknown-created node last.
+func TestListNodes_NewestFirst(t *testing.T) {
+	store := newMemStore()
+	cfg := &config.Config{Node: config.NodeConfig{MaxPerInstance: 50, AllowLoopback: true}}
+	svc := &NodeService{store: store, cfg: cfg}
+	instanceID := "inst-ord"
+	ctx := context.Background()
 
-// TestDeleteNode_BelongsToCheck tests that a node can only be deleted via its own instance
-func TestDeleteNode_BelongsToCheck(t *testing.T) {
-	t.Skip("Requires etcd - implement with embedded etcd or mock")
-	// Create instance A with node N1
-	// Create instance B
-	// Attempt to delete N1 via instance B
-	// Verify ErrNodeNotFound is returned (belongs-to check)
+	if err := store.PutJSON(ctx, models.KeyPrefixInstances+instanceID, map[string]interface{}{"id": instanceID, "type": models.InstanceTypeDecoupled}); err != nil {
+		t.Fatalf("seed instance: %v", err)
+	}
+
+	makeNode := func(id string, created models.NullTime) {
+		if err := store.PutJSON(ctx, nodeKey(instanceID, id), models.Node{ID: id, Name: id, Enabled: true, CreatedAt: created}); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+	newer := models.NullTime(time.Now().Add(-1 * time.Hour))
+	older := models.NullTime(time.Now().Add(-3 * time.Hour))
+	makeNode("n3", newer)             // newest
+	makeNode("n1", models.NullTime{}) // unknown -> last
+	makeNode("n2", older)             // oldest
+
+	got, err := svc.ListNodes(ctx, instanceID)
+	if err != nil {
+		t.Fatalf("ListNodes: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 nodes, got %d", len(got))
+	}
+	var ids []string
+	for _, n := range got {
+		ids = append(ids, n.ID)
+	}
+	want := []string{"n3", "n2", "n1"}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Errorf("order[%d] = %s, want %s (full: %v)", i, ids[i], want[i], ids)
+		}
+	}
 }

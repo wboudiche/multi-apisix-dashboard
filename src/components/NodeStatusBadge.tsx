@@ -20,9 +20,9 @@ import { useTranslation } from 'react-i18next';
 
 import type { NodeState } from '@/apis/nodes';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
-import IconDisabled from '~icons/material-symbols/pause-circle-outline';
 import IconError from '~icons/material-symbols/error-outline';
 import IconUnknown from '~icons/material-symbols/help-outline';
+import IconDisabled from '~icons/material-symbols/pause-circle-outline';
 import IconWarning from '~icons/material-symbols/warning-outline';
 
 type Props = {
@@ -33,7 +33,9 @@ type Props = {
 export const NodeStatusBadge = ({ state, reason }: Props) => {
   const { t } = useTranslation();
 
-  const config = {
+  // An unknown or empty state (e.g. a stale cache entry) falls back to the
+  // gray "unknown" badge instead of crashing on a missing lookup.
+  const config = ({
     unknown: {
       color: 'gray',
       Icon: IconUnknown,
@@ -59,7 +61,11 @@ export const NodeStatusBadge = ({ state, reason }: Props) => {
       Icon: IconDisabled,
       label: t('nodes.status.disabled'),
     },
-  }[state];
+  } as const)[state] ?? {
+    color: 'gray',
+    Icon: IconUnknown,
+    label: t('nodes.status.unknown'),
+  };
 
   const badge = (
     <Badge color={config.color} variant="light" aria-label={config.label}>

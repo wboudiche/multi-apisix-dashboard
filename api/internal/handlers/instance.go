@@ -39,6 +39,7 @@ const (
 	duplicateInstanceNameCode   = "duplicate_instance_name"
 	duplicateAdminAPIURLCode    = "duplicate_admin_api_url"
 	instanceHasDependenciesCode = "instance_has_dependencies"
+	instanceHasNodesCode        = "instance_has_nodes"
 )
 
 type InstanceHandler struct {
@@ -67,6 +68,9 @@ type CreateInstanceRequest struct {
 	GatewayURL  string `json:"gateway_url"`
 	// Optional; see models.Instance.ControlAPIURL.
 	ControlAPIURL string `json:"control_api_url"`
+	// Deployment type, spec v3.0 §3.7: standard (default) or decoupled. The
+	// dashboard cannot detect the architecture, so it is declared.
+	Type string `json:"type"`
 	// A pointer so that an omitted is_active can be defaulted rather than read
 	// as false. An inactive instance cannot be proxied to at all (see
 	// ProxyRequest), so registering one without saying otherwise used to
@@ -91,6 +95,10 @@ type UpdateInstanceRequest struct {
 	// absent field bound to false, so a partial update meaning to change only
 	// the name also disabled the instance.
 	IsActive *bool `json:"is_active"`
+	// Deployment type, spec v3.0 §3.7. A pointer so an omitted field leaves
+	// the stored type alone. Moving decoupled → standard is refused while
+	// nodes are attached (spec v3.0 §4).
+	Type *string `json:"type"`
 }
 
 // applyControlAPIURL writes an update's control API address onto an instance:
@@ -247,6 +255,17 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 		}
 	}
 
+	// Spec v3.0 §3.7: the deployment type is declared, never detected. An
+	// absent field means standard (retro-compatibility with existing rows).
+	instanceType := req.Type
+	if instanceType == "" {
+		instanceType = models.InstanceTypeStandard
+	}
+	if instanceType != models.InstanceTypeStandard && instanceType != models.InstanceTypeDecoupled {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "type must be standard or decoupled"})
+		return
+	}
+
 	instance := &models.Instance{
 		Name:          req.Name,
 		Description:   req.Description,
@@ -254,6 +273,7 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 		ControlAPIURL: req.ControlAPIURL,
 		AdminKey:      req.AdminKey,
 		GatewayURL:    req.GatewayURL,
+		Type:          instanceType,
 		// A newly registered instance is active unless the caller says not to.
 		IsActive: req.IsActive == nil || *req.IsActive,
 	}
@@ -440,6 +460,29 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 	applyControlAPIURL(instance, req.ControlAPIURL)
 	if req.IsActive != nil {
 		instance.IsActive = *req.IsActive
+	}
+	if req.Type != nil {
+		// Spec v3.0 §3.7/§4: the type is declarative, but moving
+		// decoupled → standard is refused while nodes are still attached.
+		if *req.Type != models.InstanceTypeStandard && *req.Type != models.InstanceTypeDecoupled {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "type must be standard or decoupled"})
+			return
+		}
+		if *req.Type == models.InstanceTypeStandard && instance.Type == models.InstanceTypeDecoupled {
+			nodes, err := h.nodeService.ListNodes(c.Request.Context(), instanceID)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+			if len(nodes) > 0 {
+				c.JSON(http.StatusConflict, gin.H{
+					"error": "instance still has nodes attached; remove them before switching to standard",
+					"code":  instanceHasNodesCode,
+				})
+				return
+			}
+		}
+		instance.Type = *req.Type
 	}
 
 	if err := h.instanceService.UpdateInstance(c.Request.Context(), instance); err != nil {
@@ -874,6 +917,7 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 		health := models.InstanceHealth{
 			InstanceID: inst.ID,
 			Name:       inst.Name,
+			Type:       inst.Type,
 			LastCheck:  time.Now(),
 		}
 
@@ -893,7 +937,7 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 				activeCount := 0
 				disabledCount := 0
 				for _, n := range nodes {
-					if n.Status == "disabled" {
+					if !n.Enabled {
 						disabledCount++
 					} else {
 						activeCount++
@@ -907,7 +951,7 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 				unknownCount := 0
 
 				for _, n := range nodes {
-					if n.Status == "disabled" {
+					if !n.Enabled {
 						continue
 					}
 					status, ok := h.nodeStatusCache.Get(inst.ID, n.ID)
@@ -938,6 +982,9 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 				health.NodesUnreachable = unreachableCount
 				health.NodesUnknown = unknownCount
 				health.ClusterHealth = clusterHealth
+				// Per-node states for the overview's expandable CP row
+				// (spec v3.0 §6.9): read-only, no URLs, no actions.
+				health.Nodes = services.BuildInstanceNodeHealths(nodes, h.nodeStatusCache, inst.ID)
 			}
 		}
 

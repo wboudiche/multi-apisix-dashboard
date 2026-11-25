@@ -345,7 +345,7 @@ func TestRouteTest_TargetNodeDisabled(t *testing.T) {
 					ID:         "node1",
 					InstanceID: "instance1",
 					Name:       "Disabled Node",
-					Status:     "disabled",
+					Enabled:    false,
 					GatewayURL: "http://localhost:9080",
 				},
 			},
@@ -361,8 +361,8 @@ func TestRouteTest_TargetNodeDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if node.Status != "disabled" {
-		t.Errorf("expected node status 'disabled', got %s", node.Status)
+	if node.Enabled {
+		t.Errorf("expected node to be disabled")
 	}
 
 	// Test that the handler won't execute on disabled node
@@ -393,7 +393,7 @@ func TestRouteTest_TargetNodeFound(t *testing.T) {
 					ID:         "node1",
 					InstanceID: "instance1",
 					Name:       "Node 1",
-					Status:     "active",
+					Enabled:    true,
 					GatewayURL: gateway.URL,
 				},
 			},
@@ -444,9 +444,9 @@ func TestRouteTest_MultiNode_AllSuccess(t *testing.T) {
 		&mockNodeReader{
 			nodesList: map[string][]*models.Node{
 				"instance1": {
-					{ID: "node1", InstanceID: "instance1", Name: "Node 1", Status: "active", GatewayURL: gateway1.URL},
-					{ID: "node2", InstanceID: "instance1", Name: "Node 2", Status: "active", GatewayURL: gateway2.URL},
-					{ID: "node3", InstanceID: "instance1", Name: "Node 3", Status: "active", GatewayURL: gateway3.URL},
+					{ID: "node1", InstanceID: "instance1", Name: "Node 1", Enabled: true, GatewayURL: gateway1.URL},
+					{ID: "node2", InstanceID: "instance1", Name: "Node 2", Enabled: true, GatewayURL: gateway2.URL},
+					{ID: "node3", InstanceID: "instance1", Name: "Node 3", Enabled: true, GatewayURL: gateway3.URL},
 				},
 			},
 		},
@@ -495,9 +495,9 @@ func TestRouteTest_MultiNode_PartialFailure(t *testing.T) {
 		&mockNodeReader{
 			nodesList: map[string][]*models.Node{
 				"instance1": {
-					{ID: "node1", InstanceID: "instance1", Name: "Node 1", Status: "active", GatewayURL: gateway1.URL},
-					{ID: "node2", InstanceID: "instance1", Name: "Node 2", Status: "active", GatewayURL: gateway2.URL},
-					{ID: "node3", InstanceID: "instance1", Name: "Node 3", Status: "active", GatewayURL: gateway3.URL},
+					{ID: "node1", InstanceID: "instance1", Name: "Node 1", Enabled: true, GatewayURL: gateway1.URL},
+					{ID: "node2", InstanceID: "instance1", Name: "Node 2", Enabled: true, GatewayURL: gateway2.URL},
+					{ID: "node3", InstanceID: "instance1", Name: "Node 3", Enabled: true, GatewayURL: gateway3.URL},
 				},
 			},
 		},
@@ -547,7 +547,7 @@ func TestRouteTest_MultiNode_DurationTracked(t *testing.T) {
 		&mockNodeReader{
 			nodesList: map[string][]*models.Node{
 				"instance1": {
-					{ID: "node1", InstanceID: "instance1", Name: "Node 1", Status: "active", GatewayURL: gateway.URL},
+					{ID: "node1", InstanceID: "instance1", Name: "Node 1", Enabled: true, GatewayURL: gateway.URL},
 				},
 			},
 		},
@@ -587,7 +587,7 @@ func TestRouteTest_ConcurrencyBounded(t *testing.T) {
 			ID:         fmt.Sprintf("node%d", i+1),
 			InstanceID: "instance1",
 			Name:       fmt.Sprintf("Node %d", i+1),
-			Status:     "active",
+			Enabled:    true,
 			GatewayURL: gateway.URL,
 		}
 	}
@@ -671,7 +671,7 @@ func TestRouteTest_NoGatewayURL(t *testing.T) {
 					ID:         "node1",
 					InstanceID: "instance1",
 					Name:       "Node 1",
-					Status:     "active",
+					Enabled:    true,
 					GatewayURL: "", // No gateway URL
 				},
 			},
@@ -709,8 +709,8 @@ func TestRouteTest_AllNodes_NoEnabledNodes(t *testing.T) {
 		&mockNodeReader{
 			nodesList: map[string][]*models.Node{
 				"instance1": {
-					{ID: "node1", InstanceID: "instance1", Name: "Node 1", Status: "disabled", GatewayURL: "http://localhost:9080"},
-					{ID: "node2", InstanceID: "instance1", Name: "Node 2", Status: "active", GatewayURL: ""}, // No gateway URL
+					{ID: "node1", InstanceID: "instance1", Name: "Node 1", Enabled: false, GatewayURL: "http://localhost:9080"},
+					{ID: "node2", InstanceID: "instance1", Name: "Node 2", Enabled: true, GatewayURL: ""}, // No gateway URL
 				},
 			},
 		},

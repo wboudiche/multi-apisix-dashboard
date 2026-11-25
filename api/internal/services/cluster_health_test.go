@@ -42,7 +42,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "absent_all_disabled",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "disabled"},
+				{ID: "node1", InstanceID: instanceID, Enabled: false},
 			},
 			setup:    func(cache *cacheLib.NodeStatusCache) {},
 			expected: models.ClusterHealthAbsent,
@@ -50,7 +50,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "unknown_all_nodes_no_cache",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
 			},
 			setup:    func(cache *cacheLib.NodeStatusCache) {},
 			expected: models.ClusterHealthUnknown,
@@ -58,7 +58,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "unknown_all_nodes_unknown_state",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status := models.NodeStatusCache{
@@ -72,7 +72,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "healthy_with_gateway_up",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status := models.NodeStatusCache{
@@ -87,7 +87,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "healthy_without_gateway_url",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: ""},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: ""},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status := models.NodeStatusCache{
@@ -101,7 +101,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "critical_with_gateway_url_not_up",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status := models.NodeStatusCache{
@@ -116,7 +116,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "critical_gateway_tls_error",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "https://node1:9443"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "https://node1:9443"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status := models.NodeStatusCache{
@@ -131,7 +131,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "critical_without_gateway_url_state_degraded",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: ""},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: ""},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status := models.NodeStatusCache{
@@ -145,8 +145,8 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "degraded_node_state",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
-				{ID: "node2", InstanceID: instanceID, Status: "active", GatewayURL: "http://node2:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
+				{ID: "node2", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node2:9080"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status1 := models.NodeStatusCache{
@@ -168,8 +168,8 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "degraded_unreachable",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
-				{ID: "node2", InstanceID: instanceID, Status: "active", GatewayURL: "http://node2:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
+				{ID: "node2", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node2:9080"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status1 := models.NodeStatusCache{
@@ -191,7 +191,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "degraded_confirmed_drift",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status := models.NodeStatusCache{
@@ -207,7 +207,7 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "not_degraded_drift_pending",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status := models.NodeStatusCache{
@@ -223,8 +223,8 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "disabled_excluded_from_count",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
-				{ID: "node2", InstanceID: instanceID, Status: "disabled", GatewayURL: "http://node2:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
+				{ID: "node2", InstanceID: instanceID, Enabled: false, GatewayURL: "http://node2:9080"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				status1 := models.NodeStatusCache{
@@ -247,8 +247,8 @@ func TestComputeClusterHealth(t *testing.T) {
 		{
 			name: "mixed_some_unknown",
 			nodes: []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
-				{ID: "node2", InstanceID: instanceID, Status: "active", GatewayURL: "http://node2:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
+				{ID: "node2", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node2:9080"},
 			},
 			setup: func(cache *cacheLib.NodeStatusCache) {
 				// node1 is healthy with traffic up
@@ -327,7 +327,7 @@ func TestComputeClusterHealth_HardenedCritical_GatewayURLSet(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			nodes := []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: "http://node1:9080"},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: "http://node1:9080"},
 			}
 
 			cache := cacheLib.NewNodeStatusCache()
@@ -385,7 +385,7 @@ func TestComputeClusterHealth_HardenedCritical_NoGatewayURL_StateHealthy(t *test
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			nodes := []*models.Node{
-				{ID: "node1", InstanceID: instanceID, Status: "active", GatewayURL: ""},
+				{ID: "node1", InstanceID: instanceID, Enabled: true, GatewayURL: ""},
 			}
 
 			cache := cacheLib.NewNodeStatusCache()

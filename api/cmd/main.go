@@ -78,6 +78,10 @@ func main() {
 	nodeStatusCache := cache.NewNodeStatusCache()
 	nodePoller := services.NewNodePoller(etcdClient, cfg, nodeStatusCache)
 
+	// The overview reads the poller's cache for the decoupled instances'
+	// cluster fields (spec v3.0 §6.9) — wired here, where both sides exist.
+	overviewService.WithNodeSupervision(nodeService, nodeStatusCache)
+
 	// Start poller in background
 	pollerCtx, cancelPoller := context.WithCancel(context.Background())
 	defer cancelPoller()
@@ -86,7 +90,7 @@ func main() {
 	// Initialize handlers
 	authHandler := handlers.NewAuthHandler(authService, teamService, policyService)
 	instanceHandler := handlers.NewInstanceHandler(instanceService, authService, teamService, nodeService, nodeStatusCache)
-	nodeHandler := handlers.NewNodeHandler(nodeService, instanceService, cfg)
+	nodeHandler := handlers.NewNodeHandler(nodeService, instanceService, cfg, nodeStatusCache, nodePoller)
 	teamHandler := handlers.NewTeamHandler(teamService, ownershipService, authService)
 	overviewHandler := handlers.NewOverviewHandler(overviewService)
 	proxyHandler := handlers.NewProxyHandler(instanceService, ownershipService)

@@ -16,146 +16,445 @@
 package handlers
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/config"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/services"
 )
 
-// TestNodeHandler_ForbiddenForNonSuperAdmin tests RBAC enforcement
+// fakeInstanceStore is an in-memory services.NodeStore for handler tests.
+type fakeInstanceStore struct {
+	mu   sync.Mutex
+	data map[string][]byte
+}
+
+func newFakeInstanceStore() *fakeInstanceStore {
+	return &fakeInstanceStore{data: map[string][]byte{}}
+}
+
+func (f *fakeInstanceStore) GetJSON(_ context.Context, key string, dest interface{}) error {
+	f.mu.Lock()
+	v, ok := f.data[key]
+	f.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	return json.Unmarshal(v, dest)
+}
+
+func (f *fakeInstanceStore) PutJSON(_ context.Context, key string, value interface{}) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.data[key] = data
+	return nil
+}
+
+func (f *fakeInstanceStore) PutJSONIfAbsent(_ context.Context, key string, value interface{}) (bool, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, exists := f.data[key]; exists {
+		return false, nil
+	}
+	f.data[key] = data
+	return true, nil
+}
+
+func (f *fakeInstanceStore) List(_ context.Context, prefix string) (map[string][]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make(map[string][]byte)
+	for k, v := range f.data {
+		if strings.HasPrefix(k, prefix) {
+			out[strings.TrimPrefix(k, prefix)] = v
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeInstanceStore) Delete(_ context.Context, key string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.data, key)
+	return nil
+}
+
+func (f *fakeInstanceStore) DeletePrefix(_ context.Context, prefix string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k := range f.data {
+		if strings.HasPrefix(k, prefix) {
+			delete(f.data, k)
+		}
+	}
+	return nil
+}
+
+// newNodeTestHandler builds a NodeHandler over in-memory stores holding a
+// decoupled instance ("inst-1") and, optionally, a standard one ("inst-std").
+func newNodeTestHandler(t *testing.T, maxPerInstance int) *NodeHandler {
+	t.Helper()
+	store := newFakeInstanceStore()
+	cfg := &config.Config{
+		Node: config.NodeConfig{
+			MaxPerInstance: maxPerInstance,
+			AllowLoopback:  true,
+			TestTimeoutSec: 10,
+		},
+	}
+	ctx := context.Background()
+	seed := func(id, name, instanceType string) {
+		if err := store.PutJSON(ctx, models.KeyPrefixInstances+id, map[string]interface{}{
+			"id":            id,
+			"name":          name,
+			"admin_api_url": "http://cp:9180",
+			"type":          instanceType,
+		}); err != nil {
+			t.Fatalf("failed to seed instance: %v", err)
+		}
+	}
+	seed("inst-1", "CP", models.InstanceTypeDecoupled)
+	seed("inst-std", "Standard", models.InstanceTypeStandard)
+
+	nodeSvc := services.NewNodeServiceWithStore(store, cfg)
+	return NewNodeHandler(nodeSvc, &instanceServiceFake{store: store}, cfg, cache.NewNodeStatusCache(), nil)
+}
+
+// instanceServiceFake serves GetInstance from the same in-memory store.
+type instanceServiceFake struct {
+	store *fakeInstanceStore
+}
+
+func (f *instanceServiceFake) GetInstance(_ context.Context, id string) (*models.Instance, error) {
+	var instance models.Instance
+	if err := f.store.GetJSON(context.Background(), models.KeyPrefixInstances+id, &instance); err != nil {
+		return nil, err
+	}
+	if instance.ID == "" {
+		return nil, nil
+	}
+	return &instance, nil
+}
+
+// callNode runs a node handler endpoint as a given role.
+func callNode(t *testing.T, handler *NodeHandler, method, path, role string, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		c.Request.Header.Set("Content-Type", "application/json")
+	}
+	c.Set(middleware.RoleKey, role)
+	// path is /instances/<id>/nodes[/<nodeId>]
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	c.Params = gin.Params{
+		{Key: "id", Value: parts[1]},
+	}
+	if len(parts) > 3 {
+		c.Params = append(c.Params, gin.Param{Key: "nodeId", Value: parts[3]})
+	}
+	switch method {
+	case http.MethodGet:
+		if len(parts) > 3 {
+			handler.GetNode(c)
+		} else {
+			handler.ListNodes(c)
+		}
+	case http.MethodPost:
+		if len(parts) > 3 {
+			handler.TestNodeConnection(c)
+		} else {
+			handler.CreateNode(c)
+		}
+	case http.MethodPut:
+		handler.UpdateNode(c)
+	case http.MethodDelete:
+		handler.DeleteNode(c)
+	}
+	return rec
+}
+
+// TestNodeHandler_ForbiddenForNonSuperAdmin — RBAC R1 (spec v3.0 §5.3): every
+// node action requires super_admin, every other role gets 403.
 func TestNodeHandler_ForbiddenForNonSuperAdmin(t *testing.T) {
-	t.Skip("Requires full test setup with auth middleware")
-	// Test all 6 endpoints:
-	// - GET /instances/:id/nodes
-	// - POST /instances/:id/nodes
-	// - GET /instances/:id/nodes/:nodeId
-	// - PUT /instances/:id/nodes/:nodeId
-	// - DELETE /instances/:id/nodes/:nodeId
-	// - POST /instances/:id/nodes/:nodeId/test
-	//
-	// For each endpoint:
-	//   For each role in [instance_admin, developer, viewer]:
-	//     Make request with that role
-	//     Verify 403 Forbidden response
+	handler := newNodeTestHandler(t, 50)
+	for _, role := range []string{models.RoleInstanceAdmin, models.RoleDeveloper, models.RoleViewer} {
+		for _, tc := range []struct{ method, path, body string }{
+			{http.MethodGet, "/instances/inst-1/nodes", ""},
+			{http.MethodPost, "/instances/inst-1/nodes", `{"name":"n","control_api_url":"http://dp:9090"}`},
+			{http.MethodGet, "/instances/inst-1/nodes/n1", ""},
+			{http.MethodPut, "/instances/inst-1/nodes/n1", `{"name":"n","control_api_url":"http://dp:9090"}`},
+			{http.MethodDelete, "/instances/inst-1/nodes/n1", ""},
+			{http.MethodPost, "/instances/inst-1/nodes/n1/test", ""},
+		} {
+			rec := callNode(t, handler, tc.method, tc.path, role, tc.body)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s %s as %s: expected 403, got %d", tc.method, tc.path, role, rec.Code)
+			}
+		}
+	}
 }
 
-// TestNodeHandler_NotFoundForWrongInstance tests belongs-to enforcement
-func TestNodeHandler_NotFoundForWrongInstance(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Create instance A with node N1
-	// Create instance B
-	// As super_admin:
-	//   GET /instances/B/nodes/N1 -> 404
-	//   PUT /instances/B/nodes/N1 -> 404
-	//   DELETE /instances/B/nodes/N1 -> 404
-	//   POST /instances/B/nodes/N1/test -> 404
-}
-
-// TestNodeHandler_TestDisabledNode_Returns409 tests that testing a disabled node returns 409
-func TestNodeHandler_TestDisabledNode_Returns409(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Create decoupled instance
-	// Create node N1
-	// Disable N1
-	// POST /instances/:id/nodes/N1/test
-	// Verify response:
-	//   - Status: 409
-	//   - Body contains {"code": "node_disabled"}
-}
-
-// TestNodeHandler_CreateNode_ValidatesURLs tests URL validation in create endpoint
-func TestNodeHandler_CreateNode_ValidatesURLs(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// As super_admin:
-	//   POST /instances/:id/nodes with gateway_url="http://169.254.169.254"
-	//   Verify 400 Bad Request with "Invalid gateway URL" message
-	//
-	//   POST /instances/:id/nodes with control_api_url="http://user:pass@host"
-	//   Verify 400 Bad Request with "credentials" message
-}
-
-// TestNodeHandler_UpdateNode_ValidatesURLs tests URL validation in update endpoint
-func TestNodeHandler_UpdateNode_ValidatesURLs(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Create valid node
-	// PUT /instances/:id/nodes/:nodeId with invalid gateway_url
-	// Verify 400 Bad Request
-}
-
-// TestNodeHandler_CreateNode_OnStandardInstance tests 422 response for standard instances
+// TestNodeHandler_CreateNode_OnStandardInstance — spec v3.0 §3.7: declaring a
+// node on a standard instance is refused with code nodes_require_decoupled.
 func TestNodeHandler_CreateNode_OnStandardInstance(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Create standard instance
-	// POST /instances/:id/nodes
-	// Verify response:
-	//   - Status: 422
-	//   - Body contains {"code": "nodes_require_decoupled"}
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-std/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1:9090"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "nodes_require_decoupled") {
+		t.Errorf("expected nodes_require_decoupled code, got %s", rec.Body.String())
+	}
 }
 
-// TestNodeHandler_CreateNode_LimitExceeded tests 422 response when limit is reached
-func TestNodeHandler_CreateNode_LimitExceeded(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Set NODE_MAX_PER_INSTANCE=2
-	// Create decoupled instance
-	// Create 2 nodes
-	// Attempt to create 3rd
-	// Verify response:
-	//   - Status: 422
-	//   - Body contains {"code": "node_limit_reached"}
+// TestNodeHandler_CreateNode_RequiresControlURL — spec v3.0 §4: control_api_url
+// is required, gateway_url is optional.
+func TestNodeHandler_CreateNode_RequiresControlURL(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin, `{"name":"DP1"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for a missing control API URL, got %d", rec.Code)
+	}
 }
 
-// TestNodeHandler_CreateNode_DuplicateName tests 409 response for duplicate names
-func TestNodeHandler_CreateNode_DuplicateName(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Create decoupled instance
-	// Create node with name "Node-A"
-	// Attempt to create node with name "node-a"
-	// Verify response:
-	//   - Status: 409
-	//   - Body contains {"code": "duplicate_node_name"}
+// TestNodeHandler_CreateNode_OptionalGatewayURL — a node without gateway_url
+// is created fine and enabled defaults to true.
+func TestNodeHandler_CreateNode_OptionalGatewayURL(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1:9090"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Node models.Node `json:"node"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("bad response: %v", err)
+	}
+	if !payload.Node.Enabled {
+		t.Error("enabled must default to true when omitted")
+	}
+	if payload.Node.GatewayURL != "" {
+		t.Error("gateway_url must stay empty when omitted")
+	}
 }
 
-// TestNodeHandler_CreateNode_DuplicateURL tests 409 response for duplicate URLs
-func TestNodeHandler_CreateNode_DuplicateURL(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Create decoupled instance
-	// Create node with gateway_url "http://host:9080"
-	// Attempt to create node with gateway_url "http://host:9080/"
-	// Verify response:
-	//   - Status: 409
-	//   - Body contains {"code": "duplicate_node_url"}
+// TestNodeHandler_CreateNode_ValidatesURLs — spec v3.0 §5.4: metadata
+// addresses refused, credentials in URL refused.
+func TestNodeHandler_CreateNode_ValidatesURLs(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://169.254.169.254/v1"}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "control API URL") {
+		t.Errorf("metadata address must be refused at validation, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://user:pass@dp1:9090"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("credentials in URL must be refused, got %d %s", rec.Code, rec.Body.String())
+	}
 }
 
-// TestNodeHandler_CreateNode_ConnectionWarning tests that unreachable nodes get warning
-func TestNodeHandler_CreateNode_ConnectionWarning(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Create decoupled instance
-	// POST /instances/:id/nodes with gateway_url pointing to non-existent host
-	// Verify response:
-	//   - Status: 201
-	//   - Body contains "node" and "connection_warning" fields
+// TestNodeHandler_CreateNode_ConflictNamesNode — duplicate_node_name carries
+// conflicting_node, which the UI renders.
+func TestNodeHandler_CreateNode_ConflictNamesNode(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1:9090"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("first create failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp2:9090"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "duplicate_node_name") {
+		t.Fatalf("expected 409 duplicate_node_name, got %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"conflicting_node":"DP1"`) {
+		t.Errorf("conflict must name the conflicting node, got %s", rec.Body.String())
+	}
 }
 
-// TestNodeHandler_ListNodes_ReturnsArray tests that list returns array
-func TestNodeHandler_ListNodes_ReturnsArray(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Create decoupled instance with no nodes
-	// GET /instances/:id/nodes
-	// Verify response is [] (empty array, not null)
+// TestNodeHandler_UpdateNode_PartialPreservesEnabled — an update body without
+// enabled must not disable the node (spec v3.0 §3.1: disabling is declared).
+func TestNodeHandler_UpdateNode_PartialPreservesEnabled(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1:9090"}`)
+	var created struct {
+		Node models.Node `json:"node"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("bad create response: %v", err)
+	}
+
+	path := "/instances/inst-1/nodes/" + created.Node.ID
+	rec = callNode(t, handler, http.MethodPut, path, models.RoleSuperAdmin, `{"name":"DP1-renamed","control_api_url":"http://dp1:9090"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var stored models.Node
+	if err := json.Unmarshal(rec.Body.Bytes(), &stored); err != nil {
+		t.Fatalf("bad update response: %v", err)
+	}
+	if !stored.Enabled {
+		t.Error("a partial update must preserve enabled")
+	}
+	if stored.Name != "DP1-renamed" {
+		t.Errorf("name not applied: %q", stored.Name)
+	}
 }
 
-// TestNodeHandler_GetNode_404 tests 404 for non-existent node
-func TestNodeHandler_GetNode_404(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// GET /instances/:id/nodes/non-existent-id
-	// Verify response:
-	//   - Status: 404
-	//   - Body contains {"code": "node_not_found"}
+// TestNodeHandler_UpdateNode_DisableSetsDisabledAt — PUT enabled=false sets
+// disabled_at (spec v3.0 §3.1).
+func TestNodeHandler_UpdateNode_DisableSetsDisabledAt(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1:9090"}`)
+	var created struct {
+		Node models.Node `json:"node"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("bad create response: %v", err)
+	}
+
+	path := "/instances/inst-1/nodes/" + created.Node.ID
+	rec = callNode(t, handler, http.MethodPut, path, models.RoleSuperAdmin, `{"name":"DP1","control_api_url":"http://dp1:9090","enabled":false}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disable failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var stored models.Node
+	if err := json.Unmarshal(rec.Body.Bytes(), &stored); err != nil {
+		t.Fatalf("bad response: %v", err)
+	}
+	if stored.Enabled || stored.DisabledAt == nil {
+		t.Errorf("enabled=false must persist and set disabled_at, got %+v", stored)
+	}
 }
 
-// TestNodeHandler_DeleteNode_Success tests successful deletion
-func TestNodeHandler_DeleteNode_Success(t *testing.T) {
-	t.Skip("Requires full test setup")
-	// Create node
-	// DELETE /instances/:id/nodes/:nodeId
-	// Verify response:
-	//   - Status: 200
-	//   - Node no longer exists (GET returns 404)
+// TestNodeHandler_NotFoundForWrongInstance — a nodeId of another instance is
+// a 404 everywhere (spec v3.0 §5.2).
+func TestNodeHandler_NotFoundForWrongInstance(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1:9090"}`)
+	var created struct {
+		Node models.Node `json:"node"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("bad create response: %v", err)
+	}
+
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/instances/inst-std/nodes/" + created.Node.ID},
+		{http.MethodPut, "/instances/inst-std/nodes/" + created.Node.ID},
+		{http.MethodDelete, "/instances/inst-std/nodes/" + created.Node.ID},
+		{http.MethodPost, "/instances/inst-std/nodes/" + created.Node.ID + "/test"},
+	} {
+		rec := callNode(t, handler, tc.method, tc.path, models.RoleSuperAdmin, "{}")
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s on a foreign node: expected 404, got %d", tc.method, rec.Code)
+		}
+	}
+}
+
+// TestNodeHandler_TestDisabledNode_Returns409 — spec v3.0 §7 revue §9: a
+// disabled node exists, so the answer is 409 node_disabled, not 404.
+func TestNodeHandler_TestDisabledNode_Returns409(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1:9090","enabled":false}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create disabled node failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Node models.Node `json:"node"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("bad create response: %v", err)
+	}
+
+	rec = callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes/"+created.Node.ID+"/test", models.RoleSuperAdmin, "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "node_disabled") {
+		t.Errorf("expected 409 node_disabled, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestNodeHandler_ListNodes_IncludesStatus — spec v3.0 §5.2: the list carries
+// the poller's current status.
+func TestNodeHandler_ListNodes_IncludesStatus(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1:9090"}`)
+	var created struct {
+		Node models.Node `json:"node"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("bad create response: %v", err)
+	}
+
+	// Simulate one poller cycle
+	handler.statusCache.Update("inst-1", created.Node.ID, func(status *models.NodeStatusCache) {
+		status.State = models.NodeStateHealthy
+		status.ControlAPI.Reachable = true
+	})
+
+	rec = callNode(t, handler, http.MethodGet, "/instances/inst-1/nodes", models.RoleSuperAdmin, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list failed: %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"state":"healthy"`) || !strings.Contains(rec.Body.String(), `"reachable":true`) {
+		t.Errorf("the node list must embed the poller status, got %s", rec.Body.String())
+	}
+}
+
+// TestNodeHandler_CreateNode_LimitReached — spec v3.0 §4: the (N+1)th node is
+// a 409 node_limit_reached.
+func TestNodeHandler_CreateNode_LimitReached(t *testing.T) {
+	handler := newNodeTestHandler(t, 2)
+
+	for i := 1; i <= 2; i++ {
+		rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+			`{"name":"DP`+string(rune('0'+i))+`","control_api_url":"http://dp`+string(rune('0'+i))+`:9090"}`)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create %d failed: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP3","control_api_url":"http://dp3:9090"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "node_limit_reached") {
+		t.Errorf("expected 409 node_limit_reached, got %d %s", rec.Code, rec.Body.String())
+	}
 }

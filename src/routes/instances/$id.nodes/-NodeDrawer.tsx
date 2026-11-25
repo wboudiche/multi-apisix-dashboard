@@ -15,12 +15,13 @@
  * limitations under the License.
  */
 
-import { Badge, Box, Divider, Drawer, Group, ScrollArea, Stack, Text, ThemeIcon, Tooltip } from '@mantine/core';
+import { Badge, Box, Divider, Drawer, Group, ScrollArea, Stack, Text, ThemeIcon } from '@mantine/core';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
-import type { NodeWithStatus } from '@/apis/nodes';
+import type { GatewayState, NodeWithStatus, PluginSyncState } from '@/apis/nodes';
 import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
 import { usePermission } from '@/hooks/usePermission';
@@ -29,6 +30,30 @@ import IconError from '~icons/material-symbols/error-outline';
 import IconWarning from '~icons/material-symbols/warning-outline';
 
 dayjs.extend(relativeTime);
+
+// State labels with every key spelled out, so the bundles are checked against
+// them (local/readable-key). A state a newer backend sends that this build
+// does not know reads as a dash.
+const gatewayStateLabel = (t: TFunction, state: GatewayState): string => {
+  switch (state) {
+    case 'up': return t('nodes.status.up');
+    case 'down': return t('nodes.status.down');
+    case 'tls_error': return t('nodes.status.tls_error');
+    case 'not_configured': return t('nodes.status.not_configured');
+    case 'unknown': return t('nodes.status.unknown');
+    default: return '—';
+  }
+};
+
+const pluginsStateLabel = (t: TFunction, state: PluginSyncState): string => {
+  switch (state) {
+    case 'same': return t('nodes.plugins.same');
+    case 'different': return t('nodes.plugins.different');
+    case 'na': return t('nodes.plugins.na');
+    case 'unknown': return t('nodes.plugins.unknown');
+    default: return '—';
+  }
+};
 
 type NodeDrawerProps = {
   node: NodeWithStatus | null;
@@ -158,7 +183,7 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                                 : 'gray'
                           }
                         >
-                          {t(`nodes.status.${node.status.gateway.state}`)}
+                          {gatewayStateLabel(t, node.status.gateway.state)}
                         </Badge>
                         {node.status.gateway.http_status && (
                           <Text size="sm" c="dimmed">
@@ -248,7 +273,7 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                   )}
                   {node.status.config.behind && (
                     <Group gap="xs">
-                      <IconWarning size={16} color="orange" />
+                      <IconWarning style={{ width: 16, height: 16 }} color="orange" />
                       <Text size="sm" c="orange">
                         {t('nodes.drawer.behind')}
                       </Text>
@@ -256,7 +281,7 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                   )}
                   {node.status.config.ahead && (
                     <Group gap="xs">
-                      <IconWarning size={16} color="orange" />
+                      <IconWarning style={{ width: 16, height: 16 }} color="orange" />
                       <Text size="sm" c="orange">
                         {t('nodes.drawer.ahead')}
                       </Text>
@@ -268,49 +293,6 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                         {t('nodes.drawer.testPropagationHint')}
                       </Text>
                     </Group>
-                  )}
-                </Stack>
-              </Box>
-            </>
-          )}
-
-          {/* Section 4 — Backends */}
-          {node.status && (
-            <>
-              <Divider my="md" />
-              <Box>
-                <SectionHeader title={t('nodes.drawer.backends')} />
-                <Stack gap="xs">
-                  {node.status.health.backends_state === 'measured' ? (
-                    <KeyValue
-                      label={t('nodes.drawer.backendsHealth')}
-                      value={t('nodes.backends.measured', {
-                        healthy: node.status.health.backends_healthy,
-                        total: node.status.health.backends_total,
-                      })}
-                    />
-                  ) : node.status.health.backends_state === 'not_measured' ? (
-                    <KeyValue
-                      label={t('nodes.drawer.backendsHealth')}
-                      value={
-                        <Tooltip label={t('nodes.backends.notMeasured')}>
-                          <Text size="sm" c="dimmed">
-                            —
-                          </Text>
-                        </Tooltip>
-                      }
-                    />
-                  ) : (
-                    <KeyValue
-                      label={t('nodes.drawer.backendsHealth')}
-                      value={
-                        <Tooltip label={t('nodes.backends.notConfigured')}>
-                          <Text size="sm" c="dimmed">
-                            —
-                          </Text>
-                        </Tooltip>
-                      }
-                    />
                   )}
                 </Stack>
               </Box>
@@ -336,7 +318,7 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                               : 'gray'
                         }
                       >
-                        {t(`nodes.plugins.${node.status.plugins.state}`)}
+                        {pluginsStateLabel(t, node.status.plugins.state)}
                       </Badge>
                     }
                   />
@@ -382,7 +364,7 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                   )}
                   {node.status?.disabled_reminder && (
                     <Group gap="xs">
-                      <IconWarning size={16} color="orange" />
+                      <IconWarning style={{ width: 16, height: 16 }} color="orange" />
                       <Text size="sm" c="orange">
                         {t('nodes.drawer.disabledReminder', {
                           days: node.disabled_at
