@@ -41,7 +41,10 @@ services:
     networks:
       - clean-net
     ports:
-      - '2379:2379'
+      # 2379 is already taken on this host by another project's etcd; the
+      # dashboard reaches this etcd over the Docker network anyway, so the
+      # host mapping stays local-only on a free port (debugging).
+      - '127.0.0.1:12379:2379'
 
   # ======================================
   # Dashboard (image pré-construite)
@@ -88,9 +91,12 @@ services:
       - -c
       - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
     ports:
-      - '9080:9080'   # Gateway
-      - '9180:9180'   # Admin API
-      - '127.0.0.1:9090:9090'  # Control API
+      # Host ports 9080/9180/9090 belong to another project's APISIX; these
+      # mappings are host-side debugging only (everything on clean-net talks
+      # to the container names), so they stay localhost-only on free ports.
+      - '127.0.0.1:19080:9080'   # Gateway
+      - '127.0.0.1:19180:9180'   # Admin API
+      - '127.0.0.1:19090:9090'  # Control API
     depends_on:
       etcd:
         condition: service_healthy
@@ -135,7 +141,7 @@ services:
       - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
     ports:
       - '9081:9080'   # Gateway
-      - '9181:9180'   # Admin API
+      - '127.0.0.1:19181:9180'   # Admin API (host 9181 belongs to another project)
     depends_on:
       etcd:
         condition: service_healthy
