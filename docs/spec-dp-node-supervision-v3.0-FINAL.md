@@ -1,6 +1,7 @@
 # Spec : Supervision des nœuds Data Plane (support du mode decoupled) — v3.0 FINALE
 
 **Version** : 3.0 (finale post-revue) · **Date** : 2026-10-11 · **Statut** : Validée pour implémentation · **Périmètre** : backend Go (`api/`) + frontend React (`src/`) + tests
+**Amendé** : 2026-11-27 · **Retrait de la supervision des backends** (décision produit — voir « Changements post-v3.0 » et §3.6)
 
 Cette version reprend la spec v2.1 et intègre **tous les points valides de la revue technique du 2026-10-09**. Les corrections majeures portent sur : l'alignement avec les champs existants (`control_api_url`, `gateway_url`), la séparation des états CP/cluster via `cluster_health`, le RBAC verrouillé à `super_admin`, la sémantique durcie de `critical`, le calcul serveur du rappel de désactivation, et la validation des contraintes réseau (loopback, e2e).
 
@@ -19,12 +20,20 @@ Cette version reprend la spec v2.1 et intègre **tous les points valides de la r
 | **404 vs 409** | Test de route sur nœud désactivé : **409 `node_disabled`** (plus de 404) | Revue §9 : le nœud existe |
 | **Référence CP prioritaire** | La comparaison des empreintes nœuds avec l'Admin API du CP (référence absolue) est **incluse en phase 2** comme mécanisme principal (pas une question ouverte) | Revue §10 + spike validé : résout faux négatifs et `na` à nœud unique |
 | **Provider etcd explicite** | Restriction documentée : seul le provider etcd est couvert en v1 (`config_provider: yaml` hors scope) | Revue §11 |
-| **Healthcheck `not_measured`** | `/v1/healthcheck` sans trafic : état **`not_measured`** (distinct de `0/0` et `—`), avec les 3 états de #281 | Revue §12 : instabilité par construction |
+| **Healthcheck `not_measured`** | `/v1/healthcheck` sans trafic : état **`not_measured`** (distinct de `0/0` et `—`), avec les 3 états de #281. **Retiré post-v3.0** avec la supervision des backends (voir §3.6) | Revue §12 : instabilité par construction |
 | **Sonde HTTPS** | Erreur TLS classée **`tls_error`** (distinct de `down`), ou recommandation HTTP pour la sonde | Revue §13 |
 | **Garde réseau e2e** | `NODE_ALLOW_LOOPBACK=true` requis en e2e (Control API sur `127.0.0.1`), documenté | Revue §3 : casse le dev local sinon |
 | **Naming** | `node_count` → **`nodes_active_count`** (moins ambigu) | Revue mineurs |
 | **Pool de concurrence** | Le poller **ne prend pas** de slots `probe.Acquire` (séparé des tests utilisateurs #330) | Revue §3 |
 | **Multi-réplicas** | Risque documenté : chaque réplica sonde tous les nœuds (charge × N sur les DPs) | Revue mineurs |
+
+## Changements post-v3.0 (amendements d'implémentation)
+
+| Sujet | Changement | Date |
+| --- | --- | --- |
+| **Retrait de la supervision des backends** | La santé des upstreams **par nœud** (colonne « Backends », états `measured\|not_measured\|not_configured`, lecture de `/v1/healthcheck` dans le cycle de poll) est **supprimée** : le poller n'appelle plus `/v1/healthcheck` pour les backends, le champ `Health` a disparu du `NodeStatusCache` (`backends_state/healthy/total` inclus), et les colonnes/sections « Backends » ont été retirées des vues (Overview, onglet Nodes, drawer). Les autres supervisions restent intactes : State, Gateway, Config, Plugins, Cluster Health. La santé des upstreams reste supervisée **ailleurs** : page Upstreams (#281, Control API de l'**instance**) et test de route réel par nœud (phase 4). Voir §3.6, §3.8, §5.6, §6 | 2026-10-16 |
+| **Affichage public du type d'instance** | Colonne « Instance type » dans l'Overview et la liste des instances : `standard` s'affiche **« Standard »**, `decoupled` s'affiche **« Multi-Node »** (libellé public ; l'option du formulaire devient « Multi-node (Decoupled) »). Sémantique §3.7 inchangée — affichage seulement | 2026-10-15 |
+| **Ordre d'affichage stable** | Les instances et les nœuds sont renvoyés triés par `created_at` **décroissant** (le plus récent d'abord, dates inconnues en fin, id en départage) : l'ordre ne dépend plus de l'itération aléatoire des maps etcd Go | 2026-10-14 |
 
 
 ## 1. Contexte et problème
@@ -45,7 +54,7 @@ Le dashboard gère des « instances » définies comme **une Admin API + une cl�
 
 1. Modèle `Node` rattaché à une `Instance` (le CP), persisté dans etcd.
 2. CRUD déclaratif et manuel, avec test de connexion à l'enregistrement.
-3. Polling périodique en lecture seule : joignabilité de la Control API, sonde de trafic optionnelle sur la gateway, **synchronisation de config contre référence CP (Admin API)**, santé des backends, empreinte des plugins.
+3. Polling périodique en lecture seule : joignabilité de la Control API, sonde de trafic optionnelle sur la gateway, **synchronisation de config contre référence CP (Admin API)**, empreinte des plugins. *(La santé des backends a été retirée post-v3.0, voir §3.6.)*
 4. États explicites (`unknown`, `healthy`, `degraded`, `unreachable`, `disabled`) et **état de cluster séparé** (`cluster_health`) qui alimente une vue agrégée.
 5. Page Nodes (`super_admin` seul), indicateur agrégé visible dans Overview (tous rôles), pastille à trois couleurs.
 6. Traçabilité des désactivations : date enregistrée et **rappel calculé serveur** si un nœud reste désactivé trop longtemps.
@@ -95,7 +104,7 @@ Chaque nœud a un **canal de contrôle** (Control API, toujours présent) et, si
 | `unreachable` | Tous les canaux configurés échouent (si seule la Control API est configurée : Control API KO) |
 | `disabled` | `enabled=false` |
 
-La santé des backends et l'empreinte des plugins **n'influencent pas** l'état du nœud : un upstream en échec est généralement un problème applicatif, pas un problème de DP.
+L'empreinte des plugins **n'influence pas** l'état du nœud : un upstream en échec est généralement un problème applicatif, pas un problème de DP. *(La supervision des backends, retirée post-v3.0, n'influait pas non plus — voir §3.6.)*
 
 ### 3.3 Ce que « reachable » signifie
 
@@ -181,18 +190,18 @@ Si la référence CP échoue (CP injoignable, Admin API en erreur), le backend r
 
 **Contraintes de parsing validées par le spike (phase 0)** :
 
-- Les réponses vides sont `{}` et non `[]` (`/v1/routes`, `/v1/services`, `/v1/upstreams`, `/v1/healthcheck`), et le healthcheck avant trafic porte `"nodes":{}` : le parser accepte les deux formes.
+- Les réponses vides sont `{}` et non `[]` (`/v1/routes`, `/v1/services`, `/v1/upstreams`, `/v1/healthcheck`), et le healthcheck avant trafic porte `"nodes":{}` : le parser accepte les deux formes. *(Post-v3.0 : `/v1/healthcheck` n'est plus sondé par le poller pour les backends ; il reste utilisé par la santé des upstreams de l'instance — `upstream_health.go` — et la reachability du nœud.)*
 - L'ordre des clés JSON n'est **pas déterministe entre nœuds** (mesuré) : il est interdit de hasher un corps brut — seule l'empreinte sur couples `id:modifiedIndex` triés est correcte.
 - Propagation CP → DPs mesurée < 200 ms : K = 2 cycles à 60 s est très conservateur, inchangé.
 
-### 3.6 Santé des backends et plugins
+### 3.6 Santé des plugins (la supervision des backends est retirée post-v3.0)
 
-- **Backends** : agrégat des statuts renvoyés par `/v1/healthcheck`. **Trois états** (revue §12, alignement #281) :
-  - `measured` : au moins un health checker configuré et du trafic a circulé → affichage `X/Y`.
-  - `not_measured` : checker configuré mais `"nodes":{}` (pas encore de trafic) → affichage `—` avec tooltip « pas encore de trafic ».
-  - `not_configured` : aucun checker (`{}`) → affichage `—` avec tooltip « aucun health check configuré ».
+- **Backends — RETIRÉ post-v3.0** (décision produit du 2026-10-16) : la supervision de la santé des upstreams **par nœud** est supprimée. Concrètement :
+  - le poller **n'appelle plus** `/v1/healthcheck` pour les backends (la fonction `probeHealth` et ses agrégateurs ont été supprimées) ;
+  - le champ `Health` (`backends_state`, `backends_healthy`, `backends_total`) a été retiré du `NodeStatusCache` ;
+  - les colonnes/sections « Backends » ont été retirées des vues (sous-tableau « Cluster nodes » de l'Overview, onglet Nodes, drawer) et des clés i18n.
   
-  Jamais de `0/0` trompeur. Le format exact est validé par le spike (phase 0).
+  La santé des upstreams reste supervisée **ailleurs** : page **Upstreams** (#281, lecture directe de la Control API de l'**instance**, `upstream_health.go`) et **test de route réel par nœud** (phase 4, qui expose une divergence de propagation de bout en bout).
 
 - **Plugins** : empreinte du JSON de `/v1/schema` **canonicalisé** (clés triées) avant hash, car l'ordre des clés n'est pas stable. État : `same`, `different` (avec groupes), `na` (nœud unique) ou `unknown`. Une divergence est un **avertissement informatif** (elle est normale pendant une montée de version progressive) et **ne dégrade pas le cluster** (pas d'impact sur `cluster_health`).
 
@@ -200,7 +209,7 @@ Si la référence CP échoue (CP injoignable, Admin API en erreur), le backend r
 
 Le dashboard ne peut pas détecter l'architecture d'une gateway (analyse confirmée : l'Admin API est identique dans les deux cas). Le type est donc **déclaré par l'opérateur** à l'enregistrement :
 
-- **Nouveau champ `type` sur l'Instance** : `standard` (défaut) | `decoupled`. Rétrocompatibilité : une instance existante sans champ vaut `standard`.
+- **Nouveau champ `type` sur l'Instance** : `standard` (défaut) | `decoupled`. Rétrocompatibilité : une instance existante sans champ vaut `standard`. *(Post-v3.0 : l'UI l'affiche avec un libellé public — colonne « Instance type » `Standard` / `Multi-Node` ; option du formulaire « Multi-node (Decoupled) ». Sémantique inchangée, affichage seulement.)*
 - **Formulaire Add/Edit Instance** : sélecteur « Deployment type : Standard / Decoupled ». En `decoupled`, l'aide contextuelle précise que `admin_api_url` doit pointer sur le **Control Plane** du cluster.
 - **Liste des instances** : seul le CP apparaît (c'est une instance comme les autres), avec un badge « decoupled ». **Les DPs n'apparaissent jamais dans cette liste** — ils ne sont pas des instances.
 - **Onglet Nodes** : visible uniquement pour les instances `decoupled` **et uniquement pour `super_admin`** (sur une instance `standard`, l'onglet est absent ; l'API renvoie 400 `nodes_require_decoupled` si l'on tente d'y déclarer un nœud). C'est la seule différence de comportement entre les deux types : le type ne change rien au proxy, à l'ownership.
@@ -213,17 +222,12 @@ L'Instance possède déjà deux champs d'URL utilisés par le dashboard :
 | Champ | Rôle en mode `standard` | Rôle en mode `decoupled` |
 | --- | --- | --- |
 | `admin_api_url` | Pointe l'Admin API de la gateway | Pointe l'Admin API du **CP** |
-| `control_api_url` | Pointe la Control API pour lire la santé des upstreams (#281) | **Inutilisé** (le CP n'a pas de Control API utile). La santé des upstreams est lue **agrégée depuis les DPs** via leurs `node.control_api_url` |
+| `control_api_url` | Pointe la Control API pour lire la santé des upstreams (#281) | **Inutilisé en supervision** (le CP n'a pas de Control API utile). *(Post-v3.0 : la santé des upstreams est lue **directement sur `instance.control_api_url`** par `upstream_health.go`, sans agrégation depuis les DPs — voir la conséquence ci-dessous.)* |
 | `gateway_url` | URL de test de route, pointe la gateway | Pointe un **load balancer** devant les DPs, ou un DP représentatif (jamais le CP, qui ne sert pas de trafic). Utilisé par le test de route « Instance gateway » (phase 4) |
 
-**Conséquence pour la santé des upstreams** (#281) :
+**Conséquence pour la santé des upstreams** (#281) — **corrigé post-v3.0** :
 
-En mode `decoupled`, le badge de santé des upstreams dans l'UI doit :
-
-- soit agréger les `/v1/healthcheck` de tous les DPs actifs (moyenne, min, ou liste détaillée) ;
-- soit afficher `—` avec tooltip « voir les nœuds individuels ».
-
-Sinon, il reste vide ou trompeur (le CP ne sert pas de trafic). Cette agrégation est **implémentée en phase 2** avec le poller, en réutilisant le cache de statut des nœuds.
+La santé des upstreams est lue **directement sur la Control API de l'instance** (`instance.control_api_url`, `handlers/upstream_health.go`, cache local de 3 s) — indépendamment du poller des nœuds et du cache de statut. L'agrégation depuis les DPs prévue ici n'a **pas** été implémentée : en mode `decoupled`, l'instance pointe le CP, qui ne sert pas de trafic et n'active généralement pas de checkers — le badge reste donc vide ou trompeur dans ce mode, et la lecture de bout en bout passe par le **test de route par nœud** (phase 4). Une future agrégation depuis les DPs resterait possible mais est hors périmètre du retrait des backends.
 
 ## 4. Modèle de données
 
@@ -263,7 +267,7 @@ Pattern identique à `upstreamHealthCache` / `instance_cache.go`. Par nœud :
 - `control_api` : `reachable`, `latency_ms` ;
 - `gateway` : `state` (`up`, `down`, `tls_error`, `not_configured`, `unknown`), `http_status`, `latency_ms` ;
 - `config` : état **par type** (`routes_state`, `services_state`, `upstreams_state`), `state` global (cumul), `drift_types`, `drift_cycles`, index maximum par type, indice `behind`/`ahead` ;
-- `health` : `backends_state` (`measured|not_measured|not_configured`), `backends_healthy`, `backends_total` ;
+- ~~`health` : `backends_state`, `backends_healthy`, `backends_total`~~ — **retiré post-v3.0** avec la supervision des backends (voir §3.6) ;
 - `plugins` : `state`, `schema_fingerprint` ;
 - **`disabled_reminder`** : booléen calculé serveur (>= `NODE_DISABLED_REMINDER_DAYS`).
 
@@ -346,7 +350,7 @@ Les mêmes validations s'exécutent à l'écriture (retour 400 explicite) **et**
 
 - `InstanceResponse` et `InstanceHealth` : ajout de **`nodes_active_count`** (renommé, revue mineurs), `node_disabled_count`, `nodes_healthy`, `nodes_degraded`, `nodes_unreachable`, `nodes_unknown` et **`cluster_health`** (nouveau champ séparé). Ces champs sont **toujours émis** si l'instance est `decoupled`, même si `nodes_active_count=0` (revue §7). `node_disabled_count` est émis dès qu'il est > 0. Ils sont lus depuis le cache du poller : **aucune sonde synchrone** dans `GET /instances/health`, donc aucune surcharge du refresh de 30 s de l'overview.
 - **`instance.status` reste l'enum existant** `Connected|Disconnected|Unknown` (inchangé, revue §4). C'est `cluster_health` qui porte `healthy|degraded|critical|unknown|absent`. Pas de casse des filtres, de `healthReason` (#340) ni des consommateurs existants.
-- **Santé des upstreams** (#281, revue §1) : en mode `decoupled`, le badge doit agréger les `/v1/healthcheck` de tous les DPs actifs (lecture depuis le cache du poller), ou afficher `—` avec tooltip « voir les nœuds individuels ». Implémenté en phase 2.
+- **Santé des upstreams** (#281, revue §1) — **corrigé post-v3.0** : implémenté par une **lecture directe** de la Control API de l'instance (`instance.control_api_url`, `handlers/upstream_health.go`, cache local de 3 s), indépendamment du cache du poller — qui ne porte plus de données de backends depuis le retrait de la supervision des backends (§3.6). En mode `decoupled` (instance = CP), ce badge reste vide si le CP n'expose pas de checkers ; la lecture de bout en bout passe alors par le test de route par nœud.
 - Suppression d'une instance : cascade sur `/nodes/<instanceID>/*` et purge du cache.
 - `models.HasResourcePermission` inchangé : les routes `/nodes/*` sont des routes `/api/v1` classiques (mais RBAC durci à `super_admin`).
 - `internal/config` : ajout des variables de la section 9 (pattern env-driven existant).
@@ -361,16 +365,15 @@ Fichiers : `src/apis/nodes.ts`, `src/routes/instances/nodes/...` (ou onglet), `s
 
 3. **Pastille d'en-tête** : vert (`healthy`), orange (`degraded`), rouge (`critical`), chacune avec icône et libellé. `cluster_health=absent` ou `unknown` : pas de pastille spéciale.
 
-4. **Onglet Nodes** (`SUPER_ADMIN_ONLY`, revue §2) : visible uniquement sur les instances `decoupled` et uniquement pour `super_admin`. Table : Nom, Control API, Gateway, État, Config, Backends, Plugins, Actions.
+4. **Onglet Nodes** (`SUPER_ADMIN_ONLY`, revue §2) : visible uniquement sur les instances `decoupled` et uniquement pour `super_admin`. Table : Nom, Control API, Gateway, État, Config, Plugins, Actions. *(Post-v3.0 : la colonne Backends a été retirée, voir §3.6.)*
    - État : ✓ healthy, ⚠ degraded (raison), ✖ unreachable, … unknown, ⏸ disabled.
    - Config : affiche l'**état global cumulé** (règle de cumul §3.5) : ✓ in sync, ⏳ drift\_pending, ⚠ drift, `too_large`, — n/a, … unknown. Le drawer détaille les trois types.
-   - Backends : `4/4` (measured), ou « — » (not\_measured / not\_configured) avec tooltip distinct.
    - Plugins : ✓ identiques, ⚠ différents.
    - **Nœud désactivé : ligne grisée avec « désactivé le \<date\> » ; si `disabled_reminder=true`, rappel visuel d'avertissement « désactivé depuis X jours » (icône + texte, jamais la couleur seule). Le calcul est fait serveur (revue §8).**
 
 5. **Add / Edit Node** : name, description, `control_api_url` (requis), `gateway_url` (optionnel), toggle `enabled`. Test de connexion au save, avec warning en cas d'échec comme pour les instances. Le toggle affiche la conséquence (« ne sera plus supervisé ») et, à la réactivation, l'effacement de la date de désactivation est implicite.
 
-6. **Drawer détail** : état **par type** (`routes_state`, `services_state`, `upstreams_state`) avec index maximum par type, types en dérive et indice `behind`/`ahead`, backends en échec (liste détaillée si disponible), empreinte plugins, `last_check_at`, `last_error` (si autorisé), `disabled_at` et `disabled_reminder` le cas échéant.
+6. **Drawer détail** : état **par type** (`routes_state`, `services_state`, `upstreams_state`) avec index maximum par type, types en dérive et indice `behind`/`ahead`, empreinte plugins, `last_check_at`, `last_error` (si autorisé), `disabled_at` et `disabled_reminder` le cas échéant. *(Post-v3.0 : la section Backends du drawer a été retirée, voir §3.6.)*
 
 7. **Tooltips** : sens de « reachable » (3.3) et limites de `in_sync` (3.5).
 
