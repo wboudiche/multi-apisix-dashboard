@@ -34,14 +34,25 @@ func TestValidateNodeURL_BlocksIMDS(t *testing.T) {
 	}
 }
 
-func TestValidateNodeURL_BlocksCGNAT(t *testing.T) {
-	// Carrier-grade NAT range
-	err := ValidateNodeURL("http://100.64.0.1:8080", false)
-	if err == nil {
-		t.Error("Expected error for CGNAT address, got nil")
+// TestValidateNodeURL_CGNAT — CGNAT is allowed by default, since data planes
+// can live there (EKS custom networking, Tailscale), and refused with
+// NODE_BLOCK_CGNAT=true, in every form (decided 2026-12-02).
+func TestValidateNodeURL_CGNAT(t *testing.T) {
+	addrs := []string{"http://100.64.0.1:8080", "http://100.127.255.254:9090", "http://[64:ff9b::6440:1]:9090", "http://[::ffff:100.64.0.1]:9090"}
+	for _, raw := range addrs {
+		if err := (NodeGuard{}).ValidateURL(raw); err != nil {
+			t.Errorf("%s must be allowed by default, got %v", raw, err)
+		}
+		err := NodeGuard{BlockCGNAT: true}.ValidateURL(raw)
+		if err == nil || !strings.Contains(err.Error(), "blocked range") {
+			t.Errorf("%s must be refused with NODE_BLOCK_CGNAT=true, got %v", raw, err)
+		}
 	}
-	if !strings.Contains(err.Error(), "blocked range") {
-		t.Errorf("Expected 'blocked range' error, got: %v", err)
+	// The edges of the range: the flag refuses nothing outside it.
+	for _, raw := range []string{"http://100.63.255.255:9090", "http://100.128.0.1:9090"} {
+		if err := (NodeGuard{BlockCGNAT: true}).ValidateURL(raw); err != nil {
+			t.Errorf("%s is outside 100.64.0.0/10 and must stay allowed, got %v", raw, err)
+		}
 	}
 }
 
@@ -168,7 +179,7 @@ func TestIsBlockedIP_LinkLocal(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.ip, func(t *testing.T) {
 			ip := mustParseIP(tt.ip)
-			blocked := isBlockedNodeIP(ip, false, nil)
+			blocked := NodeGuard{}.isBlocked(ip)
 			if blocked != tt.blocked {
 				t.Errorf("IP %s: expected blocked=%v, got %v", tt.ip, tt.blocked, blocked)
 			}

@@ -58,6 +58,7 @@ type configReader interface {
 	GetNodeAllowLoopback() bool
 	GetNodePollTimeout() int
 	GetNodeBlockedCIDRs() []*net.IPNet
+	GetNodeBlockCGNAT() bool
 }
 
 // The refusals this endpoint has of its own, named so the UI can say them in
@@ -77,15 +78,17 @@ type httpClientBuilder interface {
 }
 
 // realClientBuilder wraps the production node guard, with the ranges
-// NODE_BLOCKED_CIDRS adds.
+// NODE_BLOCK_CGNAT and NODE_BLOCKED_CIDRS add.
 type realClientBuilder struct {
-	blocked []*net.IPNet
+	blockCGNAT bool
+	blocked    []*net.IPNet
 }
 
 func (r *realClientBuilder) BuildClient(allowLoopback bool, timeoutSec int) *http.Client {
 	guard := services.NodeGuard{
 		AllowLoopback:  allowLoopback,
 		TestTimeoutSec: timeoutSec,
+		BlockCGNAT:     r.blockCGNAT,
 		BlockedCIDRs:   r.blocked,
 	}
 	return services.BuildHTTPClient(guard)
@@ -106,7 +109,10 @@ func NewRouteTestHandler(ownershipService ownerReader, nodeService nodeReader, c
 		ownershipService: ownershipService,
 		nodeService:      nodeService,
 		config:           config,
-		clientBuilder:    &realClientBuilder{blocked: config.GetNodeBlockedCIDRs()},
+		clientBuilder: &realClientBuilder{
+			blockCGNAT: config.GetNodeBlockCGNAT(),
+			blocked:    config.GetNodeBlockedCIDRs(),
+		},
 	}
 }
 

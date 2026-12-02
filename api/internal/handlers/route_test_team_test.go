@@ -66,6 +66,8 @@ func (s stubConfig) GetNodePollConcurrency() int {
 
 func (s stubConfig) GetNodeBlockedCIDRs() []*net.IPNet { return nil }
 
+func (s stubConfig) GetNodeBlockCGNAT() bool { return false }
+
 func (s stubConfig) GetNodeAllowLoopback() bool {
 	return true
 }

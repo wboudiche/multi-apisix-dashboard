@@ -101,6 +101,8 @@ func (m *mockConfigReader) GetNodePollConcurrency() int {
 
 func (m *mockConfigReader) GetNodeBlockedCIDRs() []*net.IPNet { return nil }
 
+func (m *mockConfigReader) GetNodeBlockCGNAT() bool { return false }
+
 func (m *mockConfigReader) GetNodeAllowLoopback() bool {
 	// Always return true in tests to allow loopback
 	return true

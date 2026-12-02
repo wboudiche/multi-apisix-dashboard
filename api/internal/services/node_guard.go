@@ -34,6 +34,9 @@ import (
 type NodeGuard struct {
 	AllowLoopback  bool
 	TestTimeoutSec int
+	// BlockCGNAT refuses 100.64.0.0/10 (NODE_BLOCK_CGNAT). Off by default,
+	// so the zero value allows it: data planes can live there.
+	BlockCGNAT bool
 	// BlockedCIDRs are the ranges NODE_BLOCKED_CIDRS adds to the policy.
 	BlockedCIDRs []*net.IPNet
 }
@@ -41,25 +44,27 @@ type NodeGuard struct {
 // The ranges refused to a node whatever the configuration (spec v3.0 §5.4.5).
 // Link-local (169.254.0.0/16, fe80::/10, where cloud metadata lives),
 // multicast, the unspecified and broadcast addresses are read through the
-// standard library's predicates in isBlockedNodeIP. RFC 1918 and fc00::/7 stay
-// allowed: that is where data planes live.
+// standard library's predicates in NodeGuard.isBlocked. RFC 1918 and
+// fc00::/7 stay allowed: that is where data planes live.
 var nodeBlockedNets = []*net.IPNet{
 	netguard.MustCIDR("0.0.0.0/8"),         // "this network"; on Linux it reaches this host
 	netguard.MustCIDR("fd00:ec2::254/128"), // AWS instance metadata over IPv6
-	// CGNAT, refused since the first version of the guard. Not listed by the
-	// spec: whether a node may live there (some Kubernetes pod networks do) is
-	// still to be decided.
-	netguard.MustCIDR("100.64.0.0/10"),
 	// RFC 8215 lets each network lay this prefix out its own way, so the
 	// address inside cannot be read: the range is refused as a whole.
 	netguard.NAT64LocalUse,
 }
 
-// isBlockedNodeIP is the node policy: what a node address may not be, read
-// through the same embedded-IPv4 reading as the upstream guard (#308), so
+// cgnatNet is the shared address space of RFC 6598. Allowed unless
+// NODE_BLOCK_CGNAT is set: it is the pod network of some Kubernetes clusters
+// (EKS custom networking) and of overlays such as Tailscale, where data
+// planes live; where none does, an operator refuses it.
+var cgnatNet = netguard.MustCIDR("100.64.0.0/10")
+
+// isBlocked is the node policy: what a node address may not be, read through
+// the same embedded-IPv4 reading as the upstream guard (#308), so
 // 169.254.169.254 written as NAT64, 6to4 or an IPv4-compatible address is
 // refused like the plain one.
-func isBlockedNodeIP(ip net.IP, allowLoopback bool, extra []*net.IPNet) bool {
+func (g NodeGuard) isBlocked(ip net.IP) bool {
 	if len(ip) != net.IPv4len && len(ip) != net.IPv6len {
 		return true
 	}
@@ -75,25 +80,23 @@ func isBlockedNodeIP(ip net.IP, allowLoopback bool, extra []*net.IPNet) bool {
 			return true
 		}
 	}
-	for _, n := range extra {
+	if g.BlockCGNAT && cgnatNet.Contains(ip) {
+		return true
+	}
+	for _, n := range g.BlockedCIDRs {
 		if n.Contains(ip) {
 			return true
 		}
 	}
 	if ip.IsLoopback() {
-		return !allowLoopback
+		return !g.AllowLoopback
 	}
 	// An IPv4 address inside an IPv6 one is checked as the address it is. It is
 	// IPv4 by then, so this recurs exactly once.
 	if v4 := netguard.EmbeddedIPv4(ip); v4 != nil {
-		return isBlockedNodeIP(v4, allowLoopback, extra)
+		return g.isBlocked(v4)
 	}
 	return false
-}
-
-// isBlocked applies the guard's policy to one address.
-func (g NodeGuard) isBlocked(ip net.IP) bool {
-	return isBlockedNodeIP(ip, g.AllowLoopback, g.BlockedCIDRs)
 }
 
 // ValidateURL checks a node address before it is stored (400 with the reason

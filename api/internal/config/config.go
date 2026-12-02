@@ -69,6 +69,9 @@ type NodeConfig struct {
 	PollConcurrency     int
 	MaxBodyBytes        int64
 	DriftConfirmations  int
+	// BlockCGNAT refuses 100.64.0.0/10 to nodes (NODE_BLOCK_CGNAT, default
+	// false: data planes can live there).
+	BlockCGNAT bool
 	// BlockedCIDRs are the ranges NODE_BLOCKED_CIDRS (comma-separated) adds
 	// to the ranges the node guard always refuses.
 	BlockedCIDRs []*net.IPNet
@@ -116,6 +119,11 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid node configuration: %w", err)
 	}
 	cfg.Node.BlockedCIDRs = blocked
+	blockCGNAT, err := parseStrictBoolEnv("NODE_BLOCK_CGNAT", false)
+	if err != nil {
+		return nil, fmt.Errorf("invalid node configuration: %w", err)
+	}
+	cfg.Node.BlockCGNAT = blockCGNAT
 
 	// Validate node configuration
 	if err := ValidateNodeConfig(cfg.Node); err != nil {
@@ -135,6 +143,22 @@ func getEnv(key, defaultValue string) string {
 // parseEnvList reads a comma-separated environment variable into a slice,
 // trimming whitespace and dropping empty items. A variable that is unset or
 // contains nothing but separators yields the single default value.
+// parseStrictBoolEnv reads a boolean that guards something: unlike
+// parseBoolEnv, a value it cannot read stops the start instead of falling back
+// to the default, so NODE_BLOCK_CGNAT=ture does not quietly allow the range.
+func parseStrictBoolEnv(key string, defaultValue bool) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "":
+		return defaultValue, nil
+	case "true", "1", "yes":
+		return true, nil
+	case "false", "0", "no":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%s: %q is not a boolean (true or false)", key, os.Getenv(key))
+	}
+}
+
 // parseCIDRList reads a comma-separated list of CIDRs. An entry that does not
 // parse stops the start: a range meant to be refused must not be dropped
 // silently.
@@ -255,6 +279,11 @@ func (c *Config) GetNodePollConcurrency() int {
 // GetNodeAllowLoopback returns whether loopback addresses are allowed for nodes
 func (c *Config) GetNodeAllowLoopback() bool {
 	return c.Node.AllowLoopback
+}
+
+// GetNodeBlockCGNAT returns whether the node guard refuses CGNAT addresses.
+func (c *Config) GetNodeBlockCGNAT() bool {
+	return c.Node.BlockCGNAT
 }
 
 // GetNodeBlockedCIDRs returns the ranges NODE_BLOCKED_CIDRS adds to the node

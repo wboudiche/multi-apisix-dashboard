@@ -104,6 +104,7 @@ func NewNodeHandler(nodeService *services.NodeService, instanceService instanceG
 		guard: services.NodeGuard{
 			AllowLoopback:  cfg.Node.AllowLoopback,
 			TestTimeoutSec: cfg.Node.TestTimeoutSec,
+			BlockCGNAT:     cfg.Node.BlockCGNAT,
 			BlockedCIDRs:   cfg.Node.BlockedCIDRs,
 		},
 		statusCache: statusCache,

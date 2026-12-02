@@ -67,3 +67,22 @@ func TestParseCIDRList(t *testing.T) {
 		t.Fatal("an address without a prefix length is not a CIDR and must be refused")
 	}
 }
+
+// TestParseStrictBoolEnv — NODE_BLOCK_CGNAT: unset keeps the default, the
+// usual spellings read, and anything else stops the start rather than
+// falling back to "allowed".
+func TestParseStrictBoolEnv(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "true": true, "TRUE": true, "1": true, "yes": true, " true ": true, "false": false, "0": false, "no": false} {
+		t.Setenv("NODE_BLOCK_CGNAT", value)
+		got, err := parseStrictBoolEnv("NODE_BLOCK_CGNAT", false)
+		if err != nil || got != want {
+			t.Errorf("%q: got %v, %v; want %v", value, got, err, want)
+		}
+	}
+	for _, value := range []string{"ture", "on", "enabled", "2"} {
+		t.Setenv("NODE_BLOCK_CGNAT", value)
+		if _, err := parseStrictBoolEnv("NODE_BLOCK_CGNAT", false); err == nil {
+			t.Errorf("%q must be refused", value)
+		}
+	}
+}

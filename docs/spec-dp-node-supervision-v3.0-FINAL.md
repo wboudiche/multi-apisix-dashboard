@@ -39,6 +39,7 @@ Cette version reprend la spec v2.1 et intègre **tous les points valides de la r
 | **`cluster_reason`** | Code de la raison d'un cluster `critical` ou `degraded` : `no_traffic`, `node_down`, `drift`. Émis par `/instances/health`, l'Overview et `/cluster`. Voir §3.4, §5.6 | 2026-12-02 |
 | **Cache d'un nœud désactivé** | Le dernier statut connu est **conservé** (affiché en grisé) au lieu d'être purgé ; `last_check_at` n'est pas mis à jour, pour qu'un vieil état ne paraisse pas récent. Voir §3.1 | 2026-12-02 |
 | **Nœud créé désactivé** | `disabled_at` est posé **dès la création** quand `enabled=false`, sinon le rappel ne se déclencherait jamais. Voir §3.1, §4 | 2026-12-02 |
+| **CGNAT paramétrable pour les nœuds** | `100.64.0.0/10` est **autorisé** par défaut : des DPs y vivent (réseau de pods EKS, Tailscale). **`NODE_BLOCK_CGNAT=true`** le bloque, `false` l'autorise. La garde du « Test connection » des upstreams, plus stricte, continue de le refuser. Voir §5.4.5, §9 | 2026-12-02 |
 | **Champs non prévus** | `Node.tags` (liste libre, optionnelle) et `NODE_TEST_TIMEOUT_SEC` (timeout du test de connexion manuel, défaut 10 s). Voir §4, §9 | 2026-12-02 |
 | **Ordre d'affichage stable** | Les instances et les nœuds sont renvoyés triés par `created_at` **décroissant** (le plus récent d'abord, dates inconnues en fin, id en départage) : l'ordre ne dépend plus de l'itération aléatoire des maps etcd Go | 2026-10-14 |
 
@@ -343,7 +344,7 @@ La Control API est **non authentifiée et pas read-only**. Toutes les requêtes 
 2. Schéma `http`/`https` uniquement ; hôte parsé ; **chemins fixes reconstruits** (`/v1/healthcheck`, `/v1/routes`, `/v1/services`, `/v1/upstreams`, `/v1/schema`) ; query et fragment supprimés ; identifiants dans l'URL rejetés.
 3. **GET uniquement** vers une Control API. Aucun code ne peut émettre POST/PUT/DELETE vers elle.
 4. **Redirections non suivies** (`CheckRedirect` renvoie `ErrUseLastResponse`) ; variables de proxy d'environnement ignorées.
-5. **Dialer contrôlé** : l'adresse IP réellement connectée est vérifiée au moment du `connect` (`net.Dialer.Control`), ce qui neutralise le DNS rebinding. Plages **bloquées par défaut** : link-local `169.254.0.0/16` (métadonnées cloud) et `fe80::/10`, `fd00:ec2::254`, adresse non spécifiée `0.0.0.0/8`, multicast. **Le loopback est refusé sauf `NODE_ALLOW_LOOPBACK=true`** (revue §3 : requis en e2e et dev local, où la Control API est sur `127.0.0.1`). Les plages privées RFC 1918 restent **autorisées** (les DPs y vivent). Liste personnalisable via `NODE_BLOCKED_CIDRS`.
+5. **Dialer contrôlé** : l'adresse IP réellement connectée est vérifiée au moment du `connect` (`net.Dialer.Control`), ce qui neutralise le DNS rebinding. Plages **bloquées par défaut** : link-local `169.254.0.0/16` (métadonnées cloud) et `fe80::/10`, `fd00:ec2::254`, adresse non spécifiée `0.0.0.0/8`, multicast. **Le loopback est refusé sauf `NODE_ALLOW_LOOPBACK=true`** (revue §3 : requis en e2e et dev local, où la Control API est sur `127.0.0.1`). Les plages privées RFC 1918, `fc00::/7` et le **CGNAT `100.64.0.0/10`** restent **autorisées** (les DPs y vivent : le CGNAT sert de réseau de pods à certains clusters Kubernetes, comme EKS en custom networking, et à des réseaux superposés comme Tailscale). Le CGNAT se **bloque ou s'autorise** avec **`NODE_BLOCK_CGNAT`** (`false` par défaut : autorisé ; `true` : refusé, y compris déguisé en IPv6). D'autres plages se refusent en plus via `NODE_BLOCKED_CIDRS` (amendé 2026-12-02).
 6. Timeout court dédié (3 s) ; réponse bornée (voir 5.5).
 7. La même garde s'applique à `gateway_url` (sonde de trafic et phase 4).
 8. HTTPS : certificats vérifiés avec les CA système. Pas d'option `skip verify` en v1 (question ouverte reste ouverte pour une extension future). **Erreur TLS (handshake échoué) classée `tls_error`** (distinct de `down`, revue §13) avec `last_error` explicite.
@@ -453,7 +454,8 @@ Quand `target` est présent, la réponse est **toujours** un objet `{ results: [
 | **`NODE_MAX_PER_INSTANCE`** | **`50`** | **Nombre maximal de nœuds par instance (paramétrable)** |
 | **`NODE_DISABLED_REMINDER_DAYS`** | **`7`** | **Seuil du rappel visuel de désactivation prolongée (jours)** |
 | **`NODE_ALLOW_LOOPBACK`** | **`false`** | **Autoriser 127.0.0.0/8 (requis en e2e/dev local, revue §3)** |
-| `NODE_BLOCKED_CIDRS` | métadonnées, link-local | Plages refusées |
+| **`NODE_BLOCK_CGNAT`** | **`false`** | **`true` refuse le CGNAT `100.64.0.0/10` aux nœuds ; `false` l'autorise. Une valeur illisible empêche le démarrage (amendé 2026-12-02)** |
+| `NODE_BLOCKED_CIDRS` | vide | Plages refusées **en plus** de la politique fixe (§5.4.5), séparées par des virgules. Une entrée invalide empêche le démarrage (amendé 2026-12-02) |
 
 Toutes ces variables sont lues par `internal/config` (pattern env-driven existant : variables d'environnement, injectées via `.env` côté `deploy/`), validées au démarrage (valeur > 0, durées parsables) — aucune constante en dur.
 

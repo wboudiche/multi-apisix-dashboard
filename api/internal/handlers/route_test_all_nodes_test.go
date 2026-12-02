@@ -88,3 +88,23 @@ func TestRouteTest_OneNodeIsNotSuperAdminOnly(t *testing.T) {
 		t.Errorf("a developer may test one node, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// cgnatConfig is a mockConfigReader that blocks CGNAT.
+type cgnatConfig struct{ mockConfigReader }
+
+func (cgnatConfig) GetNodeBlockCGNAT() bool { return true }
+
+// TestRouteTest_ClientTakesNodeBlockCGNAT — the route test reaches nodes
+// through the same guard as the poller, so NODE_BLOCK_CGNAT applies to it.
+func TestRouteTest_ClientTakesNodeBlockCGNAT(t *testing.T) {
+	for _, tc := range []struct {
+		cfg  configReader
+		want bool
+	}{{&mockConfigReader{}, false}, {&cgnatConfig{}, true}} {
+		h := NewRouteTestHandler(&mockOwnerReader{}, &mockNodeReader{}, tc.cfg)
+		builder, ok := h.clientBuilder.(*realClientBuilder)
+		if !ok || builder.blockCGNAT != tc.want {
+			t.Errorf("blockCGNAT: got %+v, want %v", h.clientBuilder, tc.want)
+		}
+	}
+}

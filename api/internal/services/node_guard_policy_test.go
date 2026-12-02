@@ -48,7 +48,7 @@ func TestIsBlockedNodeIP(t *testing.T) {
 		{"224.0.0.1", false, true, "IPv4 multicast"},
 		{"ff02::1", false, true, "IPv6 multicast"},
 		{"255.255.255.255", false, true, "broadcast"},
-		{"100.64.0.1", false, true, "CGNAT, kept until decided"},
+		{"100.64.0.1", false, false, "CGNAT is allowed unless NODE_BLOCK_CGNAT"},
 		{"64:ff9b::a9fe:a9fe", false, true, "metadata as NAT64"},
 		{"2002:a9fe:a9fe::1", false, true, "metadata as 6to4"},
 		{"::a9fe:a9fe", false, true, "metadata as IPv4-compatible"},
@@ -72,11 +72,11 @@ func TestIsBlockedNodeIP(t *testing.T) {
 		if ip == nil {
 			t.Fatalf("bad test address %q", tc.addr)
 		}
-		if got := isBlockedNodeIP(ip, tc.allowLoopback, extra); got != tc.blocked {
+		if got := (NodeGuard{AllowLoopback: tc.allowLoopback, BlockedCIDRs: extra}).isBlocked(ip); got != tc.blocked {
 			t.Errorf("%s (loopback=%v): blocked=%v, want %v (%s)", tc.addr, tc.allowLoopback, got, tc.blocked, tc.why)
 		}
 	}
-	if !isBlockedNodeIP(net.IP{1, 2, 3}, true, nil) {
+	if !(NodeGuard{AllowLoopback: true}).isBlocked(net.IP{1, 2, 3}) {
 		t.Error("an address that is neither 4 nor 16 bytes long must be refused")
 	}
 }

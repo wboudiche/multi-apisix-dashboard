@@ -65,6 +65,7 @@ func NewNodePoller(etcd *EtcdClient, cfg *config.Config, statusCache *cache.Node
 		guard: NodeGuard{
 			AllowLoopback:  cfg.Node.AllowLoopback,
 			TestTimeoutSec: int(pollTimeout.Seconds()),
+			BlockCGNAT:     cfg.Node.BlockCGNAT,
 			BlockedCIDRs:   cfg.Node.BlockedCIDRs,
 		},
 		sem:    make(chan struct{}, cfg.Node.PollConcurrency),
