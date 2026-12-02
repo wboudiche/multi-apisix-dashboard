@@ -469,6 +469,39 @@ type InstanceHealth struct {
 	Nodes []InstanceNodeHealth `json:"nodes,omitempty"`
 }
 
+// WithoutNodes returns a copy of h without its cluster fields and node
+// list: what the overview shows a user who is not a super admin.
+func (h InstanceHealth) WithoutNodes() InstanceHealth {
+	h.NodesActiveCount = 0
+	h.NodeDisabledCount = 0
+	h.NodesHealthy = 0
+	h.NodesDegraded = 0
+	h.NodesUnreachable = 0
+	h.NodesUnknown = 0
+	h.ClusterHealth = ""
+	h.ClusterReason = ""
+	h.Nodes = nil
+	return h
+}
+
+// WithoutNodes returns a copy of d whose instances carry no cluster fields
+// nor nodes. d itself is left alone: it is the overview every reader shares.
+func (d *OverviewData) WithoutNodes() *OverviewData {
+	if d == nil {
+		return nil
+	}
+	out := *d
+	if d.CurrentInstance != nil {
+		current := d.CurrentInstance.WithoutNodes()
+		out.CurrentInstance = &current
+	}
+	out.AllInstances = make([]InstanceHealth, len(d.AllInstances))
+	for i, h := range d.AllInstances {
+		out.AllInstances[i] = h.WithoutNodes()
+	}
+	return &out
+}
+
 // InstanceNodeHealth is the overview's read-only snapshot of one node.
 type InstanceNodeHealth struct {
 	ID      string `json:"id"`

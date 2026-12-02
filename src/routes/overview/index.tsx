@@ -380,7 +380,9 @@ const Overview = () => {
                       </Group>
                     </Table.Td>
                     <Table.Td>
-                      {/* Node health summary for decoupled instances - visible to ALL roles. */}
+                      {/* Node health summary for decoupled instances. The backend sends it
+                          to the super admin only: the overview is the same for every
+                          user, so other roles read their instance's through /cluster. */}
                       {/* One line: the cluster state, then the node count in
                           parentheses, e.g. "Healthy (2/2 nodes · 1 disabled)". */}
                       {inst.cluster_health && inst.cluster_health !== 'absent' ? (
