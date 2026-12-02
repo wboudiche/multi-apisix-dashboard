@@ -168,7 +168,7 @@ func BuildClusterNodes(nodes []*models.Node, statusCache *cache.NodeStatusCache,
 	base := BuildInstanceNodeHealths(nodes, statusCache, instanceID)
 	out := make([]models.ClusterNode, len(nodes))
 	for i, n := range nodes {
-		out[i] = models.ClusterNode{InstanceNodeHealth: base[i]}
+		out[i] = models.ClusterNode{InstanceNodeHealth: base[i], HasGateway: n.GatewayURL != ""}
 		status, ok := statusCache.Get(instanceID, n.ID)
 		if !ok {
 			continue

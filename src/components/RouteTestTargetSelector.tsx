@@ -16,11 +16,12 @@
  */
 import { Badge, Group, Radio, Select, Stack, Text, Tooltip } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { clusterApi } from '@/apis/cluster';
 import type { RouteTestTarget } from '@/apis/route-test';
-import { nodeApi } from '@/apis/nodes';
+import { usePermission } from '@/hooks/usePermission';
 
 type RouteTestTargetSelectorProps = {
   instanceId: string;
@@ -38,54 +39,46 @@ export const RouteTestTargetSelector = ({
   onChange,
 }: RouteTestTargetSelectorProps) => {
   const { t } = useTranslation();
-  const [targetType, setTargetType] = useState<'instance' | 'node' | 'all_nodes'>('instance');
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const { isSuperAdmin } = usePermission();
 
-  const { data: nodes = [] } = useQuery({
-    queryKey: ['nodes', instanceId],
-    queryFn: () => nodeApi.list(instanceId),
+  // The nodes come from the cluster view, which every role on the instance
+  // reads: the node endpoints are the super admin's, and reading them left
+  // this selector empty for the developers the node target is open to.
+  const { data: cluster } = useQuery({
+    queryKey: ['cluster', instanceId],
+    queryFn: () => clusterApi.get(instanceId),
   });
 
-  // Filter nodes that are testable (enabled and have gateway_url)
+  // Testable: enabled, with a traffic address (which the view flags without
+  // giving it).
   const testableNodes = useMemo(
-    () => nodes.filter((node) => node.enabled && node.gateway_url),
-    [nodes]
+    () => (cluster?.nodes ?? []).filter((node) => node.enabled && node.has_gateway),
+    [cluster]
   );
 
   const isSafeMethod = SAFE_METHODS.includes(method.toUpperCase());
 
-  // Sync internal state with prop value
-  useEffect(() => {
-    if (value === null) {
-      setTargetType('instance');
-      setSelectedNodeId(null);
-    } else {
-      setTargetType(value.type);
-      setSelectedNodeId(value.node_id ?? null);
-    }
-  }, [value]);
+  // Controlled by value alone. Picking "one node" selects the first testable
+  // node at once, so the target is never a node type without a node: the
+  // state this used to keep for that case was reset by an effect whenever
+  // value became null, and the node list never opened coming from all nodes.
+  const targetType = value?.type ?? 'instance';
+  const selectedNodeId = value?.type === 'node' ? (value.node_id ?? null) : null;
 
-  // Update parent when internal state changes
   const handleTargetTypeChange = (newType: string) => {
-    const type = newType as 'instance' | 'node' | 'all_nodes';
-    setTargetType(type);
-
-    if (type === 'instance') {
-      onChange(null);
-    } else if (type === 'node') {
-      // Keep current selection or reset
-      onChange(selectedNodeId ? { type: 'node', node_id: selectedNodeId } : null);
-    } else if (type === 'all_nodes') {
+    if (newType === 'node') {
+      const nodeId = selectedNodeId ?? testableNodes[0]?.id;
+      onChange(nodeId ? { type: 'node', node_id: nodeId } : null);
+    } else if (newType === 'all_nodes') {
       onChange({ type: 'all_nodes' });
+    } else {
+      onChange(null);
     }
   };
 
   const handleNodeSelect = (nodeId: string | null) => {
-    setSelectedNodeId(nodeId);
     if (nodeId) {
       onChange({ type: 'node', node_id: nodeId });
-    } else {
-      onChange(null);
     }
   };
 
@@ -108,30 +101,34 @@ export const RouteTestTargetSelector = ({
         <Stack gap="xs">
           <Radio value="instance" label={t('form.routeTest.targetSelector.instanceGateway')} />
           <Radio value="node" label={t('form.routeTest.targetSelector.specificNode')} />
-          <Tooltip
-            label={t('form.routeTest.targetSelector.unsafeMethod')}
-            disabled={isSafeMethod}
-            withArrow
-          >
-            <div>
-              <Radio
-                value="all_nodes"
-                disabled={!isSafeMethod}
-                label={
-                  <Group gap="xs">
-                    <Text size="sm">
-                      {t('form.routeTest.targetSelector.allNodes', { count: testableNodes.length })}
-                    </Text>
-                    {!isSafeMethod && (
-                      <Badge size="xs" color="gray">
-                        {t('form.routeTest.targetSelector.allNodesDisabled')}
-                      </Badge>
-                    )}
-                  </Group>
-                }
-              />
-            </div>
-          </Tooltip>
+          {/* Fanning a test out to every node is the super admin's: the
+              backend refuses it to other roles. */}
+          {isSuperAdmin && (
+            <Tooltip
+              label={t('form.routeTest.targetSelector.unsafeMethod')}
+              disabled={isSafeMethod}
+              withArrow
+            >
+              <div>
+                <Radio
+                  value="all_nodes"
+                  disabled={!isSafeMethod}
+                  label={
+                    <Group gap="xs">
+                      <Text size="sm">
+                        {t('form.routeTest.targetSelector.allNodes', { count: testableNodes.length })}
+                      </Text>
+                      {!isSafeMethod && (
+                        <Badge size="xs" color="gray">
+                          {t('form.routeTest.targetSelector.allNodesDisabled')}
+                        </Badge>
+                      )}
+                    </Group>
+                  }
+                />
+              </div>
+            </Tooltip>
+          )}
         </Stack>
       </Radio.Group>
 
@@ -142,7 +139,6 @@ export const RouteTestTargetSelector = ({
           onChange={handleNodeSelect}
           placeholder={t('form.routeTest.targetSelector.selectNode')}
           searchable
-          clearable
           size="sm"
           mt="xs"
         />

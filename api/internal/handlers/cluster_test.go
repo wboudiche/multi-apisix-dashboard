@@ -119,8 +119,12 @@ func TestGetCluster_ViewerSeesStatesWithoutAddresses(t *testing.T) {
 	for _, n := range got.Nodes {
 		switch n.Name {
 		case "DP1":
-			if n.State != "healthy" || n.RoutesState != "in_sync" || n.LastCheckAt == nil {
-				t.Errorf("DP1 must show its states and last check, got %+v", n)
+			if n.State != "healthy" || n.RoutesState != "in_sync" || n.LastCheckAt == nil || !n.HasGateway {
+				t.Errorf("DP1 must show its states, last check and that it has a gateway, got %+v", n)
+			}
+		case "DP2":
+			if n.HasGateway {
+				t.Errorf("DP2 has no gateway_url, got %+v", n)
 			}
 		case "DP3":
 			if n.State != "disabled" || n.DisabledAt == nil {

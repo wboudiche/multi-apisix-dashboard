@@ -436,17 +436,17 @@ const (
 
 // InstanceHealth represents the connectivity status of an instance
 type InstanceHealth struct {
-	InstanceID string    `json:"instance_id"`
-	Name       string    `json:"name"`
+	InstanceID string `json:"instance_id"`
+	Name       string `json:"name"`
 	// Deployment type: standard or decoupled (spec v3.0 §3.7). The frontend
 	// renders it as a friendly label in the overview's instance-type column.
 	Type string `json:"type"`
 	// CreatedAt lets the overview sort its rows in registration order, the
 	// same order the instances list is read in. Omitted for answers that do
 	// not carry it (an older backend), where the overview falls back to id.
-	CreatedAt  NullTime  `json:"created_at,omitempty"`
-	Status     string    `json:"status"` // Connected, Disconnected, Unknown
-	LastCheck  time.Time `json:"last_check"`
+	CreatedAt NullTime  `json:"created_at,omitempty"`
+	Status    string    `json:"status"` // Connected, Disconnected, Unknown
+	LastCheck time.Time `json:"last_check"`
 	// Code is set whenever Status is not Connected: one of the HealthCode*
 	// constants.
 	Code string `json:"code,omitempty"`
@@ -538,6 +538,9 @@ type ClusterSummary struct {
 // last_error, which reveal the internal network (spec v3.1 §5.3, #309).
 type ClusterNode struct {
 	InstanceNodeHealth
+	// HasGateway says the node has a traffic address, so a route test can
+	// target it - without saying what the address is.
+	HasGateway     bool       `json:"has_gateway"`
 	RoutesState    string     `json:"routes_state,omitempty"`
 	ServicesState  string     `json:"services_state,omitempty"`
 	UpstreamsState string     `json:"upstreams_state,omitempty"`
@@ -816,5 +819,5 @@ const (
 	// ErrorCodeAllNodesSuperAdminOnly: only a super admin may fan a test out
 	// to every node (spec v3.0 §5.3, §7.2).
 	ErrorCodeAllNodesSuperAdminOnly = "all_nodes_requires_super_admin"
-	ErrorCodeNoGatewayURL            = "no_gateway_url"
+	ErrorCodeNoGatewayURL           = "no_gateway_url"
 )

@@ -313,7 +313,7 @@ Un cluster = une Instance existante de type `decoupled` (le CP) + ses Nodes. Own
 - `PUT /instances/:id/nodes/:nodeId` : mise à jour ; re-test et reset du statut si une URL change ; gestion de `disabled_at` si `enabled` change
 - `DELETE /instances/:id/nodes/:nodeId` : suppression, purge du cache
 - `POST /instances/:id/nodes/:nodeId/test` : test de connexion manuel
-- `GET /instances/:id/cluster` (amendé 2026-12-02) : **tout rôle sur l'instance**. `cluster_health`, `cluster_reason`, compteurs, et par nœud : `id`, nom, état et raison, canal trafic, état de config global et par type, types en dérive, plugins, `last_check_at`, `disabled_at`, `disabled_reminder`. **Aucune adresse, aucun `last_error`.** Lit le cache du poller : aucune sonde dans la requête
+- `GET /instances/:id/cluster` (amendé 2026-12-02) : **tout rôle sur l'instance**. `cluster_health`, `cluster_reason`, compteurs, et par nœud : `id`, nom, état et raison, canal trafic, `has_gateway` (le nœud a une adresse de trafic, sans la donner : c'est ce qui le rend ciblable par un test de route), état de config global et par type, types en dérive, plugins, `last_check_at`, `disabled_at`, `disabled_reminder`. **Aucune adresse, aucun `last_error`.** Lit le cache du poller : aucune sonde dans la requête
 
 Tout `nodeId` est vérifié contre `:id` : un nœud d'une autre instance renvoie 404.
 
@@ -427,7 +427,7 @@ Quand `target` est présent, la réponse est **toujours** un objet `{ results: [
 4. L'URL de base provient du `gateway_url` stocké et passe par `node_guard.go` ; la construction de la requête (Host, headers, corps) réutilise celle de `route_test_handler.go`, seule l'URL de base change.
 5. Fan-out parallèle à concurrence bornée, timeout par nœud, corps limité. Les nœuds sans `gateway_url` apparaissent en `skipped_reason: no_gateway_url`.
 
-**UI** : le sélecteur n'apparaît que si l'instance a des nœuds actifs avec `gateway_url`. Options : Instance gateway (défaut, `instance.gateway_url`), Nœud précis, Tous les nœuds (test de propagation, méthodes sûres uniquement). Si les statuts divergent entre nœuds, un bandeau « divergence détectée » est affiché. Depuis un nœud en `drift`, une action « Tester la propagation » ouvre le drawer avec `all_nodes` présélectionné.
+**UI** : le sélecteur n'apparaît que si l'instance a des nœuds actifs avec `gateway_url`. Options : Instance gateway (défaut, `instance.gateway_url`), Nœud précis, Tous les nœuds (test de propagation, méthodes sûres uniquement, **affiché au `super_admin` seulement**). Les nœuds proposés viennent de `/cluster` (nœuds actifs avec `has_gateway`), que tout rôle sur l'instance peut lire (amendé 2026-12-02). Si les statuts divergent entre nœuds, un bandeau « divergence détectée » est affiché. Depuis un nœud en `drift`, une action « Tester la propagation » ouvre le drawer avec `all_nodes` présélectionné.
 
 ## 8. Tests
 

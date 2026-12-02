@@ -15,10 +15,10 @@
  * limitations under the License.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup,render, screen, within } from '@testing-library/react';
-import { afterEach,describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { NodeWithStatus } from '@/apis/nodes';
+import type { ClusterNode, InstanceCluster } from '@/apis/cluster';
 
 import { RouteTestTargetSelector } from './RouteTestTargetSelector';
 
@@ -44,7 +44,11 @@ vi.mock('@mantine/core', () => {
   );
   MockRadio.displayName = 'Radio';
   MockRadio.Group = ({ children, value, onChange }: { children: React.ReactNode; value: string; onChange: (v: string) => void }) => (
-    <div data-testid="radio-group" data-value={value} onClick={() => onChange('test')}>
+    <div
+      data-testid="radio-group"
+      data-value={value}
+      onClick={(e) => onChange((e.target as HTMLInputElement).value)}
+    >
       {children}
     </div>
   );
@@ -67,11 +71,16 @@ vi.mock('@mantine/core', () => {
   };
 });
 
-// Mock the nodes API
-vi.mock('@/apis/nodes', () => ({
-  nodeApi: {
-    list: vi.fn(() => Promise.resolve([])),
+// The nodes come from the cluster view, which every role reads.
+vi.mock('@/apis/cluster', () => ({
+  clusterApi: {
+    get: vi.fn(() => Promise.resolve({ nodes: [] })),
   },
+}));
+
+let isSuperAdmin = true;
+vi.mock('@/hooks/usePermission', () => ({
+  usePermission: () => ({ isSuperAdmin }),
 }));
 
 const createQueryClient = () => new QueryClient({
@@ -80,53 +89,48 @@ const createQueryClient = () => new QueryClient({
   },
 });
 
-const mockNodes: NodeWithStatus[] = [
-  {
-    id: 'node-1',
-    instance_id: 'inst-1',
-    name: 'Node 1',
-    description: '',
-    control_api_url: 'http://node1:9180',
-    gateway_url: 'http://node1:9080',
-    enabled: true,
-    disabled_at: null,
-    created_at: null,
-    updated_at: null,
-  },
-  {
-    id: 'node-2',
-    instance_id: 'inst-1',
-    name: 'Node 2',
-    description: '',
-    control_api_url: 'http://node2:9180',
-    gateway_url: 'http://node2:9080',
-    enabled: true,
-    disabled_at: null,
-    created_at: null,
-    updated_at: null,
-  },
-  {
-    id: 'node-3',
-    instance_id: 'inst-1',
-    name: 'Node 3 (disabled)',
-    description: '',
-    control_api_url: 'http://node3:9180',
-    gateway_url: 'http://node3:9080',
-    enabled: false,
-    disabled_at: null,
-    created_at: null,
-    updated_at: null,
-  },
-];
+const clusterNode = (id: string, name: string, enabled: boolean, hasGateway: boolean): ClusterNode => ({
+  id,
+  name,
+  enabled,
+  has_gateway: hasGateway,
+  state: enabled ? 'healthy' : 'disabled',
+  control_reachable: enabled,
+  disabled_at: null,
+  disabled_reminder: false,
+});
+
+const withNodes = (nodes: ClusterNode[]): InstanceCluster => ({
+  instance_id: 'inst-1',
+  type: 'decoupled',
+  cluster_health: 'healthy',
+  nodes_active_count: nodes.length,
+  node_disabled_count: 0,
+  nodes_healthy: nodes.length,
+  nodes_degraded: 0,
+  nodes_unreachable: 0,
+  nodes_unknown: 0,
+  nodes,
+});
+
+const mockNodes = withNodes([
+  clusterNode('node-1', 'Node 1', true, true),
+  clusterNode('node-2', 'Node 2', true, true),
+  clusterNode('node-3', 'Node 3 (disabled)', false, true),
+  clusterNode('node-4', 'Node 4 (no gateway)', true, false),
+]);
 
 describe('RouteTestTargetSelector', () => {
+  beforeEach(() => {
+    isSuperAdmin = true;
+  });
   afterEach(() => {
     cleanup();
   });
 
   it('renders three radio options', () => {
     const queryClient = createQueryClient();
-    queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
+    queryClient.setQueryData(['cluster', 'inst-1'], mockNodes);
 
     const { container } = render(
       <QueryClientProvider client={queryClient}>
@@ -146,7 +150,7 @@ describe('RouteTestTargetSelector', () => {
 
   it('disables "All Nodes" for POST method', () => {
     const queryClient = createQueryClient();
-    queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
+    queryClient.setQueryData(['cluster', 'inst-1'], mockNodes);
 
     const { container } = render(
       <QueryClientProvider client={queryClient}>
@@ -165,7 +169,7 @@ describe('RouteTestTargetSelector', () => {
 
   it('disables "All Nodes" for PUT method', () => {
     const queryClient = createQueryClient();
-    queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
+    queryClient.setQueryData(['cluster', 'inst-1'], mockNodes);
 
     const { container } = render(
       <QueryClientProvider client={queryClient}>
@@ -184,7 +188,7 @@ describe('RouteTestTargetSelector', () => {
 
   it('disables "All Nodes" for DELETE method', () => {
     const queryClient = createQueryClient();
-    queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
+    queryClient.setQueryData(['cluster', 'inst-1'], mockNodes);
 
     const { container } = render(
       <QueryClientProvider client={queryClient}>
@@ -203,7 +207,7 @@ describe('RouteTestTargetSelector', () => {
 
   it('enables "All Nodes" for GET method', () => {
     const queryClient = createQueryClient();
-    queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
+    queryClient.setQueryData(['cluster', 'inst-1'], mockNodes);
 
     const { container } = render(
       <QueryClientProvider client={queryClient}>
@@ -222,7 +226,7 @@ describe('RouteTestTargetSelector', () => {
 
   it('renders node dropdown when "Specific Node" is selected', () => {
     const queryClient = createQueryClient();
-    queryClient.setQueryData(['nodes', 'inst-1'], mockNodes);
+    queryClient.setQueryData(['cluster', 'inst-1'], mockNodes);
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -240,7 +244,7 @@ describe('RouteTestTargetSelector', () => {
 
   it('does not render when no testable nodes exist', () => {
     const queryClient = createQueryClient();
-    queryClient.setQueryData(['nodes', 'inst-1'], []);
+    queryClient.setQueryData(['cluster', 'inst-1'], withNodes([]));
 
     const { container } = render(
       <QueryClientProvider client={queryClient}>
@@ -254,5 +258,62 @@ describe('RouteTestTargetSelector', () => {
     );
 
     expect(container.firstChild).toBeNull();
+  });
+  const renderWith = (
+    cluster: InstanceCluster,
+    value: Parameters<typeof RouteTestTargetSelector>[0]['value'],
+    onChange: Parameters<typeof RouteTestTargetSelector>[0]['onChange'] = () => {},
+    method = 'GET'
+  ) => {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(['cluster', 'inst-1'], cluster);
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <RouteTestTargetSelector instanceId="inst-1" method={method} value={value} onChange={onChange} />
+      </QueryClientProvider>
+    );
+  };
+
+  it('offers one node to a developer, but not all nodes', () => {
+    isSuperAdmin = false;
+    const { container } = renderWith(mockNodes, null);
+
+    expect(within(container).getByTestId('radio-node')).toBeTruthy();
+    expect(within(container).queryByTestId('radio-all_nodes')).toBeNull();
+  });
+
+  it('counts only enabled nodes with a gateway', () => {
+    const { container } = renderWith(mockNodes, null);
+
+    expect(within(container).getByTestId('radio-all_nodes').textContent).toContain('"count":2');
+  });
+
+  it('does not render when no node has a gateway', () => {
+    const { container } = renderWith(withNodes([clusterNode('node-4', 'Node 4', true, false)]), null);
+
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('selects the first testable node when "one node" is picked', () => {
+    const onChange = vi.fn();
+    const { container } = renderWith(mockNodes, null, onChange);
+
+    fireEvent.click(within(container).getByTestId('radio-node').querySelector('input')!);
+
+    expect(onChange).toHaveBeenCalledWith({ type: 'node', node_id: 'node-1' });
+  });
+
+  it('opens the node list when coming from all nodes', () => {
+    // The target follows value: an all-nodes target switched to a node is a
+    // node target, which shows the list (an effect used to reset it).
+    const onChange = vi.fn();
+    const { container } = renderWith(mockNodes, { type: 'all_nodes' }, onChange);
+
+    fireEvent.click(within(container).getByTestId('radio-node').querySelector('input')!);
+    expect(onChange).toHaveBeenCalledWith({ type: 'node', node_id: 'node-1' });
+
+    cleanup();
+    renderWith(mockNodes, { type: 'node', node_id: 'node-1' });
+    expect(screen.getByTestId('node-select')).toBeTruthy();
   });
 });
