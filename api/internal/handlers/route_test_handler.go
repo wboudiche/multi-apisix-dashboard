@@ -355,12 +355,22 @@ func (h *RouteTestHandler) testRouteTargeted(c *gin.Context, instance *models.In
 		return
 	}
 
-	// Validate method for all_nodes
+	// all_nodes sends the request to every node at once: super admin only
+	// (spec v3.0 §5.3, §7.2), and safe methods only, read from an allow-list -
+	// a list of the unsafe ones let TRACE, CONNECT or any custom method fan
+	// out N times.
 	if req.Target.Type == "all_nodes" {
-		unsafeMethods := map[string]bool{
-			"POST": true, "PUT": true, "DELETE": true, "PATCH": true,
+		if middleware.GetRole(c) != models.RoleSuperAdmin {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": "testing a route on all nodes is reserved to the super admin",
+				"code":  models.ErrorCodeAllNodesSuperAdminOnly,
+			})
+			return
 		}
-		if unsafeMethods[strings.ToUpper(req.Method)] {
+		safeMethods := map[string]bool{
+			http.MethodGet: true, http.MethodHead: true, http.MethodOptions: true,
+		}
+		if !safeMethods[strings.ToUpper(req.Method)] {
 			c.JSON(http.StatusBadRequest, gin.H{
 				"error": "unsafe method for all_nodes target",
 				"code":  models.ErrorCodeUnsafeMethodForAllNodes,

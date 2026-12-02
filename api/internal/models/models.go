@@ -780,5 +780,8 @@ const (
 	ErrorCodeNodeNotFound            = "node_not_found"
 	ErrorCodeNodeDisabled            = "node_disabled"
 	ErrorCodeUnsafeMethodForAllNodes = "unsafe_method_for_all_nodes"
+	// ErrorCodeAllNodesSuperAdminOnly: only a super admin may fan a test out
+	// to every node (spec v3.0 §5.3, §7.2).
+	ErrorCodeAllNodesSuperAdminOnly = "all_nodes_requires_super_admin"
 	ErrorCodeNoGatewayURL            = "no_gateway_url"
 )

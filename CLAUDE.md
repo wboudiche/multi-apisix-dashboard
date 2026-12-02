@@ -322,7 +322,7 @@ The route test drawer allows testing a route through three targets:
 
 ### Restriction: Safe Methods Only for All Nodes
 
-When `target.type === 'all_nodes'`, only safe HTTP methods are accepted: **GET, HEAD, OPTIONS**. Unsafe methods (POST, PUT, DELETE, PATCH) are rejected with HTTP 400 and error code `unsafe_method_for_all_nodes`. This prevents accidental mutations from being executed N times across all nodes.
+When `target.type === 'all_nodes'`, only safe HTTP methods are accepted: **GET, HEAD, OPTIONS**, read from an allow-list. Any other method (POST, PUT, DELETE, PATCH, TRACE, a custom one) is rejected with HTTP 400 and error code `unsafe_method_for_all_nodes`. This prevents accidental mutations from being executed N times across all nodes.
 
 Single-node tests allow all methods, since the operator explicitly targets one node.
 
@@ -387,4 +387,4 @@ When `target` is absent, the endpoint returns the **original single-result shape
 - **Bounded concurrency**: Fan-out execution reuses `NODE_POLL_CONCURRENCY` (default 10) to limit parallel requests across nodes.
 - **Partial failures**: In `all_nodes` mode, one node's timeout or error does not fail the entire request. Each node gets its own result entry with an `error` field if the test failed.
 - **Security**: Node gateway URLs are subject to the same DNS rebinding guard (`guardedDial`) as instance gateway tests. Only nodes belonging to the target instance can be tested.
-- **RBAC**: Route test permission is inherited from the existing middleware. The endpoint already requires appropriate instance access; no new permission checks were added.
+- **RBAC**: `instance` and `node` targets are open to whoever may test the route (`mayWriteRoutes`). `all_nodes` is `super_admin` only: 403 `all_nodes_requires_super_admin`. The target selector lists nodes from the super-admin-only `/instances/:id/nodes`, so for any other role it currently renders nothing.
