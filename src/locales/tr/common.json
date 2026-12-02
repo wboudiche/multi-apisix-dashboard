@@ -832,7 +832,12 @@
         "skipped": "Atlandı",
         "divergence": "Farklılık tespit edildi",
         "divergenceDetails": "Yanıt durum kodları düğümler arasında farklılık gösteriyor — bu bir yapılandırma yayılma sorununu gösterebilir."
-      }
+      },
+      "nodeHasNoGateway": "Bu düğümün gateway URL'si yok: üzerinde rota test etmek için Nodes sekmesinden bir tane verin.",
+      "nodeDisabled": "Bu düğüm devre dışı: üzerinde rota test etmek için etkinleştirin.",
+      "nodeNotFound": "Bu düğüm artık bu örnekte yok.",
+      "unsafeMethodAllNodes": "Tüm düğümlerde test yalnızca GET, HEAD ve OPTIONS kabul eder: başka bir yöntem her düğümde bir kez çalışırdı.",
+      "allNodesSuperAdminOnly": "Bir rotayı tüm düğümlerde test etmek süper yöneticiye ayrılmıştır."
     },
     "import": {
       "title": "Rotaları içe aktar",

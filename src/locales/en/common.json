@@ -331,7 +331,12 @@
         "skipped": "Skipped",
         "divergence": "Divergence detected",
         "divergenceDetails": "Response status codes differ across nodes — this may indicate a config propagation issue."
-      }
+      },
+      "nodeHasNoGateway": "This node has no gateway URL: give it one in the Nodes tab to test routes on it.",
+      "nodeDisabled": "This node is disabled: enable it to test routes on it.",
+      "nodeNotFound": "This node no longer exists on this instance.",
+      "unsafeMethodAllNodes": "Testing on all nodes takes GET, HEAD and OPTIONS only: any other method would run once per node.",
+      "allNodesSuperAdminOnly": "Testing a route on all nodes is reserved to the super admin."
     },
     "plugins": {
       "addPlugin": "Add Plugin",

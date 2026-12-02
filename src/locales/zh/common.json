@@ -826,7 +826,12 @@
         "skipped": "已跳过",
         "divergence": "检测到差异",
         "divergenceDetails": "响应状态码在节点之间存在差异 — 这可能表示配置传播问题。"
-      }
+      },
+      "nodeHasNoGateway": "该节点没有网关地址：请在 Nodes 标签页中为其配置一个，才能在其上测试路由。",
+      "nodeDisabled": "该节点已禁用：请先启用它，才能在其上测试路由。",
+      "nodeNotFound": "该节点已不存在于此实例中。",
+      "unsafeMethodAllNodes": "在所有节点上测试只接受 GET、HEAD 和 OPTIONS：其他方法会在每个节点上各执行一次。",
+      "allNodesSuperAdminOnly": "在所有节点上测试路由仅限超级管理员。"
     },
     "import": {
       "title": "导入路由",

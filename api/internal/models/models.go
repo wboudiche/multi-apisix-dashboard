@@ -841,4 +841,7 @@ const (
 	// to every node (spec v3.0 §5.3, §7.2).
 	ErrorCodeAllNodesSuperAdminOnly = "all_nodes_requires_super_admin"
 	ErrorCodeNoGatewayURL           = "no_gateway_url"
+	// ErrorCodeNodeHasNoGateway: a test aimed at one node that has no traffic
+	// address (spec v3.1 §7, 422).
+	ErrorCodeNodeHasNoGateway = "node_has_no_gateway"
 )

@@ -66,6 +66,11 @@ const ROUTE_TEST_REFUSALS = {
   route_test_no_such_route: 'form.routeTest.noSuchRoute',
   route_test_path_not_matched: 'form.routeTest.pathNotMatched',
   route_test_unverified: 'form.routeTest.unverified',
+  node_has_no_gateway: 'form.routeTest.nodeHasNoGateway',
+  node_disabled: 'form.routeTest.nodeDisabled',
+  node_not_found: 'form.routeTest.nodeNotFound',
+  unsafe_method_for_all_nodes: 'form.routeTest.unsafeMethodAllNodes',
+  all_nodes_requires_super_admin: 'form.routeTest.allNodesSuperAdminOnly',
 } as const;
 
 type HeaderRow = { key: string; value: string };

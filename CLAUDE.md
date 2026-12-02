@@ -360,7 +360,10 @@ When `target` is absent, the endpoint returns the **original single-result shape
 
 ### Error Codes
 
+- **`node_not_found`** (404): the `node_id` is not a node of the route's instance.
 - **`node_disabled`** (409): Returned when targeting a disabled node. The node exists but is not currently testable.
+- **`node_has_no_gateway`** (422): a `node` target whose node has no `gateway_url`. With `all_nodes`, such a node is listed as skipped instead.
+- The drawer translates these codes through `ROUTE_TEST_REFUSALS` in `RouteTestDrawer.tsx`; add a new refusal code there with its key in the five languages.
 - **`unsafe_method_for_all_nodes`** (400): Returned when trying to test an unsafe method (POST/PUT/DELETE/PATCH) with `target.type === 'all_nodes'`.
 - **`no_gateway_url`**: Appears in `skipped_reason` when a node has no `gateway_url` configured. The node is included in results but marked as skipped.
 

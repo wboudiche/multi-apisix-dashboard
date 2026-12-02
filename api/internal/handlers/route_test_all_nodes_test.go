@@ -108,3 +108,34 @@ func TestRouteTest_ClientTakesNodeBlockCGNAT(t *testing.T) {
 		}
 	}
 }
+
+// TestRouteTest_OneNodeWithoutGateway — spec v3.1 §7: a test aimed at one
+// node that has no traffic address is a 422 node_has_no_gateway, not an empty
+// result; a node that does not exist is a 404 with its code.
+func TestRouteTest_OneNodeWithoutGateway(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := newTestHandler(&mockOwnerReader{}, &mockNodeReader{
+		nodes: map[string]*models.Node{
+			"instance1:bare": {ID: "bare", InstanceID: "instance1", Name: "Bare", Enabled: true},
+		},
+	}, &mockConfigReader{})
+
+	run := func(nodeID string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/test-route", nil)
+		c.Set(middleware.RoleKey, models.RoleDeveloper)
+		handler.testRouteTargeted(c, &models.Instance{ID: "instance1"}, &TestRouteRequest{
+			RouteID: "route1", Method: http.MethodGet, Path: "/test",
+			Target: &models.RouteTestTarget{Type: "node", NodeID: nodeID},
+		})
+		return rec
+	}
+
+	if rec := run("bare"); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), models.ErrorCodeNodeHasNoGateway) {
+		t.Errorf("want 422 %s, got %d %s", models.ErrorCodeNodeHasNoGateway, rec.Code, rec.Body.String())
+	}
+	if rec := run("ghost"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), models.ErrorCodeNodeNotFound) {
+		t.Errorf("want 404 %s, got %d %s", models.ErrorCodeNodeNotFound, rec.Code, rec.Body.String())
+	}
+}

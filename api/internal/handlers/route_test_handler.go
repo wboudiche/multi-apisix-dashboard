@@ -395,7 +395,10 @@ func (h *RouteTestHandler) testRouteTargeted(c *gin.Context, instance *models.In
 		// Fetch the node
 		node, err := h.nodeService.GetNode(c.Request.Context(), instance.ID, req.Target.NodeID)
 		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "node not found"})
+			c.JSON(http.StatusNotFound, gin.H{
+				"error": "node not found",
+				"code":  models.ErrorCodeNodeNotFound,
+			})
 			return
 		}
 
@@ -404,6 +407,18 @@ func (h *RouteTestHandler) testRouteTargeted(c *gin.Context, instance *models.In
 			c.JSON(http.StatusConflict, gin.H{
 				"error": "node is disabled",
 				"code":  models.ErrorCodeNodeDisabled,
+			})
+			return
+		}
+
+		// A test aimed at one node needs that node's traffic address: without
+		// one there is nothing to send to, which the caller asked for by name,
+		// so it is refused rather than answered with an empty result (spec
+		// v3.1 §7). all_nodes still lists such nodes as skipped.
+		if strings.TrimSpace(node.GatewayURL) == "" {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{
+				"error": "this node has no gateway URL to test through",
+				"code":  models.ErrorCodeNodeHasNoGateway,
 			})
 			return
 		}

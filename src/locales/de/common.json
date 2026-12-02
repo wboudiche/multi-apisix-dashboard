@@ -832,7 +832,12 @@
         "skipped": "Übersprungen",
         "divergence": "Divergenz erkannt",
         "divergenceDetails": "Antwortstatuscodes unterscheiden sich zwischen Knoten — dies kann auf ein Konfigurationsproblem hinweisen."
-      }
+      },
+      "nodeHasNoGateway": "Dieser Knoten hat keine Gateway-URL: Geben Sie ihm im Tab Nodes eine, um Routen darauf zu testen.",
+      "nodeDisabled": "Dieser Knoten ist deaktiviert: Aktivieren Sie ihn, um Routen darauf zu testen.",
+      "nodeNotFound": "Dieser Knoten existiert auf dieser Instanz nicht mehr.",
+      "unsafeMethodAllNodes": "Der Test auf allen Knoten akzeptiert nur GET, HEAD und OPTIONS: Jede andere Methode würde einmal pro Knoten ausgeführt.",
+      "allNodesSuperAdminOnly": "Das Testen einer Route auf allen Knoten ist dem Super-Admin vorbehalten."
     },
     "import": {
       "title": "Routen importieren",
