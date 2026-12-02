@@ -266,10 +266,16 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 	// an explicit false must survive.
 	node.ID = nodeID
 	node.InstanceID = instanceID
-	node.DisabledAt = nil
 	now := models.NullTime(time.Now())
 	node.CreatedAt = now
 	node.UpdatedAt = now
+	// A node created disabled is dated from its creation (spec v3.0 §3.1,
+	// amended 2026-12-02): with no date, its reminder would never fire.
+	node.DisabledAt = nil
+	if !node.Enabled {
+		disabledAt := now
+		node.DisabledAt = &disabledAt
+	}
 
 	// 5. Store in etcd; on failure, free the reservations made above.
 	if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {

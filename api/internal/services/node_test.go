@@ -175,6 +175,33 @@ func TestCreateNode_HappyPath(t *testing.T) {
 	_ = store
 }
 
+// TestCreateNode_DisabledIsDated — spec v3.0 §3.1 (amended 2026-12-02): a
+// node created disabled carries disabled_at from its creation, stored, so
+// its reminder fires like any other disabled node's.
+func TestCreateNode_DisabledIsDated(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+
+	node := nodeCreateInput("DP1", "http://dp1:9090")
+	node.Enabled = false
+	if err := svc.CreateNode(context.Background(), instanceID, node); err != nil {
+		t.Fatalf("CreateNode failed: %v", err)
+	}
+	if node.DisabledAt == nil || node.DisabledAt.IsZero() {
+		t.Fatal("a node created disabled must be dated")
+	}
+	if node.DisabledAt.Time() != node.CreatedAt.Time() {
+		t.Errorf("disabled_at %v must be the creation time %v", node.DisabledAt.Time(), node.CreatedAt.Time())
+	}
+
+	stored, err := svc.GetNode(context.Background(), instanceID, node.ID)
+	if err != nil {
+		t.Fatalf("GetNode failed: %v", err)
+	}
+	if stored.Enabled || stored.DisabledAt == nil || stored.DisabledAt.IsZero() {
+		t.Errorf("the date must be stored: %+v", stored)
+	}
+}
+
 // TestCreateNode_StandardInstanceRefused tests that nodes cannot be added to
 // standard instances (spec v3.0 §3.7).
 func TestCreateNode_StandardInstanceRefused(t *testing.T) {
