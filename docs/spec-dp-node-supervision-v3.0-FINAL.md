@@ -45,6 +45,7 @@ Cette version reprend la spec v2.1 et intègre **tous les points valides de la r
 | **`tls_error` affiché « ERROR »** | La valeur de l'API ne change pas ; l'interface l'affiche « ERROR » dans les cinq langues. Voir §3.3 | 2026-12-02 |
 | **Aide du champ gateway URL** | Le formulaire Add / Edit Node explique à quoi sert `gateway_url` : surveiller le canal trafic et tester une route sur ce nœud. Voir §6.5 | 2026-12-02 |
 | **Lecture bornée des listes** | Les listes de configuration sont lues en entier sous la borne `NODE_MAX_BODY_BYTES` (`io.LimitReader`), au lieu d'être décodées en streaming : la borne empêche la saturation mémoire et donne `too_large` avant tout parsing. Voir §5.5, §11 | 2026-12-02 |
+| **Lecture stricte des `NODE_*`** | Une valeur illisible empêche le démarrage en nommant la variable (avant : `NODE_MAX_PER_INSTANCE=1O0` donnait 1, `NODE_ALLOW_LOOPBACK=on` donnait `false`, sans message). Voir §9 | 2026-12-02 |
 | **Champs non prévus** | `Node.tags` (liste libre, optionnelle) et `NODE_TEST_TIMEOUT_SEC` (timeout du test de connexion manuel, défaut 10 s). Voir §4, §9 | 2026-12-02 |
 | **Ordre d'affichage stable** | Les instances et les nœuds sont renvoyés triés par `created_at` **décroissant** (le plus récent d'abord, dates inconnues en fin, id en départage) : l'ordre ne dépend plus de l'itération aléatoire des maps etcd Go | 2026-10-14 |
 
@@ -462,7 +463,7 @@ Quand `target` est présent, la réponse est **toujours** un objet `{ results: [
 | **`NODE_BLOCK_CGNAT`** | **`false`** | **`true` refuse le CGNAT `100.64.0.0/10` aux nœuds ; `false` l'autorise. Une valeur illisible empêche le démarrage (amendé 2026-12-02)** |
 | `NODE_BLOCKED_CIDRS` | vide | Plages refusées **en plus** de la politique fixe (§5.4.5), séparées par des virgules. Une entrée invalide empêche le démarrage (amendé 2026-12-02) |
 
-Toutes ces variables sont lues par `internal/config` (pattern env-driven existant : variables d'environnement, injectées via `.env` côté `deploy/`), validées au démarrage (valeur > 0, durées parsables) — aucune constante en dur.
+Toutes ces variables sont lues par `internal/config` (pattern env-driven existant : variables d'environnement, injectées via `.env` côté `deploy/`), validées au démarrage (valeur > 0, durées parsables) — aucune constante en dur. **Lecture stricte** (amendé 2026-12-02) : un nombre qui n'est pas un entier complet, un booléen autre que `true`/`false`/`1`/`0`/`yes`/`no` ou une plage illisible empêche le démarrage en nommant la variable, au lieu de retomber sur la valeur par défaut ; une adresse seule dans `NODE_BLOCKED_CIDRS` vaut cette adresse.
 
 À documenter dans `CLAUDE.md` et `deploy/README.md` : prérequis `enable_control: true`, exposition réseau **interne** de la Control API (jamais publique), avertissement sécurité, sens de « reachable », limites de `in_sync` (provider etcd uniquement), procédure de maintenance (désactiver un nœud, signification du rappel), mise à jour de l'architecture (modèle Node, keyspace, endpoints, nouvelles variables de config), **`NODE_ALLOW_LOOPBACK=true` requis en e2e et dev local**.
 

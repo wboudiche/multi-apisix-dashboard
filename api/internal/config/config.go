@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -99,19 +100,25 @@ func Load() (*Config, error) {
 			AdminPassword: getEnv("ADMIN_PASSWORD", "admin"),
 			BcryptCost:    10,
 		},
-		Node: NodeConfig{
-			MaxPerInstance:       parseIntEnv("NODE_MAX_PER_INSTANCE", 50),
-			AllowLoopback:        parseBoolEnv("NODE_ALLOW_LOOPBACK", false),
-			TestTimeoutSec:       parseIntEnv("NODE_TEST_TIMEOUT_SEC", 10),
-			DisabledReminderDays: parseIntEnv("NODE_DISABLED_REMINDER_DAYS", 7),
-			PollInterval:         getEnv("NODE_POLL_INTERVAL", "30s"),
-			SyncInterval:         getEnv("NODE_SYNC_INTERVAL", "60s"),
-			SchemaInterval:       getEnv("NODE_SCHEMA_INTERVAL", "5m"),
-			PollTimeout:          getEnv("NODE_POLL_TIMEOUT", "3s"),
-			PollConcurrency:      parseIntEnv("NODE_POLL_CONCURRENCY", 10),
-			MaxBodyBytes:         parseInt64Env("NODE_MAX_BODY_BYTES", 8388608),
-			DriftConfirmations:   parseIntEnv("NODE_DRIFT_CONFIRMATIONS", 2),
-		},
+	}
+
+	env := &strictEnv{}
+	cfg.Node = NodeConfig{
+		MaxPerInstance:       env.int("NODE_MAX_PER_INSTANCE", 50),
+		AllowLoopback:        env.bool("NODE_ALLOW_LOOPBACK", false),
+		TestTimeoutSec:       env.int("NODE_TEST_TIMEOUT_SEC", 10),
+		DisabledReminderDays: env.int("NODE_DISABLED_REMINDER_DAYS", 7),
+		PollInterval:         getEnv("NODE_POLL_INTERVAL", "30s"),
+		SyncInterval:         getEnv("NODE_SYNC_INTERVAL", "60s"),
+		SchemaInterval:       getEnv("NODE_SCHEMA_INTERVAL", "5m"),
+		PollTimeout:          getEnv("NODE_POLL_TIMEOUT", "3s"),
+		PollConcurrency:      env.int("NODE_POLL_CONCURRENCY", 10),
+		MaxBodyBytes:         env.int64("NODE_MAX_BODY_BYTES", 8388608),
+		DriftConfirmations:   env.int("NODE_DRIFT_CONFIRMATIONS", 2),
+		BlockCGNAT:           env.bool("NODE_BLOCK_CGNAT", false),
+	}
+	if env.err != nil {
+		return nil, fmt.Errorf("invalid node configuration: %w", env.err)
 	}
 
 	blocked, err := parseCIDRList("NODE_BLOCKED_CIDRS")
@@ -119,11 +126,6 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid node configuration: %w", err)
 	}
 	cfg.Node.BlockedCIDRs = blocked
-	blockCGNAT, err := parseStrictBoolEnv("NODE_BLOCK_CGNAT", false)
-	if err != nil {
-		return nil, fmt.Errorf("invalid node configuration: %w", err)
-	}
-	cfg.Node.BlockCGNAT = blockCGNAT
 
 	// Validate node configuration
 	if err := ValidateNodeConfig(cfg.Node); err != nil {
@@ -143,20 +145,17 @@ func getEnv(key, defaultValue string) string {
 // parseEnvList reads a comma-separated environment variable into a slice,
 // trimming whitespace and dropping empty items. A variable that is unset or
 // contains nothing but separators yields the single default value.
-// parseStrictBoolEnv reads a boolean that guards something: unlike
-// parseBoolEnv, a value it cannot read stops the start instead of falling back
-// to the default, so NODE_BLOCK_CGNAT=ture does not quietly allow the range.
-func parseStrictBoolEnv(key string, defaultValue bool) (bool, error) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
-	case "":
-		return defaultValue, nil
-	case "true", "1", "yes":
-		return true, nil
-	case "false", "0", "no":
-		return false, nil
-	default:
-		return false, fmt.Errorf("%s: %q is not a boolean (true or false)", key, os.Getenv(key))
+func parseEnvList(key, defaultValue string) []string {
+	var out []string
+	for _, item := range strings.Split(os.Getenv(key), ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
 	}
+	if len(out) == 0 {
+		return []string{defaultValue}
+	}
+	return out
 }
 
 // parseCIDRList reads a comma-separated list of CIDRs. A single address with
@@ -187,62 +186,78 @@ func parseCIDRList(key string) ([]*net.IPNet, error) {
 	return out, nil
 }
 
-func parseEnvList(key, defaultValue string) []string {
-	var out []string
-	for _, item := range strings.Split(os.Getenv(key), ",") {
-		if item = strings.TrimSpace(item); item != "" {
-			out = append(out, item)
-		}
-	}
-	if len(out) == 0 {
-		return []string{defaultValue}
-	}
-	return out
-}
+// The NODE_* settings are read strictly: unset gives the default, and a value
+// that does not read whole stops the start with the variable's name. Read
+// leniently, NODE_MAX_PER_INSTANCE=1O0 (a letter O) gave a limit of 1 and
+// NODE_ALLOW_LOOPBACK=on gave false, each without a word.
 
-// parseBoolEnv reads a boolean environment variable, returning defaultValue
-// if the variable is unset or cannot be parsed.
-func parseBoolEnv(key string, defaultValue bool) bool {
-	value := os.Getenv(key)
-	if value == "" {
-		return defaultValue
-	}
-	switch strings.ToLower(value) {
+// parseStrictBoolEnv reads true/1/yes or false/0/no, in any case.
+func parseStrictBoolEnv(key string, defaultValue bool) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "":
+		return defaultValue, nil
 	case "true", "1", "yes":
-		return true
+		return true, nil
 	case "false", "0", "no":
-		return false
+		return false, nil
 	default:
-		return defaultValue
+		return false, fmt.Errorf("%s: %q is not a boolean (true or false)", key, os.Getenv(key))
 	}
 }
 
-// parseIntEnv reads an integer environment variable, returning defaultValue
-// if the variable is unset or cannot be parsed.
-func parseIntEnv(key string, defaultValue int) int {
-	value := os.Getenv(key)
-	if value == "" {
-		return defaultValue
+// parseStrictIntEnv reads a whole number in base 10, nothing before or after
+// it but spaces.
+func parseStrictIntEnv(key string, defaultValue int64) (int64, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return defaultValue, nil
 	}
-	var parsed int
-	if _, err := fmt.Sscanf(value, "%d", &parsed); err != nil {
-		return defaultValue
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %q is not a whole number", key, os.Getenv(key))
 	}
-	return parsed
+	return n, nil
 }
 
-// parseInt64Env reads an int64 environment variable, returning defaultValue
-// if the variable is unset or cannot be parsed.
-func parseInt64Env(key string, defaultValue int64) int64 {
-	value := os.Getenv(key)
-	if value == "" {
+// strictEnv reads several settings and keeps the first error, so a list of
+// reads stays a list.
+type strictEnv struct{ err error }
+
+func (e *strictEnv) keep(err error) {
+	if e.err == nil {
+		e.err = err
+	}
+}
+
+func (e *strictEnv) int(key string, defaultValue int) int {
+	n, err := parseStrictIntEnv(key, int64(defaultValue))
+	if err != nil {
+		e.keep(err)
 		return defaultValue
 	}
-	var parsed int64
-	if _, err := fmt.Sscanf(value, "%d", &parsed); err != nil {
+	if n != int64(int(n)) {
+		e.keep(fmt.Errorf("%s: %d is out of range", key, n))
 		return defaultValue
 	}
-	return parsed
+	return int(n)
+}
+
+func (e *strictEnv) int64(key string, defaultValue int64) int64 {
+	n, err := parseStrictIntEnv(key, defaultValue)
+	if err != nil {
+		e.keep(err)
+		return defaultValue
+	}
+	return n
+}
+
+func (e *strictEnv) bool(key string, defaultValue bool) bool {
+	b, err := parseStrictBoolEnv(key, defaultValue)
+	if err != nil {
+		e.keep(err)
+		return defaultValue
+	}
+	return b
 }
 
 // ValidateNodeConfig validates the node configuration, ensuring all durations

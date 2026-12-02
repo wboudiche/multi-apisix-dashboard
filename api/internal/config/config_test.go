@@ -18,6 +18,7 @@ package config
 import (
 	"net"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -106,8 +107,8 @@ func TestParseStrictBoolEnv(t *testing.T) {
 // every disabled node at once).
 func TestDisabledReminderDays(t *testing.T) {
 	t.Setenv("NODE_DISABLED_REMINDER_DAYS", "")
-	if got := parseIntEnv("NODE_DISABLED_REMINDER_DAYS", 7); got != 7 {
-		t.Fatalf("default: got %d, want 7", got)
+	if got, err := parseStrictIntEnv("NODE_DISABLED_REMINDER_DAYS", 7); err != nil || got != 7 {
+		t.Fatalf("default: got %d, %v; want 7", got, err)
 	}
 	valid := NodeConfig{
 		MaxPerInstance: 50, TestTimeoutSec: 10, DisabledReminderDays: 7,
@@ -124,4 +125,61 @@ func TestDisabledReminderDays(t *testing.T) {
 			t.Errorf("%d reminder days must be refused", days)
 		}
 	}
+}
+
+// TestParseStrictIntEnv — a NODE_* number reads whole or not at all: the
+// lenient reading took "1O0" (a letter O) as 1 and "dix" as the default.
+func TestParseStrictIntEnv(t *testing.T) {
+	for value, want := range map[string]int64{"": 50, "100": 100, " 100 ": 100, "0": 0, "-3": -3} {
+		t.Setenv("NODE_MAX_PER_INSTANCE", value)
+		got, err := parseStrictIntEnv("NODE_MAX_PER_INSTANCE", 50)
+		if err != nil || got != want {
+			t.Errorf("%q: got %d, %v; want %d", value, got, err, want)
+		}
+	}
+	for _, value := range []string{"1O0", "dix", "10s", "5.5", "1e3", "0x10", "100 nodes"} {
+		t.Setenv("NODE_MAX_PER_INSTANCE", value)
+		if _, err := parseStrictIntEnv("NODE_MAX_PER_INSTANCE", 50); err == nil {
+			t.Errorf("%q must be refused", value)
+		} else if !strings.Contains(err.Error(), "NODE_MAX_PER_INSTANCE") {
+			t.Errorf("%q: the error must name the variable, got %v", value, err)
+		}
+	}
+}
+
+// TestLoad_RefusesUnreadableNodeSettings — every NODE_* number and boolean
+// is read strictly at start: an unreadable one stops Load with its name,
+// instead of running on a value nobody chose.
+func TestLoad_RefusesUnreadableNodeSettings(t *testing.T) {
+	cases := map[string]string{
+		"NODE_MAX_PER_INSTANCE":       "1O0",
+		"NODE_TEST_TIMEOUT_SEC":       "ten",
+		"NODE_DISABLED_REMINDER_DAYS": "7d",
+		"NODE_POLL_CONCURRENCY":       "10x",
+		"NODE_MAX_BODY_BYTES":         "8MiB",
+		"NODE_DRIFT_CONFIRMATIONS":    "two",
+		"NODE_ALLOW_LOOPBACK":         "on",
+		"NODE_BLOCK_CGNAT":            "ture",
+	}
+	for key, value := range cases {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("%s=%q: want an error naming the variable, got %v", key, value, err)
+			}
+		})
+	}
+
+	t.Run("defaults", func(t *testing.T) {
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load with nothing set: %v", err)
+		}
+		n := cfg.Node
+		if n.MaxPerInstance != 50 || n.AllowLoopback || n.TestTimeoutSec != 10 || n.DisabledReminderDays != 7 ||
+			n.PollConcurrency != 10 || n.MaxBodyBytes != 8388608 || n.DriftConfirmations != 2 || n.BlockCGNAT {
+			t.Errorf("defaults changed: %+v", n)
+		}
+	})
 }

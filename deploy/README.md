@@ -169,11 +169,11 @@ Whatever these say, a node address is never allowed in link-local ranges
 `0.0.0.0/8`, multicast or broadcast. Private ranges (RFC 1918, `fc00::/7`)
 are allowed: that is where DPs live.
 
-The dashboard refuses to start on an unreadable `NODE_BLOCK_CGNAT` or
-`NODE_BLOCKED_CIDRS` entry, on an unreadable duration, and on a number that
-is zero or negative. Beware the rest: a number that is not a number (`abc`)
-falls back to its default, and so does any `NODE_ALLOW_LOOPBACK` value other
-than `true`, `1` or `yes`, without a message.
+Every `NODE_*` setting is read strictly: the dashboard refuses to start,
+naming the variable, on a number that is not a whole number (`1O0` with a
+letter O, `8MiB`, `10s`), a boolean other than `true`/`false`/`1`/`0`/`yes`/`no`,
+a duration it cannot read, a range that is neither a CIDR nor an address,
+and a number that is zero or negative. An unset variable takes its default.
 
 ## Build the image from this checkout
 
