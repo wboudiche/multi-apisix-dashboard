@@ -1489,6 +1489,12 @@
       "noTraffic": "hiçbir düğüm trafik sunmuyor",
       "nodeDown": "bir düğüm bozulmuş veya erişilemez",
       "drift": "bir düğümün yapılandırması control plane'den farklı"
+    },
+    "help": {
+      "about": "{{column}} hakkında",
+      "state": "Erişilebilir, Control API'nin 2xx ile yanıt verdiği anlamına gelir. Data plane'in trafik sunduğunu kanıtlamaz: yalnızca bu düğümde bir rota testi belirli bir rotanın sunulduğunu kanıtlar.",
+      "gateway": "Up, gateway portunun 404 dahil bir HTTP yanıtı verdiği anlamına gelir: dinleyici çalışıyor, bu da rotaların çalıştığını kanıtlamaz. ERROR, TLS el sıkışmasının başarısız olduğu anlamına gelir.",
+      "config": "Senkronize bir işarettir, kanıt değildir: bir farklılığı gösterir, nedenini değil. Yalnızca rotalar, servisler ve upstream'ler karşılaştırılır ve yalnızca etcd yapılandırma sağlayıcısıyla."
     }
   }
 }

@@ -31,6 +31,7 @@ import {
   Text,
   Textarea,
   TextInput,
+  ThemeIcon,
   Title,
   Tooltip,
 } from '@mantine/core';
@@ -58,6 +59,7 @@ import { describeError } from '@/utils/api-error';
 import IconPlus from '~icons/material-symbols/add';
 import IconDelete from '~icons/material-symbols/delete-forever-outline';
 import IconEdit from '~icons/material-symbols/edit-outline';
+import IconInfo from '~icons/material-symbols/info-outline';
 import IconTest from '~icons/material-symbols/network-check';
 import IconWarning from '~icons/material-symbols/warning-outline';
 
@@ -66,6 +68,32 @@ import { NodeDrawer } from './-NodeDrawer';
 dayjs.extend(relativeTime);
 
 // Whole days since a node was disabled, 0 when it carries no date.
+/**
+ * A column title with what its states mean, in the spec's words (v3.0 §3.3,
+ * §3.5): "reachable" and "up" are easy to read as "serves traffic", and
+ * "in sync" as a proof.
+ */
+const ColumnTitle = ({ title, help }: { title: string; help: string }) => {
+  const { t } = useTranslation();
+  return (
+    <Group gap={4} wrap="nowrap">
+      <span>{title}</span>
+      <Tooltip label={help} multiline w={320} withArrow>
+        <ThemeIcon
+          role="img"
+          aria-label={t('nodes.help.about', { column: title })}
+          tabIndex={0}
+          size="xs"
+          variant="transparent"
+          color="gray"
+        >
+          <IconInfo />
+        </ThemeIcon>
+      </Tooltip>
+    </Group>
+  );
+};
+
 const daysSince = (date: string | null): number =>
   date ? dayjs().diff(dayjs(date), 'day') : 0;
 
@@ -322,9 +350,15 @@ function NodesPage() {
                   <Table.Tr>
                     <Table.Th>{t('nodes.columnName')}</Table.Th>
                     <Table.Th>{t('nodes.columnControlApi')}</Table.Th>
-                    <Table.Th>{t('nodes.columnGateway')}</Table.Th>
-                    <Table.Th>{t('nodes.columnState')}</Table.Th>
-                    <Table.Th>{t('nodes.columnConfig')}</Table.Th>
+                    <Table.Th>
+                      <ColumnTitle title={t('nodes.columnGateway')} help={t('nodes.help.gateway')} />
+                    </Table.Th>
+                    <Table.Th>
+                      <ColumnTitle title={t('nodes.columnState')} help={t('nodes.help.state')} />
+                    </Table.Th>
+                    <Table.Th>
+                      <ColumnTitle title={t('nodes.columnConfig')} help={t('nodes.help.config')} />
+                    </Table.Th>
                     <Table.Th>{t('nodes.columnPlugins')}</Table.Th>
                     <Table.Th>{t('nodes.columnActions')}</Table.Th>
                   </Table.Tr>

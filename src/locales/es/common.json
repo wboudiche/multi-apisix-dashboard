@@ -1491,6 +1491,12 @@
       "noTraffic": "ningún nodo sirve tráfico",
       "nodeDown": "un nodo está degradado o inaccesible",
       "drift": "la configuración de un nodo difiere del control plane"
+    },
+    "help": {
+      "about": "Acerca de {{column}}",
+      "state": "Accesible significa que la Control API responde con un 2xx. No prueba que el data plane sirva tráfico: solo una prueba de ruta en este nodo prueba que una ruta concreta se sirve.",
+      "gateway": "Up significa que el puerto del gateway da una respuesta HTTP, incluido un 404: el listener funciona, lo que no prueba que las rutas funcionen. ERROR significa que falló el handshake TLS.",
+      "config": "Sincronizado es un indicio, no una prueba: señala una divergencia, no su causa. Solo se comparan rutas, servicios y upstreams, y solo con el proveedor de configuración etcd."
     }
   }
 }
