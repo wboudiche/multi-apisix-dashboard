@@ -33,6 +33,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { useAtom } from 'jotai';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -45,6 +46,7 @@ import {
 } from '@/apis/route-test';
 import { RouteTestResults } from '@/components/RouteTestResults';
 import { RouteTestTargetSelector } from '@/components/RouteTestTargetSelector';
+import { presetTargetFor, routeTestPresetAtom } from '@/stores/route-test';
 import { probeLimitKey } from '@/utils/api-error';
 import IconAdd from '~icons/material-symbols/add';
 import IconDelete from '~icons/material-symbols/close';
@@ -124,6 +126,13 @@ export const RouteTestDrawer = ({
   const [activeTab, setActiveTab] = useState<string | null>('headers');
   const [responseTab, setResponseTab] = useState<string | null>('body');
   const [target, setTarget] = useState<RouteTestTarget | null>(null);
+  // A target set from elsewhere for this test (the Nodes drawer's "Test
+  // propagation"): read when the drawer opens, dropped when it closes.
+  const [preset, setPreset] = useAtom(routeTestPresetAtom);
+  const handleClose = () => {
+    if (preset) setPreset(null);
+    onClose();
+  };
 
   // Reset for the route the drawer is (re)opened on, and again if that route's
   // defaults change while it is open: while rendering, compared with the
@@ -146,7 +155,7 @@ export const RouteTestDrawer = ({
       setResponse(null);
       setMultiResponse(null);
       setError(null);
-      setTarget(null);
+      setTarget(presetTargetFor(preset, instanceId));
       // The drawer stays mounted between opens, so headers are rebuilt for the
       // route it was (re)opened on — otherwise a previous route's Host/SOAPAction
       // (and a content type ratcheted to text/xml) would leak into the next test.
@@ -242,7 +251,7 @@ export const RouteTestDrawer = ({
   return (
     <Drawer
       opened={opened}
-      onClose={onClose}
+      onClose={handleClose}
       title={<Text fw={600}>{t('form.routeTest.title')}</Text>}
       position="right"
       size="xl"

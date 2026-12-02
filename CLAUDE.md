@@ -334,13 +334,9 @@ When testing across multiple nodes, the `RouteTestResults` component compares HT
 
 Divergence is detected by status code only, not response body content.
 
-### NodeDrawer Hint
+### Test propagation from the NodeDrawer
 
-When a node's `config.state === 'drift'`, the NodeDrawer shows a hint:
-
-> "To test propagation, use the route test drawer with 'All Nodes' selected."
-
-This guides operators to use the multi-node test feature when config sync issues are detected.
+When a node's `config.state === 'drift'`, the NodeDrawer offers **Test propagation**. The sync compares fingerprints, so it knows a type drifted but not which route: the button sets `routeTestPresetAtom` (`src/stores/route-test.ts`) to all nodes for the node's instance, switches to that instance and opens the route list. The next route test drawer opened on that instance starts on all nodes, and drops the preset when it closes.
 
 ### API Shape
 

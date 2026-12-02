@@ -15,16 +15,20 @@
  * limitations under the License.
  */
 
-import { Badge, Box, Divider, Drawer, Group, ScrollArea, Stack, Text, ThemeIcon } from '@mantine/core';
+import { Badge, Box, Button, Divider, Drawer, Group, ScrollArea, Stack, Text, ThemeIcon } from '@mantine/core';
+import { useNavigate } from '@tanstack/react-router';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import type { TFunction } from 'i18next';
+import { useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
 import type { GatewayState, NodeWithStatus, PluginSyncState } from '@/apis/nodes';
 import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
 import { usePermission } from '@/hooks/usePermission';
+import { currentInstanceIdAtom } from '@/stores/instance';
+import { routeTestPresetAtom } from '@/stores/route-test';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
 import IconError from '~icons/material-symbols/error-outline';
 import IconWarning from '~icons/material-symbols/warning-outline';
@@ -78,8 +82,22 @@ const KeyValue = ({ label, value }: { label: string; value: React.ReactNode }) =
 export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
   const { t } = useTranslation();
   const { isSuperAdmin } = usePermission();
+  const navigate = useNavigate();
+  const setRouteTestPreset = useSetAtom(routeTestPresetAtom);
+  const setCurrentInstanceId = useSetAtom(currentInstanceIdAtom);
 
   if (!node) return null;
+
+  // A node in drift: which route did not propagate is for the operator to
+  // try, so this opens the instance's route list with the next route test
+  // preset to all nodes (spec v3.0 §7). It switches to the node's instance
+  // first, since the route list reads the current one.
+  const testPropagation = () => {
+    setRouteTestPreset({ instanceId: node.instance_id, target: { type: 'all_nodes' } });
+    setCurrentInstanceId(node.instance_id);
+    onClose();
+    navigate({ to: '/routes' });
+  };
 
   return (
     <Drawer opened={node !== null} onClose={onClose} position="right" size="lg" title={node.name}>
@@ -288,11 +306,19 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                     </Group>
                   )}
                   {node.status.config.state === 'drift' && (
-                    <Group gap="xs" mt="xs">
-                      <Text size="sm" c="dimmed">
+                    <Stack gap={4} mt="xs">
+                      <Button
+                        size="xs"
+                        variant="light"
+                        onClick={testPropagation}
+                        data-testid="node-test-propagation"
+                      >
+                        {t('nodes.drawer.testPropagation')}
+                      </Button>
+                      <Text size="xs" c="dimmed">
                         {t('nodes.drawer.testPropagationHint')}
                       </Text>
-                    </Group>
+                    </Stack>
                   )}
                 </Stack>
               </Box>
