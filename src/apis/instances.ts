@@ -122,6 +122,10 @@ export type InstanceHealth = {
   nodes_unreachable?: number;
   nodes_unknown?: number;
   cluster_health?: ClusterHealth;
+  // Why the cluster is critical or degraded: no_traffic, node_down or drift.
+  // A string, so a newer backend's code is not a type lie; clusterReasonLabel
+  // turns it into words.
+  cluster_reason?: string;
   // Per-node states for the overview's expandable CP row (spec v3.0 §6.9):
   // read-only, states only — no URLs, no actions.
   nodes?: InstanceNodeHealth[];

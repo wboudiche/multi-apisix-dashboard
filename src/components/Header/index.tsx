@@ -45,6 +45,7 @@ import {
 import { type Team } from '@/apis/teams';
 import apisixLogo from '@/assets/apisix-logo.svg';
 import { BuildIdentity } from '@/components/BuildIdentity';
+import { ClusterHealthDot } from '@/components/ClusterHealthDot';
 import { queryClient } from '@/config/global';
 import { healthReason } from '@/config/health-reason';
 import { roleLabel } from '@/config/role-labels';
@@ -402,6 +403,7 @@ export const Header: FC<HeaderProps> = (props) => {
           {instances.length > 0 && (
             <Group gap={6} wrap="nowrap">
               <HealthDot health={currentHealth} />
+              <ClusterHealthDot health={currentHealth} />
               <Select
                 data-testid="instance-switcher"
                 placeholder={t('header.selectInstance')}

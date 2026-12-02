@@ -54,7 +54,9 @@
     "openNavigation": "Abrir navegación",
     "closeNavigation": "Cerrar navegación",
     "collapseNavigation": "Contraer navegación",
-    "expandNavigation": "Expandir navegación"
+    "expandNavigation": "Expandir navegación",
+    "clusterHealth": "Data planes: {{state}}, {{healthy}}/{{total}} nodos sanos",
+    "clusterHealthWhy": "Data planes: {{state}}, {{healthy}}/{{total}} nodos sanos ({{reason}})"
   },
   "instanceGuard": {
     "noInstances": {
@@ -1483,6 +1485,11 @@
     "disabledSince": "Deshabilitado desde {{date}}",
     "overview": {
       "clusterNodes": "Nodos del clúster"
+    },
+    "clusterReason": {
+      "noTraffic": "ningún nodo sirve tráfico",
+      "nodeDown": "un nodo está degradado o inaccesible",
+      "drift": "la configuración de un nodo difiere del control plane"
     }
   }
 }

@@ -54,7 +54,9 @@
     "openNavigation": "Navigation öffnen",
     "closeNavigation": "Navigation schließen",
     "collapseNavigation": "Navigation einklappen",
-    "expandNavigation": "Navigation ausklappen"
+    "expandNavigation": "Navigation ausklappen",
+    "clusterHealth": "Data Planes: {{state}}, {{healthy}}/{{total}} Knoten gesund",
+    "clusterHealthWhy": "Data Planes: {{state}}, {{healthy}}/{{total}} Knoten gesund ({{reason}})"
   },
   "instanceGuard": {
     "noInstances": {
@@ -1481,6 +1483,11 @@
     "disabledSince": "Deaktiviert seit {{date}}",
     "overview": {
       "clusterNodes": "Cluster-Knoten"
+    },
+    "clusterReason": {
+      "noTraffic": "kein Knoten bedient Datenverkehr",
+      "nodeDown": "ein Knoten ist beeinträchtigt oder nicht erreichbar",
+      "drift": "die Konfiguration eines Knotens weicht von der Control Plane ab"
     }
   }
 }

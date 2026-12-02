@@ -301,7 +301,7 @@ NodePoller (services/node_poll.go), started in cmd/main.go
 - Every request to a node is built from `NodeEndpoint` / `NodeBaseURL` (scheme, host and path prefix of the stored address, plus a fixed path), never by concatenating the stored string.
 - Each backend replica polls every node, so N replicas put N× the load on the DPs.
 
-**Frontend:** node types in `src/apis/nodes.ts`, the Nodes page in `src/routes/instances/$id.nodes/` (the drawer is `-NodeDrawer.tsx`: TanStack Router's file-based routing ignores `-`-prefixed files, so a component file sitting in a route folder must keep the prefix), badges in `NodeStatusBadge` / `ConfigSyncBadge`, and the expandable CP rows in `src/routes/overview/index.tsx`.
+**Frontend:** node types in `src/apis/nodes.ts`, the Nodes page in `src/routes/instances/$id.nodes/` (the drawer is `-NodeDrawer.tsx`: TanStack Router's file-based routing ignores `-`-prefixed files, so a component file sitting in a route folder must keep the prefix), badges in `NodeStatusBadge` / `ConfigSyncBadge`, the expandable CP rows in `src/routes/overview/index.tsx`, the header's cluster indicator `ClusterHealthDot` (read from the `/instances/health` the header already polls; healthy, degraded and critical only), and the cluster reason in words in `src/config/cluster-reason.ts`.
 
 **Test stacks for decoupled mode:**
 - `deploy/start-test.sh build|up|down|logs|clean` runs `deploy/docker-compose.test.yml` and needs `deploy/.env` with a `JWT_SECRET`. It brings up the dashboard on `:8080`, a standard APISIX (`:9080`/`:9180`), a CP (`:9081`/`:9181`) and two DPs (traffic `:9082`/`:9083`, Control API `:9091`/`:9092`). Register `http://apisix_cp:9180` as a Decoupled instance, then add the DPs as `http://apisix_dp{1,2}:9090`.

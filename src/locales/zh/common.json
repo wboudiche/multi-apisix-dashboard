@@ -54,7 +54,9 @@
     "openNavigation": "打开导航",
     "closeNavigation": "关闭导航",
     "collapseNavigation": "收起导航",
-    "expandNavigation": "展开导航"
+    "expandNavigation": "展开导航",
+    "clusterHealth": "数据面：{{state}}，{{healthy}}/{{total}} 个节点健康",
+    "clusterHealthWhy": "数据面：{{state}}，{{healthy}}/{{total}} 个节点健康（{{reason}}）"
   },
   "instanceGuard": {
     "noInstances": {
@@ -1481,6 +1483,11 @@
     "disabledSince": "自 {{date}} 起禁用",
     "overview": {
       "clusterNodes": "集群节点"
+    },
+    "clusterReason": {
+      "noTraffic": "没有节点在处理流量",
+      "nodeDown": "有节点降级或不可达",
+      "drift": "有节点的配置与控制面不一致"
     }
   }
 }

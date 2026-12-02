@@ -1195,7 +1195,9 @@
     "openNavigation": "Open navigation",
     "closeNavigation": "Close navigation",
     "collapseNavigation": "Collapse navigation",
-    "expandNavigation": "Expand navigation"
+    "expandNavigation": "Expand navigation",
+    "clusterHealth": "Data planes: {{state}}, {{healthy}}/{{total}} nodes healthy",
+    "clusterHealthWhy": "Data planes: {{state}}, {{healthy}}/{{total}} nodes healthy ({{reason}})"
   },
   "teams": {
     "title": "Teams",
@@ -1481,6 +1483,11 @@
     "disabledSince": "Disabled since {{date}}",
     "overview": {
       "clusterNodes": "Cluster nodes"
+    },
+    "clusterReason": {
+      "noTraffic": "no node serves traffic",
+      "nodeDown": "a node is degraded or unreachable",
+      "drift": "a node's configuration has drifted from the control plane"
     }
   }
 }

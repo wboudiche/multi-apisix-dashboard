@@ -54,7 +54,9 @@
     "openNavigation": "Gezinmeyi aç",
     "closeNavigation": "Gezinmeyi kapat",
     "collapseNavigation": "Gezinmeyi daralt",
-    "expandNavigation": "Gezinmeyi genişlet"
+    "expandNavigation": "Gezinmeyi genişlet",
+    "clusterHealth": "Data plane'ler: {{state}}, {{healthy}}/{{total}} düğüm sağlıklı",
+    "clusterHealthWhy": "Data plane'ler: {{state}}, {{healthy}}/{{total}} düğüm sağlıklı ({{reason}})"
   },
   "instanceGuard": {
     "noInstances": {
@@ -1481,6 +1483,11 @@
     "disabledSince": "{{date}} tarihinden beri devre dışı",
     "overview": {
       "clusterNodes": "Küme düğümleri"
+    },
+    "clusterReason": {
+      "noTraffic": "hiçbir düğüm trafik sunmuyor",
+      "nodeDown": "bir düğüm bozulmuş veya erişilemez",
+      "drift": "bir düğümün yapılandırması control plane'den farklı"
     }
   }
 }
