@@ -220,9 +220,11 @@ func (p *NodePoller) runPollCycle(ctx context.Context, instanceID string) {
 		if !node.Enabled {
 			// Stamp the disabled state without probing (spec v3.0 §3.1) — the
 			// last known config/health/plugins sections stay readable, since
-			// the UI shows them greyed out rather than blank. The reminder of
-			// a prolonged deactivation is computed here, server-side: it only
-			// ever applies to disabled nodes (§3.1, §12.6).
+			// the UI shows them greyed out rather than blank. last_check_at is
+			// left alone: nothing was checked, and a fresh date would make
+			// those old sections look current. The reminder of a prolonged
+			// deactivation is computed here, server-side: it only ever applies
+			// to disabled nodes (§3.1, §12.6).
 			reminder := false
 			if node.DisabledAt != nil && !node.DisabledAt.IsZero() {
 				days := time.Since(node.DisabledAt.Time()).Hours() / 24
@@ -233,7 +235,6 @@ func (p *NodePoller) runPollCycle(ctx context.Context, instanceID string) {
 			p.cache.Update(instanceID, node.ID, func(status *models.NodeStatusCache) {
 				status.State = models.NodeStateDisabled
 				status.DegradedReason = ""
-				status.LastCheckAt = time.Now()
 				status.LastError = ""
 				status.ControlAPI.Reachable = false
 				status.DisabledReminder = reminder

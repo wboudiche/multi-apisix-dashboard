@@ -1116,6 +1116,10 @@ func TestRunPollCycle_DisabledStampPreservesSections(t *testing.T) {
 	// First cycle fills the sections; the node then gets disabled.
 	env.poller.runSyncCycle(context.Background(), "inst-1")
 	env.poller.runPollCycle(context.Background(), "inst-1")
+	before, _ := env.poller.cache.Get("inst-1", "dp1")
+	if before.LastCheckAt.IsZero() {
+		t.Fatal("the first cycle must date its check")
+	}
 
 	yesterday := models.NullTime(time.Now().Add(-48 * time.Hour))
 	env.store.PutJSON(context.Background(), nodeKey("inst-1", "dp1"), models.Node{
@@ -1140,6 +1144,12 @@ func TestRunPollCycle_DisabledStampPreservesSections(t *testing.T) {
 	}
 	if !status.DisabledReminder {
 		t.Error("a node disabled for 2 days must carry disabled_reminder")
+	}
+	// Nothing was checked: the date stays that of the last real check, so
+	// the kept sections do not look current (spec v3.0 §3.1, amended
+	// 2026-12-02).
+	if !status.LastCheckAt.Equal(before.LastCheckAt) {
+		t.Errorf("last_check_at must stay %v, got %v", before.LastCheckAt, status.LastCheckAt)
 	}
 }
 
