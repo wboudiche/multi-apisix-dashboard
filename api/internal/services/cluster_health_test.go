@@ -459,3 +459,31 @@ func TestSummarizeCluster_Reason(t *testing.T) {
 		})
 	}
 }
+
+// TestSummarizeCluster_StaleNodesAreUnknown — spec v3.0 §3.2: when the
+// poller stops, the last states age out to unknown and the cluster reads
+// unknown, not the healthy it last saw.
+func TestSummarizeCluster_StaleNodesAreUnknown(t *testing.T) {
+	const instanceID = "inst"
+	c := cacheLib.NewNodeStatusCache()
+	c.SetStaleAfter(90 * time.Second)
+	nodes := []*models.Node{
+		{ID: "a", InstanceID: instanceID, Enabled: true, GatewayURL: "http://a:9080"},
+		{ID: "b", InstanceID: instanceID, Enabled: true, GatewayURL: "http://b:9080"},
+	}
+	for _, n := range nodes {
+		c.Set(instanceID, n.ID, models.NodeStatusCache{
+			State:       models.NodeStateHealthy,
+			LastCheckAt: time.Now().Add(-10 * time.Minute),
+			Gateway: struct {
+				State      models.GatewayState `json:"state"`
+				HTTPStatus int                 `json:"http_status,omitempty"`
+				LatencyMs  int64               `json:"latency_ms"`
+			}{State: models.GatewayStateUp},
+		})
+	}
+	got := SummarizeCluster(nodes, c, instanceID)
+	if got.ClusterHealth != models.ClusterHealthUnknown || got.NodesUnknown != 2 || got.NodesHealthy != 0 {
+		t.Errorf("stale nodes must read unknown: %+v", got)
+	}
+}

@@ -284,7 +284,8 @@ NodePoller (services/node_poll.go), started in cmd/main.go
        sync   (NODE_SYNC_INTERVAL, 60s)   → config fingerprints vs CP Admin API (fallback: largest agreeing node group)
        schema (NODE_SCHEMA_INTERVAL, 5m)  → plugin schema fingerprint
            ↓ writes (merging only its own sections)
-  cache.NodeStatusCache (in memory, key "<instanceID>/<nodeID>"; empty after a restart until the first cycle)
+  cache.NodeStatusCache (in memory, key "<instanceID>/<nodeID>"; empty after a restart until the first cycle;
+                         a state checked more than 3 x NODE_POLL_INTERVAL ago reads as unknown, set by SetStaleAfter in main.go)
            ↓ read by
   handlers/node.go (Nodes page) · services/cluster_health.go → overview (cluster_health + read-only Nodes[] per CP row)
 ```

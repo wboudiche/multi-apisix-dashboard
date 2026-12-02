@@ -18,6 +18,7 @@ package cache
 import (
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 )
@@ -26,13 +27,43 @@ import (
 type NodeStatusCache struct {
 	mu      sync.RWMutex
 	entries map[string]models.NodeStatusCache
+	// staleAfter is how old a check may be before its state is read as
+	// unknown (spec v3.0 §3.2: 3 x NODE_POLL_INTERVAL). Zero turns it off.
+	staleAfter time.Duration
+	now        func() time.Time
 }
 
 // NewNodeStatusCache creates a new node status cache
 func NewNodeStatusCache() *NodeStatusCache {
 	return &NodeStatusCache{
 		entries: make(map[string]models.NodeStatusCache),
+		now:     time.Now,
 	}
+}
+
+// SetStaleAfter sets how old a node's last check may be before it reads as
+// unknown. main sets it to 3 x NODE_POLL_INTERVAL.
+func (c *NodeStatusCache) SetStaleAfter(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.staleAfter = d
+}
+
+// fresh returns status as a reader should see it: a state whose last check
+// is older than staleAfter reads as unknown (spec v3.0 §3.2). The check is
+// made on read because a poller that stopped writes nothing that could say
+// so. A disabled node is not checked at all, so it never goes stale, and a
+// status that was never checked has nothing to age.
+func (c *NodeStatusCache) fresh(status models.NodeStatusCache) models.NodeStatusCache {
+	if c.staleAfter <= 0 || status.LastCheckAt.IsZero() ||
+		status.State == models.NodeStateDisabled || status.State == models.NodeStateUnknown {
+		return status
+	}
+	if c.now().Sub(status.LastCheckAt) > c.staleAfter {
+		status.State = models.NodeStateUnknown
+		status.DegradedReason = ""
+	}
+	return status
 }
 
 // Set stores the status for a node
@@ -49,7 +80,10 @@ func (c *NodeStatusCache) Get(instanceID, nodeID string) (models.NodeStatusCache
 	defer c.mu.RUnlock()
 	key := instanceID + "/" + nodeID
 	status, ok := c.entries[key]
-	return status, ok
+	if !ok {
+		return status, false
+	}
+	return c.fresh(status), true
 }
 
 // Update applies mutate to a node's status atomically: the read-modify-write
@@ -81,7 +115,7 @@ func (c *NodeStatusCache) GetAllForInstance(instanceID string) map[string]models
 	for key, status := range c.entries {
 		if strings.HasPrefix(key, prefix) {
 			nodeID := strings.TrimPrefix(key, prefix)
-			result[nodeID] = status
+			result[nodeID] = c.fresh(status)
 		}
 	}
 	return result
@@ -93,7 +127,7 @@ func (c *NodeStatusCache) GetAll() map[string]models.NodeStatusCache {
 	defer c.mu.RUnlock()
 	result := make(map[string]models.NodeStatusCache, len(c.entries))
 	for k, v := range c.entries {
-		result[k] = v
+		result[k] = c.fresh(v)
 	}
 	return result
 }

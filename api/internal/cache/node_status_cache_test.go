@@ -274,3 +274,67 @@ func TestNodeStatusCache_KeyFormat(t *testing.T) {
 		t.Error("did not expect key 'inst-a/node/b' to exist")
 	}
 }
+
+// TestNodeStatusCache_StaleReadsUnknown — spec v3.0 §3.2: a state whose last
+// check is older than 3 x the poll interval reads as unknown, on every read
+// path, without changing what is stored. Disabled and never-checked entries
+// do not age.
+func TestNodeStatusCache_StaleReadsUnknown(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	c := NewNodeStatusCache()
+	c.now = func() time.Time { return now }
+	c.SetStaleAfter(90 * time.Second) // 3 x 30s
+
+	set := func(id string, state models.NodeState, age time.Duration) {
+		c.Set("inst", id, models.NodeStatusCache{
+			State:          state,
+			DegradedReason: "gateway_down",
+			LastCheckAt:    now.Add(-age),
+		})
+	}
+	set("fresh", models.NodeStateHealthy, 89*time.Second)
+	set("stale", models.NodeStateDegraded, 91*time.Second)
+	set("disabled", models.NodeStateDisabled, 30*24*time.Hour)
+	c.Set("inst", "never", models.NodeStatusCache{State: models.NodeStateHealthy})
+
+	want := map[string]models.NodeState{
+		"fresh":    models.NodeStateHealthy,
+		"stale":    models.NodeStateUnknown,
+		"disabled": models.NodeStateDisabled,
+		"never":    models.NodeStateHealthy,
+	}
+	for id, state := range want {
+		got, ok := c.Get("inst", id)
+		if !ok || got.State != state {
+			t.Errorf("Get %s: got %s, want %s", id, got.State, state)
+		}
+	}
+	if got, _ := c.Get("inst", "stale"); got.DegradedReason != "" {
+		t.Errorf("a stale state carries no degraded reason, got %q", got.DegradedReason)
+	}
+	all := c.GetAllForInstance("inst")
+	if all["stale"].State != models.NodeStateUnknown || all["fresh"].State != models.NodeStateHealthy {
+		t.Errorf("GetAllForInstance must read the same: %+v", all)
+	}
+	if c.GetAll()["inst/stale"].State != models.NodeStateUnknown {
+		t.Error("GetAll must read the same")
+	}
+
+	// What is stored is unchanged: the next cycle's Update starts from it.
+	c.Update("inst", "stale", func(s *models.NodeStatusCache) {
+		if s.State != models.NodeStateDegraded {
+			t.Errorf("the stored state must stay degraded, got %s", s.State)
+		}
+		s.LastCheckAt = now
+	})
+	if got, _ := c.Get("inst", "stale"); got.State != models.NodeStateDegraded {
+		t.Errorf("a new check makes it current again, got %s", got.State)
+	}
+
+	// Without a threshold nothing ages.
+	c.SetStaleAfter(0)
+	set("old", models.NodeStateHealthy, 365*24*time.Hour)
+	if got, _ := c.Get("inst", "old"); got.State != models.NodeStateHealthy {
+		t.Errorf("staleAfter 0 turns aging off, got %s", got.State)
+	}
+}

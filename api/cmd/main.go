@@ -76,6 +76,12 @@ func main() {
 
 	// Initialize node polling infrastructure
 	nodeStatusCache := cache.NewNodeStatusCache()
+	// A state whose last check is older than three poll intervals reads as
+	// unknown (spec v3.0 §3.2): a stuck poller must not leave a stale
+	// "healthy" on screen. The interval was validated by config.Load.
+	if pollInterval, err := time.ParseDuration(cfg.Node.PollInterval); err == nil {
+		nodeStatusCache.SetStaleAfter(3 * pollInterval)
+	}
 	nodePoller := services.NewNodePoller(etcdClient, cfg, nodeStatusCache)
 
 	// The overview reads the poller's cache for the decoupled instances'
