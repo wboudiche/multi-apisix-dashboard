@@ -65,6 +65,7 @@ func NewNodePoller(etcd *EtcdClient, cfg *config.Config, statusCache *cache.Node
 		guard: NodeGuard{
 			AllowLoopback:  cfg.Node.AllowLoopback,
 			TestTimeoutSec: int(pollTimeout.Seconds()),
+			BlockedCIDRs:   cfg.Node.BlockedCIDRs,
 		},
 		sem:    make(chan struct{}, cfg.Node.PollConcurrency),
 		polled: make(map[string]bool),
@@ -307,7 +308,10 @@ func (p *NodePoller) probeReachability(ctx context.Context, node *models.Node) (
 	start := time.Now()
 	client := BuildHTTPClient(p.guard)
 
-	url := strings.TrimRight(node.ControlAPIURL, "/") + "/v1/healthcheck"
+	url, err := NodeEndpoint(node.ControlAPIURL, "/v1/healthcheck")
+	if err != nil {
+		return false, 0, err
+	}
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	resp, err := client.Do(req)
 	latencyMs = time.Since(start).Milliseconds()
@@ -332,7 +336,11 @@ func (p *NodePoller) probeTraffic(ctx context.Context, node *models.Node) (state
 	start := time.Now()
 	client := BuildHTTPClient(p.guard)
 
-	req, _ := http.NewRequestWithContext(ctx, "GET", node.GatewayURL, nil)
+	base, err := NodeBaseURL(node.GatewayURL)
+	if err != nil {
+		return models.GatewayStateDown, 0, 0
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", base, nil)
 	resp, err := client.Do(req)
 	latencyMs = time.Since(start).Milliseconds()
 
@@ -546,7 +554,10 @@ func (p *NodePoller) fetchAdminList(ctx context.Context, instance *models.Instan
 // is unauthenticated and serves /v1/<type> (spec v3.0 §1, §5.4: paths are
 // rebuilt, never taken from user input).
 func (p *NodePoller) fetchControlList(ctx context.Context, node *models.Node, resourceType string) (fingerprint string, maxIndex int64, err error) {
-	url := strings.TrimRight(node.ControlAPIURL, "/") + "/v1/" + resourceType
+	url, err := NodeEndpoint(node.ControlAPIURL, "/v1/"+resourceType)
+	if err != nil {
+		return "", 0, err
+	}
 	return p.fetchFingerprint(ctx, url, "")
 }
 
@@ -810,7 +821,10 @@ func (p *NodePoller) runSchemaCycle(ctx context.Context, instanceID string) {
 // fetchSchemaFingerprint fetches /v1/plugins and returns the hash of its
 // canonicalized (key-sorted) JSON, or "" when the fetch or parse fails.
 func (p *NodePoller) fetchSchemaFingerprint(ctx context.Context, node *models.Node) string {
-	url := strings.TrimRight(node.ControlAPIURL, "/") + "/v1/schema"
+	url, err := NodeEndpoint(node.ControlAPIURL, "/v1/schema")
+	if err != nil {
+		return ""
+	}
 	client := BuildHTTPClient(p.guard)
 
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)

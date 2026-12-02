@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -61,7 +62,7 @@ func (m *mockOwnerReader) GetOwner(_ context.Context, instanceID, resourceType, 
 }
 
 type mockNodeReader struct {
-	nodes     map[string]*models.Node // key: instanceID:nodeID
+	nodes     map[string]*models.Node   // key: instanceID:nodeID
 	nodesList map[string][]*models.Node // key: instanceID
 	err       error
 }
@@ -97,6 +98,8 @@ func (m *mockConfigReader) GetNodePollConcurrency() int {
 	}
 	return m.concurrency
 }
+
+func (m *mockConfigReader) GetNodeBlockedCIDRs() []*net.IPNet { return nil }
 
 func (m *mockConfigReader) GetNodeAllowLoopback() bool {
 	// Always return true in tests to allow loopback

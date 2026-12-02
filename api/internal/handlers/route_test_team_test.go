@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,6 +63,8 @@ type stubConfig struct{}
 func (s stubConfig) GetNodePollConcurrency() int {
 	return 10
 }
+
+func (s stubConfig) GetNodeBlockedCIDRs() []*net.IPNet { return nil }
 
 func (s stubConfig) GetNodeAllowLoopback() bool {
 	return true

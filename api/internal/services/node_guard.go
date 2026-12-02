@@ -21,62 +21,87 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/netguard"
 )
 
-// NodeGuard enforces network security policies for node connections
+// NodeGuard enforces network security policies for node connections (spec
+// v3.0 §5.4). The same policy runs when an address is written and at every
+// connection, in the dialer.
 type NodeGuard struct {
 	AllowLoopback  bool
 	TestTimeoutSec int
+	// BlockedCIDRs are the ranges NODE_BLOCKED_CIDRS adds to the policy.
+	BlockedCIDRs []*net.IPNet
 }
 
-// Blocked CIDR ranges
-var (
-	// Link-local (IMDS on cloud providers)
-	linkLocalCIDR = mustParseCIDR("169.254.0.0/16")
-	// CGNAT (carrier-grade NAT)
-	cgnatCIDR = mustParseCIDR("100.64.0.0/10")
-	// IPv4 loopback
-	loopbackCIDR = mustParseCIDR("127.0.0.0/8")
-	// IPv6 loopback
-	loopbackIPv6 = net.ParseIP("::1")
-)
-
-func mustParseCIDR(s string) *net.IPNet {
-	_, cidr, err := net.ParseCIDR(s)
-	if err != nil {
-		panic(fmt.Sprintf("invalid CIDR %s: %v", s, err))
-	}
-	return cidr
+// The ranges refused to a node whatever the configuration (spec v3.0 §5.4.5).
+// Link-local (169.254.0.0/16, fe80::/10, where cloud metadata lives),
+// multicast, the unspecified and broadcast addresses are read through the
+// standard library's predicates in isBlockedNodeIP. RFC 1918 and fc00::/7 stay
+// allowed: that is where data planes live.
+var nodeBlockedNets = []*net.IPNet{
+	netguard.MustCIDR("0.0.0.0/8"),         // "this network"; on Linux it reaches this host
+	netguard.MustCIDR("fd00:ec2::254/128"), // AWS instance metadata over IPv6
+	// CGNAT, refused since the first version of the guard. Not listed by the
+	// spec: whether a node may live there (some Kubernetes pod networks do) is
+	// still to be decided.
+	netguard.MustCIDR("100.64.0.0/10"),
+	// RFC 8215 lets each network lay this prefix out its own way, so the
+	// address inside cannot be read: the range is refused as a whole.
+	netguard.NAT64LocalUse,
 }
 
-// isBlockedIP checks if an IP is in a blocked range
-func isBlockedIP(ip net.IP, allowLoopback bool) bool {
-	// Always block link-local and CGNAT
-	if linkLocalCIDR.Contains(ip) {
+// isBlockedNodeIP is the node policy: what a node address may not be, read
+// through the same embedded-IPv4 reading as the upstream guard (#308), so
+// 169.254.169.254 written as NAT64, 6to4 or an IPv4-compatible address is
+// refused like the plain one.
+func isBlockedNodeIP(ip net.IP, allowLoopback bool, extra []*net.IPNet) bool {
+	if len(ip) != net.IPv4len && len(ip) != net.IPv6len {
 		return true
 	}
-	if cgnatCIDR.Contains(ip) {
+	if ip.IsUnspecified() || ip.IsMulticast() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() {
 		return true
 	}
-
-	// Block loopback unless explicitly allowed
-	if !allowLoopback {
-		if loopbackCIDR.Contains(ip) {
-			return true
-		}
-		if ip.Equal(loopbackIPv6) {
+	if v4 := ip.To4(); v4 != nil && v4.Equal(net.IPv4bcast) {
+		return true
+	}
+	for _, n := range nodeBlockedNets {
+		if n.Contains(ip) {
 			return true
 		}
 	}
-
+	for _, n := range extra {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	if ip.IsLoopback() {
+		return !allowLoopback
+	}
+	// An IPv4 address inside an IPv6 one is checked as the address it is. It is
+	// IPv4 by then, so this recurs exactly once.
+	if v4 := netguard.EmbeddedIPv4(ip); v4 != nil {
+		return isBlockedNodeIP(v4, allowLoopback, extra)
+	}
 	return false
 }
 
-// ValidateNodeURL validates a node URL against security policies
-func ValidateNodeURL(rawURL string, allowLoopback bool) error {
-	if rawURL == "" {
+// isBlocked applies the guard's policy to one address.
+func (g NodeGuard) isBlocked(ip net.IP) bool {
+	return isBlockedNodeIP(ip, g.AllowLoopback, g.BlockedCIDRs)
+}
+
+// ValidateURL checks a node address before it is stored (400 with the reason
+// on failure): http or https, a host, no credentials, no query, no fragment,
+// and an IP literal outside the refused ranges. A name is checked at each
+// connection, by the dialer, against the address it resolved to.
+func (g NodeGuard) ValidateURL(rawURL string) error {
+	if strings.TrimSpace(rawURL) == "" {
 		return errors.New("URL cannot be empty")
 	}
 
@@ -84,33 +109,66 @@ func ValidateNodeURL(rawURL string, allowLoopback bool) error {
 	if err != nil {
 		return fmt.Errorf("invalid URL: %w", err)
 	}
-
-	// Check scheme
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return errors.New("URL scheme must be http or https")
 	}
-
-	// Reject credentials in URL
 	if parsed.User != nil {
 		return errors.New("credentials in URL are not allowed")
 	}
+	// The backend rebuilds every path it requests on a node; a query or a
+	// fragment would be dropped silently, so it is refused where it is typed.
+	if parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return errors.New("a node URL takes no query and no fragment")
+	}
 
-	// Extract host and check if it's an IP literal
 	host := parsed.Hostname()
 	if host == "" {
 		return errors.New("URL must contain a host")
 	}
-
-	// Try to parse as IP
-	ip := net.ParseIP(host)
-	if ip != nil {
-		// It's an IP literal - check it synchronously
-		if isBlockedIP(ip, allowLoopback) {
-			return fmt.Errorf("IP address %s is in a blocked range", ip)
-		}
+	if ip := net.ParseIP(host); ip != nil && g.isBlocked(ip) {
+		return fmt.Errorf("IP address %s is in a blocked range", ip)
 	}
-
 	return nil
+}
+
+// ValidateNodeURL is ValidateURL for a guard that only sets the loopback
+// flag.
+func ValidateNodeURL(rawURL string, allowLoopback bool) error {
+	return NodeGuard{AllowLoopback: allowLoopback}.ValidateURL(rawURL)
+}
+
+// NodeBaseURL is the base a request to a node is built from: scheme, host
+// and path prefix of the stored address, with no trailing slash and nothing
+// else - no credentials, no query, no fragment (spec v3.0 §5.4.2). Every
+// request to a node starts from it, so an address stored before the write
+// check refused a query still cannot shift the path that is requested.
+func NodeBaseURL(rawURL string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return "", fmt.Errorf("invalid node URL: %w", err)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", errors.New("node URL scheme must be http or https")
+	}
+	if parsed.Host == "" {
+		return "", errors.New("node URL must contain a host")
+	}
+	base := url.URL{
+		Scheme:  parsed.Scheme,
+		Host:    parsed.Host,
+		Path:    strings.TrimRight(parsed.Path, "/"),
+		RawPath: strings.TrimRight(parsed.RawPath, "/"),
+	}
+	return base.String(), nil
+}
+
+// NodeEndpoint is NodeBaseURL followed by one of the fixed Control API paths.
+func NodeEndpoint(rawURL, fixedPath string) (string, error) {
+	base, err := NodeBaseURL(rawURL)
+	if err != nil {
+		return "", err
+	}
+	return base + fixedPath, nil
 }
 
 // BuildHTTPClient creates an HTTP client with DNS rebinding protection
@@ -130,7 +188,7 @@ func BuildHTTPClient(guard NodeGuard) *http.Client {
 				return fmt.Errorf("could not parse IP from address: %s", host)
 			}
 
-			if isBlockedIP(ip, guard.AllowLoopback) {
+			if guard.isBlocked(ip) {
 				return fmt.Errorf("resolved address %s is in blocked range", ip)
 			}
 

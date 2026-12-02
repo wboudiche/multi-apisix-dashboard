@@ -458,7 +458,14 @@ func (s *NodeService) TestNodeConnection(ctx context.Context, node *models.Node,
 
 	// Probe the fixed Control API healthcheck path (paths are rebuilt, never
 	// taken from user input — spec v3.0 §5.4)
-	testURL := strings.TrimRight(node.ControlAPIURL, "/") + "/v1/healthcheck"
+	testURL, err := NodeEndpoint(node.ControlAPIURL, "/v1/healthcheck")
+	if err != nil {
+		return &NodeTestResult{
+			Reachable:  false,
+			DurationMs: time.Since(start).Milliseconds(),
+			Error:      err.Error(),
+		}, nil
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, testURL, nil)
 	if err != nil {

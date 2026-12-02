@@ -17,6 +17,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -57,17 +58,20 @@ type SecurityConfig struct {
 }
 
 type NodeConfig struct {
-	MaxPerInstance       int
-	AllowLoopback        bool
-	TestTimeoutSec       int
-	DisableReminderDays  int
-	PollInterval         string
-	SyncInterval         string
-	SchemaInterval       string
-	PollTimeout          string
-	PollConcurrency      int
-	MaxBodyBytes         int64
-	DriftConfirmations   int
+	MaxPerInstance      int
+	AllowLoopback       bool
+	TestTimeoutSec      int
+	DisableReminderDays int
+	PollInterval        string
+	SyncInterval        string
+	SchemaInterval      string
+	PollTimeout         string
+	PollConcurrency     int
+	MaxBodyBytes        int64
+	DriftConfirmations  int
+	// BlockedCIDRs are the ranges NODE_BLOCKED_CIDRS (comma-separated) adds
+	// to the ranges the node guard always refuses.
+	BlockedCIDRs []*net.IPNet
 }
 
 func Load() (*Config, error) {
@@ -107,6 +111,12 @@ func Load() (*Config, error) {
 		},
 	}
 
+	blocked, err := parseCIDRList("NODE_BLOCKED_CIDRS")
+	if err != nil {
+		return nil, fmt.Errorf("invalid node configuration: %w", err)
+	}
+	cfg.Node.BlockedCIDRs = blocked
+
 	// Validate node configuration
 	if err := ValidateNodeConfig(cfg.Node); err != nil {
 		return nil, fmt.Errorf("invalid node configuration: %w", err)
@@ -125,6 +135,24 @@ func getEnv(key, defaultValue string) string {
 // parseEnvList reads a comma-separated environment variable into a slice,
 // trimming whitespace and dropping empty items. A variable that is unset or
 // contains nothing but separators yields the single default value.
+// parseCIDRList reads a comma-separated list of CIDRs. An entry that does not
+// parse stops the start: a range meant to be refused must not be dropped
+// silently.
+func parseCIDRList(key string) ([]*net.IPNet, error) {
+	var out []*net.IPNet
+	for _, item := range strings.Split(os.Getenv(key), ",") {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		_, n, err := net.ParseCIDR(item)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %q is not a CIDR", key, item)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
 func parseEnvList(key, defaultValue string) []string {
 	var out []string
 	for _, item := range strings.Split(os.Getenv(key), ",") {
@@ -229,8 +257,13 @@ func (c *Config) GetNodeAllowLoopback() bool {
 	return c.Node.AllowLoopback
 }
 
+// GetNodeBlockedCIDRs returns the ranges NODE_BLOCKED_CIDRS adds to the node
+// guard's policy.
+func (c *Config) GetNodeBlockedCIDRs() []*net.IPNet {
+	return c.Node.BlockedCIDRs
+}
+
 // GetNodePollTimeout returns the node poll timeout in seconds
 func (c *Config) GetNodePollTimeout() int {
 	return c.Node.TestTimeoutSec
 }
-

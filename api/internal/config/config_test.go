@@ -45,3 +45,25 @@ func TestParseEnvList(t *testing.T) {
 		})
 	}
 }
+
+// TestParseCIDRList — NODE_BLOCKED_CIDRS: a comma-separated list, empty
+// entries skipped, and an entry that does not parse stops the start rather
+// than being dropped (a range meant to be refused would otherwise be
+// allowed).
+func TestParseCIDRList(t *testing.T) {
+	t.Setenv("NODE_BLOCKED_CIDRS", " 10.9.0.0/16, ,fd00::/8 ")
+	got, err := parseCIDRList("NODE_BLOCKED_CIDRS")
+	if err != nil || len(got) != 2 || got[0].String() != "10.9.0.0/16" || got[1].String() != "fd00::/8" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+
+	t.Setenv("NODE_BLOCKED_CIDRS", "")
+	if got, err := parseCIDRList("NODE_BLOCKED_CIDRS"); err != nil || len(got) != 0 {
+		t.Fatalf("unset must give no range: %v, %v", got, err)
+	}
+
+	t.Setenv("NODE_BLOCKED_CIDRS", "10.9.0.0/16,10.9.0.1")
+	if _, err := parseCIDRList("NODE_BLOCKED_CIDRS"); err == nil {
+		t.Fatal("an address without a prefix length is not a CIDR and must be refused")
+	}
+}

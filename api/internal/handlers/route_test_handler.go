@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -56,6 +57,7 @@ type configReader interface {
 	GetNodePollConcurrency() int
 	GetNodeAllowLoopback() bool
 	GetNodePollTimeout() int
+	GetNodeBlockedCIDRs() []*net.IPNet
 }
 
 // The refusals this endpoint has of its own, named so the UI can say them in
@@ -74,13 +76,17 @@ type httpClientBuilder interface {
 	BuildClient(allowLoopback bool, timeoutSec int) *http.Client
 }
 
-// realClientBuilder wraps the production node guard
-type realClientBuilder struct{}
+// realClientBuilder wraps the production node guard, with the ranges
+// NODE_BLOCKED_CIDRS adds.
+type realClientBuilder struct {
+	blocked []*net.IPNet
+}
 
 func (r *realClientBuilder) BuildClient(allowLoopback bool, timeoutSec int) *http.Client {
 	guard := services.NodeGuard{
 		AllowLoopback:  allowLoopback,
 		TestTimeoutSec: timeoutSec,
+		BlockedCIDRs:   r.blocked,
 	}
 	return services.BuildHTTPClient(guard)
 }
@@ -100,7 +106,7 @@ func NewRouteTestHandler(ownershipService ownerReader, nodeService nodeReader, c
 		ownershipService: ownershipService,
 		nodeService:      nodeService,
 		config:           config,
-		clientBuilder:    &realClientBuilder{},
+		clientBuilder:    &realClientBuilder{blocked: config.GetNodeBlockedCIDRs()},
 	}
 }
 
@@ -603,15 +609,23 @@ func (h *RouteTestHandler) testRouteOnAllNodes(ctx context.Context, instance *mo
 
 // executeRouteTest performs the actual HTTP request to a gateway URL
 func (h *RouteTestHandler) executeRouteTest(ctx context.Context, gatewayURL string, req *TestRouteRequest, parsedPath *url.URL) models.RouteTestResult {
-	// Construct target URL
-	base, err := url.Parse(strings.TrimRight(gatewayURL, "/"))
+	// Construct target URL from the stored address's scheme, host and path
+	// prefix only: a query or fragment kept in an older record must not shift
+	// the path the test requests (spec v3.0 §5.4.2).
+	baseURL, err := services.NodeBaseURL(gatewayURL)
+	if err != nil {
+		return models.RouteTestResult{
+			Error: fmt.Sprintf("invalid gateway_url: %v", err),
+		}
+	}
+	base, err := url.Parse(baseURL)
 	if err != nil {
 		return models.RouteTestResult{
 			Error: fmt.Sprintf("invalid gateway_url: %v", err),
 		}
 	}
 
-	fullURL, err := url.Parse(strings.TrimRight(gatewayURL, "/") + parsedPath.Path)
+	fullURL, err := url.Parse(baseURL + parsedPath.Path)
 	if err != nil || fullURL.Scheme != base.Scheme || fullURL.Host != base.Host || fullURL.User != nil {
 		return models.RouteTestResult{
 			Error: "failed to construct target URL",

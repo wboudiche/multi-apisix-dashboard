@@ -104,6 +104,7 @@ func NewNodeHandler(nodeService *services.NodeService, instanceService instanceG
 		guard: services.NodeGuard{
 			AllowLoopback:  cfg.Node.AllowLoopback,
 			TestTimeoutSec: cfg.Node.TestTimeoutSec,
+			BlockedCIDRs:   cfg.Node.BlockedCIDRs,
 		},
 		statusCache: statusCache,
 		poller:      poller,
@@ -182,13 +183,13 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		return
 	}
 
-	if err := services.ValidateNodeURL(req.ControlAPIURL, h.guard.AllowLoopback); err != nil {
+	if err := h.guard.ValidateURL(req.ControlAPIURL); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid control API URL: " + err.Error()})
 		return
 	}
 
 	if req.GatewayURL != "" {
-		if err := services.ValidateNodeURL(req.GatewayURL, h.guard.AllowLoopback); err != nil {
+		if err := h.guard.ValidateURL(req.GatewayURL); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid gateway URL: " + err.Error()})
 			return
 		}
@@ -287,13 +288,13 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 		return
 	}
 
-	if err := services.ValidateNodeURL(req.ControlAPIURL, h.guard.AllowLoopback); err != nil {
+	if err := h.guard.ValidateURL(req.ControlAPIURL); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid control API URL: " + err.Error()})
 		return
 	}
 
 	if req.GatewayURL != "" {
-		if err := services.ValidateNodeURL(req.GatewayURL, h.guard.AllowLoopback); err != nil {
+		if err := h.guard.ValidateURL(req.GatewayURL); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid gateway URL: " + err.Error()})
 			return
 		}

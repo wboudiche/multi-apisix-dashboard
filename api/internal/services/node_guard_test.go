@@ -168,7 +168,7 @@ func TestIsBlockedIP_LinkLocal(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.ip, func(t *testing.T) {
 			ip := mustParseIP(tt.ip)
-			blocked := isBlockedIP(ip, false)
+			blocked := isBlockedNodeIP(ip, false, nil)
 			if blocked != tt.blocked {
 				t.Errorf("IP %s: expected blocked=%v, got %v", tt.ip, tt.blocked, blocked)
 			}
