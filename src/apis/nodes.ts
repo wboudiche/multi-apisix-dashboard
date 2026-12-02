@@ -26,6 +26,8 @@ export type ConfigSyncState = 'unknown' | 'in_sync' | 'drift_pending' | 'drift' 
 export type GatewayState = 'up' | 'down' | 'tls_error' | 'not_configured' | 'unknown';
 export type PluginSyncState = 'same' | 'different' | 'na' | 'unknown';
 export type ClusterHealth = 'absent' | 'unknown' | 'critical' | 'degraded' | 'healthy';
+export type ConfigResourceType = 'routes' | 'services' | 'upstreams';
+export type ConfigDiff = { ids: string[]; total: number };
 
 export type Node = {
   id: string;
@@ -66,6 +68,12 @@ export type NodeStatusCache = {
     max_index_upstreams: number;
     behind?: boolean;
     ahead?: boolean;
+    /**
+     * Per type, the ids the node holds otherwise than the reference: the
+     * first (at most 20, those the reference still holds first) and how many
+     * in all. Absent for a type that does not differ.
+     */
+    diff?: Partial<Record<ConfigResourceType, ConfigDiff>>;
   };
   plugins: {
     state: PluginSyncState;

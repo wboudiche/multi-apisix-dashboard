@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { Badge, Box, Button, Divider, Drawer, Group, ScrollArea, Stack, Text, ThemeIcon } from '@mantine/core';
+import { Badge, Box, Button, Code, Divider, Drawer, Group, ScrollArea, Stack, Text, ThemeIcon } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
@@ -23,7 +23,7 @@ import type { TFunction } from 'i18next';
 import { useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
-import type { GatewayState, NodeWithStatus, PluginSyncState } from '@/apis/nodes';
+import type { ConfigDiff, ConfigSyncState, GatewayState, NodeWithStatus, PluginSyncState } from '@/apis/nodes';
 import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
 import { usePermission } from '@/hooks/usePermission';
@@ -79,6 +79,49 @@ const KeyValue = ({ label, value }: { label: string; value: React.ReactNode }) =
   </Group>
 );
 
+/**
+ * One resource type's sync: its state, the highest revision the node holds,
+ * and the ids that differ from the reference (spec v3.1 §3.7), so the
+ * operator sees which resources a node is missing rather than a number.
+ */
+export const TypeSync = ({
+  state,
+  maxIndex,
+  diff,
+}: {
+  state: ConfigSyncState;
+  maxIndex: number;
+  diff?: ConfigDiff;
+}) => {
+  const { t } = useTranslation();
+  const more = diff ? diff.total - diff.ids.length : 0;
+  return (
+    <Stack gap={4}>
+      <Group gap="xs">
+        <ConfigSyncBadge state={state} />
+        <Text size="sm" c="dimmed">
+          {t('nodes.drawer.maxRevision', { index: maxIndex })}
+        </Text>
+      </Group>
+      {diff && diff.total > 0 && (
+        <Group gap={4} data-testid="node-config-diff">
+          <Text size="xs" c="dimmed">
+            {t('nodes.drawer.differing', { total: diff.total })}
+          </Text>
+          {diff.ids.map((id) => (
+            <Code key={id}>{id}</Code>
+          ))}
+          {more > 0 && (
+            <Text size="xs" c="dimmed">
+              {t('nodes.drawer.differingMore', { count: more })}
+            </Text>
+          )}
+        </Group>
+      )}
+    </Stack>
+  );
+};
+
 export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
   const { t } = useTranslation();
   const { isSuperAdmin } = usePermission();
@@ -88,15 +131,23 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
 
   if (!node) return null;
 
-  // A node in drift: which route did not propagate is for the operator to
-  // try, so this opens the instance's route list with the next route test
-  // preset to all nodes (spec v3.0 §7). It switches to the node's instance
-  // first, since the route list reads the current one.
+  // A node in drift: this opens the route that differs - or the instance's
+  // route list when only a service or an upstream does - with the next route
+  // test preset to all nodes (spec v3.0 §7). It switches to the node's
+  // instance first, since the route pages read the current one.
   const testPropagation = () => {
     setRouteTestPreset({ instanceId: node.instance_id, target: { type: 'all_nodes' } });
     setCurrentInstanceId(node.instance_id);
     onClose();
-    navigate({ to: '/routes' });
+    // The first differing route the reference still holds comes first in the
+    // list: open it. With no route differing (a service or an upstream
+    // drifted), the route list lets the operator pick one.
+    const route = node.status?.config.diff?.routes?.ids[0];
+    if (route) {
+      navigate({ to: '/routes/detail/$id', params: { id: route } });
+    } else {
+      navigate({ to: '/routes' });
+    }
   };
 
   return (
@@ -239,34 +290,31 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                   <KeyValue
                     label={t('nodes.drawer.routes')}
                     value={
-                      <Group gap="xs">
-                        <ConfigSyncBadge state={node.status.config.routes_state} />
-                        <Text size="sm" c="dimmed">
-                          (max: {node.status.config.max_index_routes})
-                        </Text>
-                      </Group>
+                      <TypeSync
+                        state={node.status.config.routes_state}
+                        maxIndex={node.status.config.max_index_routes}
+                        diff={node.status.config.diff?.routes}
+                      />
                     }
                   />
                   <KeyValue
                     label={t('nodes.drawer.services')}
                     value={
-                      <Group gap="xs">
-                        <ConfigSyncBadge state={node.status.config.services_state} />
-                        <Text size="sm" c="dimmed">
-                          (max: {node.status.config.max_index_services})
-                        </Text>
-                      </Group>
+                      <TypeSync
+                        state={node.status.config.services_state}
+                        maxIndex={node.status.config.max_index_services}
+                        diff={node.status.config.diff?.services}
+                      />
                     }
                   />
                   <KeyValue
                     label={t('nodes.drawer.upstreams')}
                     value={
-                      <Group gap="xs">
-                        <ConfigSyncBadge state={node.status.config.upstreams_state} />
-                        <Text size="sm" c="dimmed">
-                          (max: {node.status.config.max_index_upstreams})
-                        </Text>
-                      </Group>
+                      <TypeSync
+                        state={node.status.config.upstreams_state}
+                        maxIndex={node.status.config.max_index_upstreams}
+                        diff={node.status.config.diff?.upstreams}
+                      />
                     }
                   />
                   {node.status.config.drift_types && node.status.config.drift_types.length > 0 && (
