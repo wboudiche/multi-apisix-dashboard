@@ -2,6 +2,7 @@
 
 **Version** : 3.0 (finale post-revue) · **Date** : 2026-10-11 · **Statut** : Validée pour implémentation · **Périmètre** : backend Go (`api/`) + frontend React (`src/`) + tests
 **Amendé** : 2026-11-27 · **Retrait de la supervision des backends** (décision produit — voir « Changements post-v3.0 » et §3.6)
+**Amendé** : 2026-12-02 · **Alignement sur le code** : lecture du cluster par instance, test de route sur un nœud, `cluster_reason`, cache d'un nœud désactivé, champs non prévus (voir « Changements post-v3.0 »)
 
 Cette version reprend la spec v2.1 et intègre **tous les points valides de la revue technique du 2026-10-09**. Les corrections majeures portent sur : l'alignement avec les champs existants (`control_api_url`, `gateway_url`), la séparation des états CP/cluster via `cluster_health`, le RBAC verrouillé à `super_admin`, la sémantique durcie de `critical`, le calcul serveur du rappel de désactivation, et la validation des contraintes réseau (loopback, e2e).
 
@@ -33,6 +34,12 @@ Cette version reprend la spec v2.1 et intègre **tous les points valides de la r
 | --- | --- | --- |
 | **Retrait de la supervision des backends** | La santé des upstreams **par nœud** (colonne « Backends », états `measured\|not_measured\|not_configured`, lecture de `/v1/healthcheck` dans le cycle de poll) est **supprimée** : le poller n'appelle plus `/v1/healthcheck` pour les backends, le champ `Health` a disparu du `NodeStatusCache` (`backends_state/healthy/total` inclus), et les colonnes/sections « Backends » ont été retirées des vues (Overview, onglet Nodes, drawer). Les autres supervisions restent intactes : State, Gateway, Config, Plugins, Cluster Health. La santé des upstreams reste supervisée **ailleurs** : page Upstreams (#281, Control API de l'**instance**) et test de route réel par nœud (phase 4). Voir §3.6, §3.8, §5.6, §6 | 2026-10-16 |
 | **Affichage public du type d'instance** | Colonne « Instance type » dans l'Overview et la liste des instances : `standard` s'affiche **« Standard »**, `decoupled` s'affiche **« Multi-Node »** (libellé public ; l'option du formulaire devient « Multi-node (Decoupled) »). Sémantique §3.7 inchangée — affichage seulement | 2026-10-15 |
+| **Lecture du cluster par instance** | Nouvel endpoint **`GET /instances/:id/cluster`**, ouvert à **tout rôle sur l'instance** : `cluster_health`, `cluster_reason`, compteurs et, par nœud, les états seulement — **jamais d'adresse ni de `last_error`**. La lecture « via l'Overview » ne suffisait pas : le contenu de `/overview` est le même pour tous les utilisateurs (#330), il montrait donc les nœuds de toutes les instances à tous. Voir §5.2, §5.3, §6.9 | 2026-12-02 |
+| **Test de route sur un nœud** | La cible `node` est ouverte à **quiconque peut tester la route** (`mayWriteRoutes`), pour que les développeurs diagnostiquent une propagation. `all_nodes` reste réservé à `super_admin`. Voir §5.3, §7 | 2026-12-02 |
+| **`cluster_reason`** | Code de la raison d'un cluster `critical` ou `degraded` : `no_traffic`, `node_down`, `drift`. Émis par `/instances/health`, l'Overview et `/cluster`. Voir §3.4, §5.6 | 2026-12-02 |
+| **Cache d'un nœud désactivé** | Le dernier statut connu est **conservé** (affiché en grisé) au lieu d'être purgé ; `last_check_at` n'est pas mis à jour, pour qu'un vieil état ne paraisse pas récent. Voir §3.1 | 2026-12-02 |
+| **Nœud créé désactivé** | `disabled_at` est posé **dès la création** quand `enabled=false`, sinon le rappel ne se déclencherait jamais. Voir §3.1, §4 | 2026-12-02 |
+| **Champs non prévus** | `Node.tags` (liste libre, optionnelle) et `NODE_TEST_TIMEOUT_SEC` (timeout du test de connexion manuel, défaut 10 s). Voir §4, §9 | 2026-12-02 |
 | **Ordre d'affichage stable** | Les instances et les nœuds sont renvoyés triés par `created_at` **décroissant** (le plus récent d'abord, dates inconnues en fin, id en départage) : l'ordre ne dépend plus de l'itération aléatoire des maps etcd Go | 2026-10-14 |
 
 
@@ -56,9 +63,9 @@ Le dashboard gère des « instances » définies comme **une Admin API + une cl�
 2. CRUD déclaratif et manuel, avec test de connexion à l'enregistrement.
 3. Polling périodique en lecture seule : joignabilité de la Control API, sonde de trafic optionnelle sur la gateway, **synchronisation de config contre référence CP (Admin API)**, empreinte des plugins. *(La santé des backends a été retirée post-v3.0, voir §3.6.)*
 4. États explicites (`unknown`, `healthy`, `degraded`, `unreachable`, `disabled`) et **état de cluster séparé** (`cluster_health`) qui alimente une vue agrégée.
-5. Page Nodes (`super_admin` seul), indicateur agrégé visible dans Overview (tous rôles), pastille à trois couleurs.
+5. Page Nodes (`super_admin` seul), états du cluster lisibles par tout rôle sur l'instance (`/cluster`, sans adresses), pastille à trois couleurs.
 6. Traçabilité des désactivations : date enregistrée et **rappel calculé serveur** si un nœud reste désactivé trop longtemps.
-7. RBAC verrouillé à `super_admin`.
+7. Gestion des nœuds (fiches avec adresses, écriture) réservée à `super_admin`.
 8. Phase 4 : test de route par nœud ou sur tous les nœuds.
 
 ### Non-objectifs
@@ -79,14 +86,14 @@ Cette section est la source de vérité pour le backend, l'UI et la documentatio
 
 Un nœud `enabled=false` :
 
-- n'est **pas sondé** (aucune requête sortante) et son statut en cache est purgé ;
+- n'est **pas sondé** (aucune requête sortante). Son dernier statut connu reste en cache et s'affiche en grisé ; son état passe à `disabled` et `last_check_at` n'est **pas** mis à jour (amendé 2026-12-02) ;
 - n'est **pas compté** dans `nodes_active_count` ni dans les agrégats de santé ;
 - est **exclu** de la comparaison de config, de l'empreinte plugins et des cibles de test (spécifique comme « all nodes ») : il faut le réactiver pour le cibler ;
 - reste visible (grisé, état `disabled`), modifiable et supprimable.
 
 **Traçabilité de la désactivation** :
 
-- Le passage `enabled: true → false` horodate le nœud (`disabled_at`, voir 4). Le retour à `true` efface ce champ (`null`).
+- Le passage `enabled: true → false` horodate le nœud (`disabled_at`, voir 4). Le retour à `true` efface ce champ (`null`). Un nœud **créé** avec `enabled=false` est horodaté à sa création (amendé 2026-12-02).
 - **Compteur dans l'indicateur de l'instance** : la liste des instances et l'en-tête affichent les nœuds désactivés à part, via `node_disabled_count` — par exemple « ● Connecté · 3/4 nœuds · 1 désactivé ». Un cluster entièrement sain mais avec des nœuds désactivés reste vert : la désactivation est un acte déclaré, pas une panne. **Ce champ est émis dès qu'il est > 0**, même si tous les nœuds sont désactivés (`nodes_active_count=0`).
 - **Rappel visuel d'oubli** : au-delà de `NODE_DISABLED_REMINDER_DAYS` jours de désactivation (défaut 7), **le serveur renvoie `disabled_reminder: true`** pour ce nœud. Le frontend affiche alors une icône + texte « désactivé depuis X jours » (style avertissement) dans la table des nœuds et dans le compteur de l'instance. Ce rappel est **informatif** : il ne change ni l'état du nœud (`disabled`) ni celui du cluster, et ne génère aucune notification externe. Le calcul de la durée est fait côté serveur (pas de "fausse date" en test frontend).
 
@@ -125,6 +132,14 @@ Ces définitions sont reprises mot pour mot dans les tooltips de l'UI et dans `d
 | `critical` | Aucun nœud dont **le canal trafic est `up`**. Pour un nœud sans `gateway_url`, on retombe sur son état global (`healthy` compte). Définition durcie (revue §5) |
 | `degraded` | Au moins un nœud `degraded` ou `unreachable`, ou au moins une dérive de config **confirmée** (`drift`, pas `drift_pending`) |
 | `healthy` | Sinon |
+
+**`cluster_reason`** (amendé 2026-12-02) : code de la raison, émis seulement pour `critical` et `degraded` :
+
+| `cluster_reason` | Quand |
+| --- | --- |
+| `no_traffic` | `critical` : aucun nœud actif n'a son canal trafic `up` |
+| `node_down` | `degraded` : au moins un nœud `degraded` ou `unreachable` (prioritaire sur `drift` quand les deux tiennent) |
+| `drift` | `degraded` : tous les nœuds répondent, mais au moins un a une dérive confirmée |
 
 **Statut de l'instance affiché** (`instance.status` reste l'enum existant `Connected|Disconnected|Unknown`, inchangé) :
 
@@ -213,7 +228,7 @@ Le dashboard ne peut pas détecter l'architecture d'une gateway (analyse confirm
 - **Formulaire Add/Edit Instance** : sélecteur « Deployment type : Standard / Decoupled ». En `decoupled`, l'aide contextuelle précise que `admin_api_url` doit pointer sur le **Control Plane** du cluster.
 - **Liste des instances** : seul le CP apparaît (c'est une instance comme les autres), avec un badge « decoupled ». **Les DPs n'apparaissent jamais dans cette liste** — ils ne sont pas des instances.
 - **Onglet Nodes** : visible uniquement pour les instances `decoupled` **et uniquement pour `super_admin`** (sur une instance `standard`, l'onglet est absent ; l'API renvoie 400 `nodes_require_decoupled` si l'on tente d'y déclarer un nœud). C'est la seule différence de comportement entre les deux types : le type ne change rien au proxy, à l'ownership.
-- **Overview** : les nœuds supervisés sont affichés **regroupés sous leur CP** (ligne CP + sous-lignes nœuds, ou colonne « Cluster Nodes » détaillée), **visibles par tous les rôles** (y compris `viewer`). Une instance `standard` n'a pas de groupe de nœuds.
+- **Overview** : les nœuds supervisés sont affichés **regroupés sous leur CP** (ligne CP + sous-lignes nœuds, ou colonne « Cluster Nodes » détaillée), visibles par le `super_admin` ; tout autre rôle voit les états des nœuds de **son instance courante** via `/cluster` (amendé 2026-12-02, §5.3). Une instance `standard` n'a pas de groupe de nœuds.
 
 ### 3.8 Champs Instance existants et leur rôle en mode decoupled (NOUVEAU §, revue §1)
 
@@ -250,7 +265,8 @@ La santé des upstreams est lue **directement sur la Control API de l'instance**
 | `control_api_url` | string | Requis, http/https, **unique par instance après normalisation** (409 `duplicate_node_url`) |
 | `gateway_url` | string | Optionnel, http/https. Active le canal de trafic et, en phase 4, le test de route |
 | `enabled` | bool | Défaut `true`, sémantique en 3.1 |
-| `disabled_at` | timestamp \| null | Posé au passage `true → false`, effacé (`null`) au retour à `true`. Non modifiable par l'API (champ géré par le backend). **Écrit dans la même transaction etcd que l'unicité** (revue mineurs : évite race condition) |
+| `tags` | string[] | Optionnel, libre, sans effet sur la supervision (amendé 2026-12-02) |
+| `disabled_at` | timestamp \| null | Posé au passage `true → false` **ou à la création si `enabled=false`**, effacé (`null`) au retour à `true`. Non modifiable par l'API (champ géré par le backend). **Écrit dans la même transaction etcd que l'unicité** (revue mineurs : évite race condition) |
 | `created_at`, `updated_at` | timestamp |  |
 
 Contraintes :
@@ -296,25 +312,28 @@ Un cluster = une Instance existante de type `decoupled` (le CP) + ses Nodes. Own
 - `PUT /instances/:id/nodes/:nodeId` : mise à jour ; re-test et reset du statut si une URL change ; gestion de `disabled_at` si `enabled` change
 - `DELETE /instances/:id/nodes/:nodeId` : suppression, purge du cache
 - `POST /instances/:id/nodes/:nodeId/test` : test de connexion manuel
+- `GET /instances/:id/cluster` (amendé 2026-12-02) : **tout rôle sur l'instance**. `cluster_health`, `cluster_reason`, compteurs, et par nœud : `id`, nom, état et raison, canal trafic, état de config global et par type, types en dérive, plugins, `last_check_at`, `disabled_at`, `disabled_reminder`. **Aucune adresse, aucun `last_error`.** Lit le cache du poller : aucune sonde dans la requête
 
 Tout `nodeId` est vérifié contre `:id` : un nœud d'une autre instance renvoie 404.
 
 ### 5.3 RBAC et visibilité (VERROUILLÉ vs v2.1, revue §2)
 
-**Règle R1** : les nœuds requièrent **`super_admin` uniquement**, en lecture comme en écriture. Ce niveau est déjà celui requis pour modifier une instance (`handlers/instance.go:343` refuse tout autre rôle). Plus d'hypothèse `instance_admin+`, plus de question ouverte.
+**Règle R1** : la **gestion** des nœuds (fiches avec adresses, création, modification, suppression, test de connexion) requiert **`super_admin` uniquement**. Les **états** se lisent par instance via `/cluster` (amendé 2026-12-02). Ce niveau est déjà celui requis pour modifier une instance (`handlers/instance.go:343` refuse tout autre rôle). Plus d'hypothèse `instance_admin+`, plus de question ouverte.
 
 | Action | Rôle requis |
 | --- | --- |
-| **Toute action sur les nœuds** (lire, créer, modifier, supprimer, tester) | **`super_admin` uniquement** |
-| Voir les nœuds dans l'Overview (agrégat, pas de détail) | Tous rôles (via `/instances/health` existant) |
-| Test de route par nœud (phase 4) | `super_admin` (aligné sur la gestion des nœuds) |
+| **Gérer les nœuds** (lire les fiches avec adresses, créer, modifier, supprimer, tester la connexion) | **`super_admin` uniquement** |
+| Lire les états du cluster et des nœuds d'une instance (`GET /instances/:id/cluster`) | **Tout rôle sur cette instance** (amendé 2026-12-02) |
+| Voir les nœuds dans l'Overview (agrégat, pas de détail) | `super_admin` ; les autres rôles passent par `/cluster` pour leur instance courante, car `/overview` est commun à tous les utilisateurs (#330) |
+| Test de route sur **un nœud** (phase 4) | Quiconque peut tester la route (`mayWriteRoutes`) (amendé 2026-12-02) |
+| Test de route sur **`all_nodes`** (phase 4) | `super_admin` |
 
-**Visibilité des champs** : les URLs internes (`control_api_url`, `gateway_url`) et `last_error` révèlent la topologie réseau. Ils sont renvoyés aux `super_admin` uniquement. L'Overview (tous rôles) affiche l'agrégat sans URLs.
+**Visibilité des champs** : les URLs internes (`control_api_url`, `gateway_url`) et `last_error` révèlent la topologie réseau. Ils sont renvoyés aux `super_admin` uniquement. **`/cluster`** est routé derrière le middleware `rbac`, qui vérifie le rôle sur l'instance de l'en-tête `X-Instance-ID` : pour tout autre rôle que `super_admin`, l'`:id` du chemin doit être égal à cet en-tête, sinon 400 (sans quoi un viewer d'une instance lirait n'importe quelle autre). L'Overview (tous rôles) affiche l'agrégat sans URLs.
 
 **Conséquence UI** (revue §2) :
 
 - `/instances` fait partie de `SUPER_ADMIN_ONLY` (`src/hooks/usePermission.ts:40`). Un viewer ne verra jamais l'onglet Nodes.
-- Les nœuds sont visibles dans **l'Overview** (accessible à tous) sous forme agrégée (compteurs, pastilles), sans URLs ni détails techniques.
+- Les états des nœuds sont lisibles par tout rôle sur l'instance via **`/cluster`** (compteurs, pastilles), sans URLs ni détails techniques. L'Overview ne les porte que pour le `super_admin`, car son contenu est commun à tous les utilisateurs (amendé 2026-12-02).
 
 ### 5.4 Sécurité réseau (règles non négociables)
 
@@ -348,7 +367,7 @@ Les mêmes validations s'exécutent à l'écriture (retour 400 explicite) **et**
 
 ### 5.6 Impact sur l'existant
 
-- `InstanceResponse` et `InstanceHealth` : ajout de **`nodes_active_count`** (renommé, revue mineurs), `node_disabled_count`, `nodes_healthy`, `nodes_degraded`, `nodes_unreachable`, `nodes_unknown` et **`cluster_health`** (nouveau champ séparé). Ces champs sont **toujours émis** si l'instance est `decoupled`, même si `nodes_active_count=0` (revue §7). `node_disabled_count` est émis dès qu'il est > 0. Ils sont lus depuis le cache du poller : **aucune sonde synchrone** dans `GET /instances/health`, donc aucune surcharge du refresh de 30 s de l'overview.
+- `InstanceResponse` et `InstanceHealth` : ajout de **`nodes_active_count`** (renommé, revue mineurs), `node_disabled_count`, `nodes_healthy`, `nodes_degraded`, `nodes_unreachable`, `nodes_unknown` et **`cluster_health`** (nouveau champ séparé), accompagné de **`cluster_reason`** (amendé 2026-12-02, §3.4). Le calcul est fait en un seul endroit (`services.SummarizeCluster`), partagé par `/instances/health`, l'Overview et `/cluster`. Ces champs sont **toujours émis** si l'instance est `decoupled`, même si `nodes_active_count=0` (revue §7). `node_disabled_count` est émis dès qu'il est > 0. Ils sont lus depuis le cache du poller : **aucune sonde synchrone** dans `GET /instances/health`, donc aucune surcharge du refresh de 30 s de l'overview.
 - **`instance.status` reste l'enum existant** `Connected|Disconnected|Unknown` (inchangé, revue §4). C'est `cluster_health` qui porte `healthy|degraded|critical|unknown|absent`. Pas de casse des filtres, de `healthReason` (#340) ni des consommateurs existants.
 - **Santé des upstreams** (#281, revue §1) — **corrigé post-v3.0** : implémenté par une **lecture directe** de la Control API de l'instance (`instance.control_api_url`, `handlers/upstream_health.go`, cache local de 3 s), indépendamment du cache du poller — qui ne porte plus de données de backends depuis le retrait de la supervision des backends (§3.6). En mode `decoupled` (instance = CP), ce badge reste vide si le CP n'expose pas de checkers ; la lecture de bout en bout passe alors par le test de route par nœud.
 - Suppression d'une instance : cascade sur `/nodes/<instanceID>/*` et purge du cache.
@@ -377,9 +396,9 @@ Fichiers : `src/apis/nodes.ts`, `src/routes/instances/nodes/...` (ou onglet), `s
 
 7. **Tooltips** : sens de « reachable » (3.3) et limites de `in_sync` (3.5).
 
-8. **Permissions** : `usePermission()` ; **`super_admin` seul** voit l'onglet Nodes et peut gérer les nœuds. Tous rôles voient les nœuds dans l'Overview (agrégat).
+8. **Permissions** : `usePermission()` ; **`super_admin` seul** voit l'onglet Nodes et peut gérer les nœuds. Tout rôle sur une instance voit les états de ses nœuds via `/cluster` (amendé 2026-12-02).
 
-9. **Overview** : c'est la vue de **supervision** accessible à tous les rôles — pour chaque instance `decoupled`, le CP est affiché avec ses nœuds **regroupés sous lui** (ligne CP expandable, ou colonne « Cluster Nodes » détaillée : « 2/3 sains ⚠ · 1 désactivé » avec lien vers l'onglet Nodes si `super_admin`). Les instances `standard` restent des lignes simples. Les nœuds ne sont jamais présentés comme des instances autonomes.
+9. **Overview** : vue de **supervision**. Pour le `super_admin`, pour chaque instance `decoupled`, le CP est affiché avec ses nœuds **regroupés sous lui** (ligne CP expandable, ou colonne « Cluster Nodes » détaillée : « 2/3 sains ⚠ · 1 désactivé » avec lien vers l'onglet Nodes si `super_admin`). Les instances `standard` restent des lignes simples. Les nœuds ne sont jamais présentés comme des instances autonomes.
 
 ### i18n (contrainte stricte du repo)
 
@@ -402,7 +421,7 @@ Quand `target` est présent, la réponse est **toujours** un objet `{ results: [
 **Règles** :
 
 1. Le `node_id` doit appartenir à l'instance de la route testée et être `enabled` ; sinon **409 `node_disabled`** (revue §9, pas 404 : le nœud existe).
-2. RBAC : `super_admin` uniquement (aligné sur la gestion des nœuds, revue §2).
+2. RBAC (amendé 2026-12-02) : `instance` et `node` sont ouverts à quiconque peut tester la route (`mayWriteRoutes`) ; **`all_nodes` est réservé à `super_admin`** (403 pour les autres rôles).
 3. `all_nodes` n'accepte que `GET`, `HEAD` et `OPTIONS` ; sinon 400 `unsafe_method_for_all_nodes` (un POST ou DELETE serait exécuté N fois). Un nœud unique accepte les méthodes du test actuel.
 4. L'URL de base provient du `gateway_url` stocké et passe par `node_guard.go` ; la construction de la requête (Host, headers, corps) réutilise celle de `route_test_handler.go`, seule l'URL de base change.
 5. Fan-out parallèle à concurrence bornée, timeout par nœud, corps limité. Les nœuds sans `gateway_url` apparaissent en `skipped_reason: no_gateway_url`.
@@ -427,6 +446,7 @@ Quand `target` est présent, la réponse est **toujours** un objet `{ results: [
 | `NODE_SYNC_INTERVAL` | `60s` | Fetch des listes pour la dérive |
 | `NODE_SCHEMA_INTERVAL` | `5m` | Empreinte plugins |
 | `NODE_POLL_TIMEOUT` | `3s` | Timeout par requête |
+| `NODE_TEST_TIMEOUT_SEC` | `10` | Timeout du test de connexion manuel d'un nœud (amendé 2026-12-02) |
 | `NODE_POLL_CONCURRENCY` | `10` | Nœuds sondés en parallèle |
 | `NODE_MAX_BODY_BYTES` | `8MiB` | Limite de réponse |
 | `NODE_DRIFT_CONFIRMATIONS` | `2` | Cycles avant `drift` |
@@ -472,7 +492,7 @@ Toutes ces variables sont lues par `internal/config` (pattern env-driven existan
 ## 12. Critères d'acceptation
 
 1. L'opérateur enregistre un CP en choisissant le type **Decoupled** dans le formulaire d'instance, puis ajoute 3 nœuds depuis l'onglet Nodes (onglet absent et API refusée sur une instance `standard`). **Seul `super_admin` voit l'onglet.**
-1bis. La liste des instances n'affiche que le CP (badge « decoupled ») — jamais les DPs ; l'Overview affiche les nœuds groupés sous leur CP, **accessible à tous les rôles** ; une instance existante sans type se comporte en `standard`.
+1bis. La liste des instances n'affiche que le CP (badge « decoupled ») — jamais les DPs ; l'Overview affiche les nœuds groupés sous leur CP, pour le `super_admin`, et les autres rôles lisent les états de leur instance via `/cluster` (amendé 2026-12-02) ; une instance existante sans type se comporte en `standard`.
 2. Avant le premier cycle, les nœuds sont `unknown` et `cluster_health=unknown` (pas de dégradation).
 3. Un DP arrêté passe `unreachable` en un cycle maximum sans casser la liste ; `cluster_health` passe `degraded` (orange), puis `critical` si **aucun nœud n'a son canal trafic `up`** (définition durcie).
 4. Avec `gateway_url` renseigné, un port gateway coupé et une Control API vivante donnent `degraded` avec la raison `gateway_down`. Une erreur TLS donne `tls_error`.
@@ -482,9 +502,9 @@ Toutes ces variables sont lues par `internal/config` (pattern env-driven existan
 8. **États par type** : un nœud avec `routes: drift`, `services: in_sync`, `upstreams: in_sync` a un état global `drift` (règle de cumul). Le drawer détaille les trois types.
 9. Une réponse au-delà de la limite donne `too_large`, jamais une erreur de parsing.
 10. **La création du (N+1)ᵉ nœud au-delà de `NODE_MAX_PER_INSTANCE` renvoie 409 `node_limit_reached` ; la limite se règle par la configuration backend, sans changement de code.**
-11. **RBAC verrouillé** : seul `super_admin` peut gérer les nœuds (lecture et écriture). Un viewer voit les nœuds dans l'Overview (agrégat), pas l'onglet Nodes.
+11. **RBAC** : seul `super_admin` peut gérer les nœuds et voir leurs adresses. Un viewer de l'instance lit `/cluster` (états, sans adresse ni `last_error`) et ne voit pas l'onglet Nodes ; un utilisateur sans rôle sur l'instance reçoit 403 ; un `:id` différent de `X-Instance-ID` reçoit 400.
 12. Aucune requête non-GET ne part vers une Control API ; les adresses de métadonnées cloud et le DNS rebinding sont bloqués (tests). **`NODE_ALLOW_LOOPBACK=true` permet 127.0.0.1 en e2e.**
-13. Phase 4 : un `all_nodes` renvoie un tableau avec un résultat par nœud, refuse les méthodes non sûres, et un `node_id` désactivé renvoie **409 `node_disabled`** (revue §9).
+13. Phase 4 : un développeur teste une route sur un nœud ; un `all_nodes` renvoie un tableau avec un résultat par nœud, refuse les méthodes non sûres et est réservé à `super_admin` ; un `node_id` désactivé renvoie **409 `node_disabled`** (revue §9).
 14. Suite verte : `go test -C api ./...`, `pnpm test`, `pnpm lint`, e2e `nodes.spec.ts`.
 
 ## 13. Questions ouvertes (RÉSOLUES vs v2.1)
@@ -492,7 +512,7 @@ Toutes ces variables sont lues par `internal/config` (pattern env-driven existan
 1. **Référence CP** : ✅ **VALIDÉE et INCLUSE en phase 2** (revue §10, spike validé). Les `modifiedIndex` de l'Admin API et de la Control API sont égaux pour une même ressource. Mécanisme principal de détection de drift.
 2. **Chemin de la sonde de trafic** : la racine `/` suffit-elle, ou faut-il un champ `gateway_probe_path` pour les opérateurs ayant une route de health dédiée ? → À décider en phase 2 selon les retours.
 3. **TLS interne** : faut-il supporter une CA personnalisée ou un `skip verify` par nœud ? → Reste ouvert pour extension future (hors v1).
-4. **Niveau de rôle exact** de R1 : ✅ **RÉSOLU** (revue §2). `super_admin` seul, confirmé dans le code (`handlers/instance.go:343`).
+4. **Niveau de rôle exact** de R1 : ✅ **RÉSOLU** (revue §2). `super_admin` seul pour la gestion des nœuds, confirmé dans le code (`handlers/instance.go:343`). *Amendé 2026-12-02 : lecture des états par tout rôle sur l'instance (`/cluster`) et test de route sur un nœud ouvert à qui peut tester la route.*
 5. **Dérive de config et `Degraded`** : l'orange sur dérive confirmée est-il souhaité en v1, ou faut-il d'abord en faire un simple avertissement ? → ✅ **DÉCIDÉ** : dérive confirmée dégrade le cluster (`cluster_health=degraded`), car c'est un problème opérationnel réel.
 6. **Multi-réplicas** : un cache par réplica suffit-il, ou faut-il un état partagé ? → ✅ **ACCEPTÉ** : cache par réplica suffit en v1, risque documenté (charge × N).
 
