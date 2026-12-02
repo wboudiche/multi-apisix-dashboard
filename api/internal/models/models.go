@@ -772,6 +772,13 @@ const (
 	ClusterReasonDrift ClusterReason = "drift"
 )
 
+// ConfigDiff is how one resource type of a node differs from the reference:
+// the first ids (at most 20, sorted) and how many differ in all.
+type ConfigDiff struct {
+	IDs   []string `json:"ids"`
+	Total int      `json:"total"`
+}
+
 // NodeStatusCache represents the cached status of a single node
 type NodeStatusCache struct {
 	State          NodeState `json:"state"`
@@ -799,6 +806,9 @@ type NodeStatusCache struct {
 		MaxIndexUpstreams int64           `json:"max_index_upstreams"`
 		Behind            bool            `json:"behind,omitempty"`
 		Ahead             bool            `json:"ahead,omitempty"`
+		// Diff lists, per resource type, the ids the node holds otherwise
+		// than the reference (spec v3.1 §3.7), for the super admin's drawer.
+		Diff map[string]ConfigDiff `json:"diff,omitempty"`
 	} `json:"config"`
 	Plugins struct {
 		State             PluginSyncState `json:"state"`

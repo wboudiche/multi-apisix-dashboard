@@ -103,11 +103,11 @@ func TestFetchFingerprint_ChunkedTooLarge(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if _, _, err := newTestPoller(t, 1024, 2).fetchFingerprint(context.Background(), server.URL, ""); !errors.Is(err, ErrTooLarge) {
+	if _, err := newTestPoller(t, 1024, 2).fetchRevMap(context.Background(), server.URL, ""); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("want ErrTooLarge, got %v", err)
 	}
-	if _, maxIndex, err := newTestPoller(t, 1<<20, 2).fetchFingerprint(context.Background(), server.URL, ""); err != nil || maxIndex != 199 {
-		t.Errorf("under the limit it must read whole: max %d, %v", maxIndex, err)
+	if list, err := newTestPoller(t, 1<<20, 2).fetchRevMap(context.Background(), server.URL, ""); err != nil || len(list) != 200 || list.maxRevision() != 199 {
+		t.Errorf("under the limit it must read whole: %d entries, %v", len(list), err)
 	}
 }
 
@@ -130,11 +130,11 @@ func TestFetchFingerprint_LargeListing(t *testing.T) {
 	}))
 	defer server.Close()
 
-	fp, maxIndex, err := newTestPoller(t, 64<<20, 2).fetchFingerprint(context.Background(), server.URL, "")
+	list, err := newTestPoller(t, 64<<20, 2).fetchRevMap(context.Background(), server.URL, "")
 	if err != nil {
 		t.Fatalf("a ~42 MiB listing must read under 64 MiB: %v", err)
 	}
-	if maxIndex != entries || fp == "" {
-		t.Errorf("max index %d, fingerprint %q", maxIndex, fp)
+	if len(list) != entries || list.maxRevision() != entries {
+		t.Errorf("%d entries, max revision %d", len(list), list.maxRevision())
 	}
 }

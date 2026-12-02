@@ -45,14 +45,19 @@ const maxSchemaBytes int64 = 8 << 20
 
 // NodePoller manages periodic polling of node status
 type NodePoller struct {
-	store       NodeStore
-	cfg         *config.Config
-	cache       *cache.NodeStatusCache
-	guard       NodeGuard
-	sem         chan struct{}
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	driftCycles sync.Map // map[instanceID/nodeID/type]int
+	store  NodeStore
+	cfg    *config.Config
+	cache  *cache.NodeStatusCache
+	guard  NodeGuard
+	sem    chan struct{}
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	// driftCounts holds, per "instance/node/type", how many consecutive syncs
+	// each settled key has differed (map[string]int); refPrev, per
+	// "instance/type", the reference listing of the previous sync (revMap),
+	// which tells a settled key from one still being written.
+	driftCounts sync.Map
+	refPrev     sync.Map
 
 	// mu guards polled: the set of instances that already have a polling
 	// goroutine. Instances are re-scanned periodically so one registered
@@ -161,6 +166,9 @@ func (p *NodePoller) ProbeNodeNow(ctx context.Context, instanceID string, node *
 	if !node.Enabled {
 		return
 	}
+	// A node created, moved or enabled again starts its drift counters over
+	// (spec v3.1 §3.7).
+	p.forgetDrift(instanceID, node.ID)
 	p.probeNode(ctx, instanceID, node)
 	// The sync and schema cycles cover the whole instance — a small superset
 	// of "this node", cheap at the node counts a cluster carries.
@@ -385,13 +393,13 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 
 	resourceTypes := []string{"routes", "services", "upstreams"}
 
-	// CP reference — the Admin API of the Control Plane, authenticated with
-	// the instance's admin key.
-	cpFingerprints := make(map[string]string, 3)
-	cpMaxes := make(map[string]int64, 3)
-	cpErrs := make(map[string]error, 3)
+	// CP reference - the Admin API of the Control Plane, authenticated with
+	// the instance's admin key, read once for all of the instance's nodes,
+	// and first, so a node read after it can only be ahead of it.
+	cpLists := make(map[string]revMap, len(resourceTypes))
+	cpErrs := make(map[string]error, len(resourceTypes))
 	for _, resourceType := range resourceTypes {
-		cpFingerprints[resourceType], cpMaxes[resourceType], cpErrs[resourceType] = p.fetchAdminList(ctx, instance, resourceType)
+		cpLists[resourceType], cpErrs[resourceType] = p.fetchAdminList(ctx, instance, resourceType)
 	}
 	if cpErrs["routes"] != nil {
 		log.Printf("[poller] %s: CP reference unavailable, falling back to inter-node comparison: %v", instanceID, cpErrs["routes"])
@@ -408,8 +416,12 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 		}
 	}
 
-	// Fetch every enabled node's fingerprints in parallel.
-	results := make(map[string]*nodeFPResult, len(enabled))
+	// Read every enabled node's listings in parallel.
+	type nodeLists struct {
+		lists map[string]revMap
+		errs  map[string]error
+	}
+	results := make(map[string]*nodeLists, len(enabled))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, node := range enabled {
@@ -418,13 +430,9 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 		go func(n *models.Node) {
 			defer wg.Done()
 			defer func() { <-p.sem }()
-			res := &nodeFPResult{
-				fingerprints: map[string]string{},
-				maxes:        map[string]int64{},
-				errs:         map[string]error{},
-			}
+			res := &nodeLists{lists: map[string]revMap{}, errs: map[string]error{}}
 			for _, resourceType := range resourceTypes {
-				res.fingerprints[resourceType], res.maxes[resourceType], res.errs[resourceType] = p.fetchControlList(ctx, n, resourceType)
+				res.lists[resourceType], res.errs[resourceType] = p.fetchControlList(ctx, n, resourceType)
 			}
 			mu.Lock()
 			results[n.ID] = res
@@ -433,122 +441,129 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 	}
 	wg.Wait()
 
-	for _, resourceType := range resourceTypes {
-		refFingerprint, refMax, refErr := cpFingerprints[resourceType], cpMaxes[resourceType], cpErrs[resourceType]
-		referenceIsCP := refErr == nil
+	type typeResult struct {
+		state     models.ConfigSyncState
+		max       int64
+		diff      models.ConfigDiff
+		cycles    int
+		behind    bool
+		ahead     bool
+		hasDiffer bool
+	}
+	perNode := make(map[string]map[string]typeResult, len(enabled))
+	for _, node := range enabled {
+		perNode[node.ID] = map[string]typeResult{}
+	}
 
-		// Inter-node fallback (spec v3.0 §3.5): the reference group is the
-		// largest group of nodes sharing the same fingerprint. On a tie the
-		// group with the highest max index wins, and the others get the
-		// behind/ahead index hints as a heuristic.
-		if !referenceIsCP {
-			refFingerprint, refMax, refErr = interNodeReference(results, enabled, resourceType)
+	for _, resourceType := range resourceTypes {
+		// The reference: the CP, or the largest group of nodes holding the
+		// same listing when the CP cannot be read (spec v3.1 §3.7).
+		ref, refErr := cpLists[resourceType], cpErrs[resourceType]
+		referenceIsCP := refErr == nil
+		if !referenceIsCP && !errors.Is(refErr, ErrTooLarge) {
+			var answered []revMap
+			for _, node := range enabled {
+				if res := results[node.ID]; res != nil && res.errs[resourceType] == nil {
+					answered = append(answered, res.lists[resourceType])
+				}
+			}
+			if group, ok := groupReference(answered); ok {
+				ref, refErr = group, nil
+			}
 		}
 
+		refKey := instanceID + "/" + resourceType
+		var prev revMap
+		if refErr == nil {
+			if v, ok := p.refPrev.Load(refKey); ok {
+				prev = v.(revMap)
+			}
+			p.refPrev.Store(refKey, ref)
+		}
+		refTop := ref.maxRevision()
+
 		for _, node := range enabled {
-			nodeFingerprint, nodeMax, nodeErr := "", int64(0), error(errors.New("node not probed"))
+			countKey := instanceID + "/" + node.ID + "/" + resourceType
+			nodeList, nodeErr := revMap(nil), error(errors.New("node not read"))
 			if res := results[node.ID]; res != nil {
-				nodeFingerprint, nodeMax, nodeErr = res.fingerprints[resourceType], res.maxes[resourceType], res.errs[resourceType]
+				nodeList, nodeErr = res.lists[resourceType], res.errs[resourceType]
 			}
+			r := typeResult{max: nodeList.maxRevision()}
 
-			var behind, ahead bool
-			if referenceIsCP {
-				behind = nodeMax < refMax
-				ahead = nodeMax > refMax
-			} else {
-				outOfGroup := nodeFingerprint != refFingerprint || nodeErr != nil
-				behind = outOfGroup && nodeMax < refMax
-				ahead = outOfGroup && nodeMax > refMax
+			switch {
+			case errors.Is(nodeErr, ErrTooLarge) || errors.Is(refErr, ErrTooLarge):
+				r.state = models.ConfigSyncTooLarge
+			case nodeErr != nil || refErr != nil:
+				r.state = models.ConfigSyncNA
+			default:
+				d := compareToReference(nodeList, ref, prev)
+				var prevCounts map[string]int
+				if v, ok := p.driftCounts.Load(countKey); ok {
+					prevCounts = v.(map[string]int)
+				}
+				state, counts, top := confirmDrift(prevCounts, d, p.cfg.Node.DriftConfirmations)
+				if len(counts) == 0 {
+					p.driftCounts.Delete(countKey)
+				} else {
+					p.driftCounts.Store(countKey, counts)
+				}
+				r.state, r.cycles = state, top
+				r.hasDiffer = len(d.differing) > 0
+				if r.hasDiffer {
+					r.diff = diffSummary(d, ref)
+					// Hints for the drawer: a node that differs while holding
+					// older revisions is behind, one holding newer ones ahead.
+					r.behind = r.max < refTop
+					r.ahead = r.max > refTop
+				}
 			}
-
-			state := p.calculateConfigSyncState(nodeFingerprint, refFingerprint, nodeErr, refErr, instanceID, node.ID, resourceType)
-			p.cache.Update(instanceID, node.ID, func(status *models.NodeStatusCache) {
-				switch resourceType {
-				case "routes":
-					status.Config.RoutesState = state
-					status.Config.MaxIndexRoutes = nodeMax
-				case "services":
-					status.Config.ServicesState = state
-					status.Config.MaxIndexServices = nodeMax
-				case "upstreams":
-					status.Config.UpstreamsState = state
-					status.Config.MaxIndexUpstreams = nodeMax
-				}
-				if behind {
-					status.Config.Behind = true
-				}
-				if ahead {
-					status.Config.Ahead = true
-				}
-			})
+			perNode[node.ID][resourceType] = r
 		}
 	}
 
-	// Cumulative rule (spec v3.0 §3.5): drift > drift_pending > too_large >
-	// unknown > na > in_sync — the worst state of the three types surfaces,
-	// and drift_types lists the types in confirmed drift.
+	// One update per node: the per-type states, their rollup (spec v3.0
+	// §3.5: drift > drift_pending > too_large > unknown > na > in_sync), the
+	// types in confirmed drift and the differing ids.
 	for _, node := range enabled {
+		types := perNode[node.ID]
 		p.cache.Update(instanceID, node.ID, func(status *models.NodeStatusCache) {
+			status.Config.RoutesState = types["routes"].state
+			status.Config.ServicesState = types["services"].state
+			status.Config.UpstreamsState = types["upstreams"].state
+			status.Config.MaxIndexRoutes = types["routes"].max
+			status.Config.MaxIndexServices = types["services"].max
+			status.Config.MaxIndexUpstreams = types["upstreams"].max
 			status.Config.State = p.cumulativeConfigState(status.Config.RoutesState, status.Config.ServicesState, status.Config.UpstreamsState)
 			status.Config.DriftTypes = nil
-			for resourceType, state := range map[string]models.ConfigSyncState{
-				"routes":    status.Config.RoutesState,
-				"services":  status.Config.ServicesState,
-				"upstreams": status.Config.UpstreamsState,
-			} {
-				if state == models.ConfigSyncDrift {
+			status.Config.Diff = nil
+			status.Config.DriftCycles = 0
+			status.Config.Behind, status.Config.Ahead = false, false
+			for _, resourceType := range resourceTypes {
+				r := types[resourceType]
+				if r.state == models.ConfigSyncDrift {
 					status.Config.DriftTypes = append(status.Config.DriftTypes, resourceType)
 				}
+				if r.hasDiffer {
+					if status.Config.Diff == nil {
+						status.Config.Diff = map[string]models.ConfigDiff{}
+					}
+					status.Config.Diff[resourceType] = r.diff
+				}
+				if r.cycles > status.Config.DriftCycles {
+					status.Config.DriftCycles = r.cycles
+				}
+				status.Config.Behind = status.Config.Behind || r.behind
+				status.Config.Ahead = status.Config.Ahead || r.ahead
 			}
 		})
 	}
 }
 
-// interNodeReference computes the reference fingerprint from the nodes
-// themselves: the largest group of nodes sharing the same fingerprint (ties
-// broken by the highest max index). It requires at least two enabled nodes —
-// a single node has nothing to be compared against, which stays na.
-func interNodeReference(results map[string]*nodeFPResult, enabled []*models.Node, resourceType string) (string, int64, error) {
-	if len(enabled) < 2 {
-		return "", 0, errors.New("inter-node comparison needs at least two nodes")
+// forgetDrift drops a node's drift counters, for every type.
+func (p *NodePoller) forgetDrift(instanceID, nodeID string) {
+	for _, resourceType := range []string{"routes", "services", "upstreams"} {
+		p.driftCounts.Delete(instanceID + "/" + nodeID + "/" + resourceType)
 	}
-
-	type group struct {
-		count int
-		max   int64
-		fps   string
-	}
-	groups := map[string]*group{}
-	for _, node := range enabled {
-		res := results[node.ID]
-		if res == nil {
-			continue
-		}
-		fp, err := res.fingerprints[resourceType], res.errs[resourceType]
-		if err != nil || fp == "" {
-			continue
-		}
-		g := groups[fp]
-		if g == nil {
-			g = &group{fps: fp}
-			groups[fp] = g
-		}
-		g.count++
-		if res.maxes[resourceType] > g.max {
-			g.max = res.maxes[resourceType]
-		}
-	}
-	if len(groups) == 0 {
-		return "", 0, errors.New("no node fingerprint available")
-	}
-
-	var best *group
-	for _, g := range groups {
-		if best == nil || g.count > best.count || (g.count == best.count && g.max > best.max) {
-			best = g
-		}
-	}
-	return best.fps, best.max, nil
 }
 
 // nodeFPResult holds one node's fetched fingerprints for the sync cycle.
@@ -559,85 +574,68 @@ type nodeFPResult struct {
 }
 
 // instance's admin key and serves /apisix/admin/<type>.
-func (p *NodePoller) fetchAdminList(ctx context.Context, instance *models.Instance, resourceType string) (fingerprint string, maxIndex int64, err error) {
+func (p *NodePoller) fetchAdminList(ctx context.Context, instance *models.Instance, resourceType string) (revMap, error) {
 	url := strings.TrimRight(instance.AdminAPIURL, "/") + "/apisix/admin/" + resourceType
-	return p.fetchFingerprint(ctx, url, instance.AdminKey)
+	return p.fetchRevMap(ctx, url, instance.AdminKey)
 }
 
 // fetchControlList fetches a resource list from a node's Control API, which
 // is unauthenticated and serves /v1/<type> (spec v3.0 §1, §5.4: paths are
 // rebuilt, never taken from user input).
-func (p *NodePoller) fetchControlList(ctx context.Context, node *models.Node, resourceType string) (fingerprint string, maxIndex int64, err error) {
+func (p *NodePoller) fetchControlList(ctx context.Context, node *models.Node, resourceType string) (revMap, error) {
 	url, err := NodeEndpoint(node.ControlAPIURL, "/v1/"+resourceType)
 	if err != nil {
-		return "", 0, err
+		return nil, err
 	}
-	return p.fetchFingerprint(ctx, url, "")
+	return p.fetchRevMap(ctx, url, "")
 }
 
-// fetchFingerprint downloads a resource list and computes its fingerprint:
-// the SHA-256 of the sorted "id:modifiedIndex" pairs (spec v3.0 §3.5 — the
-// JSON key order is not stable across nodes, so raw bodies are never hashed).
-// Both wire shapes are accepted: an Admin API object {"total":N,"list":[...]}
-// and a bare Control API array, where an empty list is {} per the spike.
-func (p *NodePoller) fetchFingerprint(ctx context.Context, url, apiKey string) (fingerprint string, maxIndex int64, err error) {
+// fetchRevMap downloads a resource listing and keeps each resource's id and
+// revision (spec v3.1 §3.7). Both wire shapes are accepted: an Admin API
+// object {"total":N,"list":[...]} and a bare Control API array, where an empty
+// listing is {} per the spike.
+func (p *NodePoller) fetchRevMap(ctx context.Context, url, apiKey string) (revMap, error) {
 	client := BuildHTTPClient(p.guard)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", 0, err
+		return nil, err
 	}
 	if apiKey != "" {
 		req.Header.Set("X-API-KEY", apiKey)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", 0, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	// The size is a guard against an endless or absurd body, not a memory
 	// budget: the listing is decoded one entry at a time and only each
-	// entry's id and modifiedIndex is kept, so memory follows the number of
+	// entry's id and revision is kept, so memory follows the number of
 	// resources, not the size of the body. A declared length past the limit
 	// is refused before reading a byte; a chunked body is counted as it is
 	// read.
 	limit := p.cfg.Node.MaxBodyBytes
 	if resp.ContentLength > limit {
-		return "", 0, ErrTooLarge
+		return nil, ErrTooLarge
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("unexpected status %d", resp.StatusCode)
+		return nil, fmt.Errorf("unexpected status %d", resp.StatusCode)
 	}
 
 	pairs, err := streamIndexPairs(&capReader{r: resp.Body, left: limit})
 	if err != nil {
 		if errors.Is(err, ErrTooLarge) {
-			return "", 0, ErrTooLarge
+			return nil, ErrTooLarge
 		}
-		return "", 0, err
+		return nil, err
 	}
-
+	list := make(revMap, len(pairs))
 	for _, pair := range pairs {
-		if pair.modifiedIndex > maxIndex {
-			maxIndex = pair.modifiedIndex
-		}
+		list[pair.id] = pair.modifiedIndex
 	}
-
-	sort.Slice(pairs, func(i, j int) bool {
-		if pairs[i].id != pairs[j].id {
-			return pairs[i].id < pairs[j].id
-		}
-		return pairs[i].modifiedIndex < pairs[j].modifiedIndex
-	})
-	encoded := make([]string, 0, len(pairs))
-	for _, pair := range pairs {
-		encoded = append(encoded, fmt.Sprintf("%s:%d", pair.id, pair.modifiedIndex))
-	}
-	hash := sha256.Sum256([]byte(strings.Join(encoded, ",")))
-	fingerprint = hex.EncodeToString(hash[:])
-
-	return fingerprint, maxIndex, nil
+	return list, nil
 }
 
 // indexPair is one "id:modifiedIndex" couple extracted from a list response.
@@ -684,6 +682,12 @@ type listEntry struct {
 		ID json.RawMessage `json:"id"`
 	} `json:"value"`
 	ModifiedIndex json.RawMessage `json:"modifiedIndex"`
+	// OrigModifiedIndex is the revision of the route as written, which the
+	// Control API gives beside the one of the route it uses; the merged one
+	// may differ from the Admin API's for a route that uses a service, so
+	// this one is preferred when present (spec v3.1 §3.7). APISIX 3.16 gives
+	// both equal on its listings.
+	OrigModifiedIndex json.RawMessage `json:"orig_modifiedIndex"`
 }
 
 // streamIndexPairs reads a resource listing one entry at a time and keeps
@@ -765,7 +769,10 @@ func readEntries(dec *json.Decoder) ([]indexPair, error) {
 			continue
 		}
 		var modifiedIndex float64
-		_ = json.Unmarshal(entry.ModifiedIndex, &modifiedIndex)
+		if len(entry.OrigModifiedIndex) == 0 || json.Unmarshal(entry.OrigModifiedIndex, &modifiedIndex) != nil {
+			modifiedIndex = 0
+			_ = json.Unmarshal(entry.ModifiedIndex, &modifiedIndex)
+		}
 		pairs = append(pairs, indexPair{id: id, modifiedIndex: int64(modifiedIndex)})
 	}
 	if _, err := dec.Token(); err != nil {
@@ -816,45 +823,6 @@ func skipRest(dec *json.Decoder, open json.Delim) error {
 		}
 	}
 	return nil
-}
-
-// calculateConfigSyncState determines sync state for one resource type
-func (p *NodePoller) calculateConfigSyncState(nodeFingerprint, cpFingerprint string, nodeErr, cpErr error, instanceID, nodeID, resType string) models.ConfigSyncState {
-	// too_large check
-	if errors.Is(nodeErr, ErrTooLarge) || errors.Is(cpErr, ErrTooLarge) {
-		return models.ConfigSyncTooLarge
-	}
-
-	// na if fetch failed
-	if nodeErr != nil || cpErr != nil {
-		return models.ConfigSyncNA
-	}
-
-	// unknown if no fingerprint
-	if nodeFingerprint == "" || cpFingerprint == "" {
-		return models.ConfigSyncUnknown
-	}
-
-	// Compare
-	if nodeFingerprint == cpFingerprint {
-		// Reset drift cycles
-		key := fmt.Sprintf("%s/%s/%s", instanceID, nodeID, resType)
-		p.driftCycles.Delete(key)
-		return models.ConfigSyncInSync
-	}
-
-	// Increment drift cycles
-	key := fmt.Sprintf("%s/%s/%s", instanceID, nodeID, resType)
-	cycles := 1
-	if val, ok := p.driftCycles.Load(key); ok {
-		cycles = val.(int) + 1
-	}
-	p.driftCycles.Store(key, cycles)
-
-	if cycles >= p.cfg.Node.DriftConfirmations {
-		return models.ConfigSyncDrift
-	}
-	return models.ConfigSyncDriftPending
 }
 
 // cumulativeConfigState applies precedence rule: drift > drift_pending > too_large > unknown > na > in_sync

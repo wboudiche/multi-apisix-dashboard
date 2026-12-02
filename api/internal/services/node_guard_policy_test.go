@@ -209,7 +209,7 @@ func TestNodeRequestsAreGETOnly(t *testing.T) {
 	}
 	p.probeTraffic(ctx, node)
 	for _, typ := range []string{"routes", "services", "upstreams"} {
-		if _, _, err := p.fetchControlList(ctx, node, typ); err != nil {
+		if _, err := p.fetchControlList(ctx, node, typ); err != nil {
 			t.Fatalf("%s: %v", typ, err)
 		}
 	}

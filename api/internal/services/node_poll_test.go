@@ -54,273 +54,79 @@ func newTestPoller(t *testing.T, maxBodyBytes int64, driftK int) *NodePoller {
 	}
 }
 
-// fetchConfigList tests
+// fetchRevMap tests
 
-func TestFetchConfigList_Empty(t *testing.T) {
+func TestFetchRevMap_Empty(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{"list":[]}`))
 	}))
 	defer server.Close()
 
-	poller := newTestPoller(t, 8388608, 2)
-	ctx := context.Background()
+	list, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL, "")
+	if err != nil || len(list) != 0 {
+		t.Fatalf("an empty listing reads as no resource: %v, %v", list, err)
+	}
+}
 
-	fingerprint, maxIndex, err := poller.fetchFingerprint(ctx, server.URL, "")
+func TestFetchRevMap_WithItems(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"list":[{"value":{"id":"r2"},"modifiedIndex":10},{"value":{"id":"r1"},"modifiedIndex":5}]}`))
+	}))
+	defer server.Close()
 
+	list, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL, "")
 	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+		t.Fatal(err)
 	}
-	if maxIndex != 0 {
-		t.Errorf("expected maxIndex 0, got %d", maxIndex)
-	}
-	// Empty list produces the SHA256 hash of an empty string
-	expectedEmpty := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-	if fingerprint != "" && fingerprint != expectedEmpty {
-		t.Errorf("expected empty or hash of empty string, got %s", fingerprint)
+	if len(list) != 2 || list["r1"] != 5 || list["r2"] != 10 || list.maxRevision() != 10 {
+		t.Errorf("got %v", list)
 	}
 }
 
-func TestFetchConfigList_WithItems(t *testing.T) {
-	responseData := map[string]interface{}{
-		"list": []interface{}{
-			map[string]interface{}{"id": "r2", "modifiedIndex": float64(10)},
-			map[string]interface{}{"id": "r1", "modifiedIndex": float64(5)},
-		},
-	}
-
+// TestFetchRevMap_PrefersOrigModifiedIndex — spec v3.1 §3.7 (B1): the
+// Control API gives a route's revision as written in orig_modifiedIndex,
+// beside the one of the route it uses; the first is the one the Admin API
+// has, so it wins when present.
+func TestFetchRevMap_PrefersOrigModifiedIndex(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(responseData)
+		w.Write([]byte(`[` +
+			`{"value":{"id":"with-service"},"modifiedIndex":"112#114","orig_modifiedIndex":112},` +
+			`{"value":{"id":"plain"},"modifiedIndex":113,"orig_modifiedIndex":113},` +
+			`{"value":{"id":"old-apisix"},"modifiedIndex":90}` +
+			`]`))
 	}))
 	defer server.Close()
 
-	poller := newTestPoller(t, 8388608, 2)
-	ctx := context.Background()
-
-	// First call
-	fingerprint1, maxIndex1, err1 := poller.fetchFingerprint(ctx, server.URL, "")
-	if err1 != nil {
-		t.Fatalf("first call failed: %v", err1)
+	list, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL, "")
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// Second call - should produce same fingerprint
-	fingerprint2, maxIndex2, err2 := poller.fetchFingerprint(ctx, server.URL, "")
-	if err2 != nil {
-		t.Fatalf("second call failed: %v", err2)
-	}
-
-	if fingerprint1 != fingerprint2 {
-		t.Errorf("fingerprints should match: %s vs %s", fingerprint1, fingerprint2)
-	}
-
-	if maxIndex1 != 10 {
-		t.Errorf("expected maxIndex 10, got %d", maxIndex1)
-	}
-
-	if maxIndex2 != 10 {
-		t.Errorf("expected maxIndex 10 on second call, got %d", maxIndex2)
-	}
-
-	if fingerprint1 == "" {
-		t.Error("fingerprint should not be empty for non-empty list")
+	if list["with-service"] != 112 || list["plain"] != 113 || list["old-apisix"] != 90 {
+		t.Errorf("got %v", list)
 	}
 }
 
-func TestFetchConfigList_TooLarge(t *testing.T) {
-	maxBodyBytes := int64(100)
-	poller := newTestPoller(t, maxBodyBytes, 2)
-
-	// Create a response that exceeds maxBodyBytes
-	largeBody := strings.Repeat("x", int(maxBodyBytes)+2)
-
+func TestFetchRevMap_TooLarge(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(largeBody))
+		w.Write([]byte(strings.Repeat("x", 102)))
 	}))
 	defer server.Close()
 
-	ctx := context.Background()
-
-	_, _, err := poller.fetchFingerprint(ctx, server.URL, "")
-
-	if !errors.Is(err, ErrTooLarge) {
+	if _, err := newTestPoller(t, 100, 2).fetchRevMap(context.Background(), server.URL, ""); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("expected ErrTooLarge, got %v", err)
 	}
 }
 
-func TestFetchConfigList_InvalidJSON(t *testing.T) {
+func TestFetchRevMap_InvalidJSON(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("not json"))
 	}))
 	defer server.Close()
 
-	poller := newTestPoller(t, 8388608, 2)
-	ctx := context.Background()
-
-	_, _, err := poller.fetchFingerprint(ctx, server.URL, "")
-
-	if err == nil {
-		t.Error("expected error for invalid JSON, got nil")
-	}
-}
-
-// calculateConfigSyncState tests
-
-func TestCalculateConfigSyncState_InSync(t *testing.T) {
-	poller := newTestPoller(t, 8388608, 2)
-
-	instanceID := "inst1"
-	nodeID := "node1"
-	resType := "routes"
-
-	// Same fingerprint, no errors
-	state := poller.calculateConfigSyncState("fingerprint123", "fingerprint123", nil, nil, instanceID, nodeID, resType)
-
-	if state != models.ConfigSyncInSync {
-		t.Errorf("expected ConfigSyncInSync, got %s", state)
-	}
-
-	// Verify drift cycle was deleted
-	key := "inst1/node1/routes"
-	if _, ok := poller.driftCycles.Load(key); ok {
-		t.Error("drift cycle should have been deleted")
-	}
-}
-
-func TestCalculateConfigSyncState_DriftPending(t *testing.T) {
-	poller := newTestPoller(t, 8388608, 2)
-
-	instanceID := "inst1"
-	nodeID := "node1"
-	resType := "routes"
-
-	// Different fingerprints, first call
-	state := poller.calculateConfigSyncState("fingerprint123", "fingerprint456", nil, nil, instanceID, nodeID, resType)
-
-	if state != models.ConfigSyncDriftPending {
-		t.Errorf("expected ConfigSyncDriftPending, got %s", state)
-	}
-
-	// Verify drift cycle is 1
-	key := "inst1/node1/routes"
-	val, ok := poller.driftCycles.Load(key)
-	if !ok {
-		t.Fatal("drift cycle should exist")
-	}
-	if val.(int) != 1 {
-		t.Errorf("expected drift cycle 1, got %d", val.(int))
-	}
-}
-
-func TestCalculateConfigSyncState_DriftConfirmed(t *testing.T) {
-	poller := newTestPoller(t, 8388608, 2) // K=2 confirmations
-
-	instanceID := "inst1"
-	nodeID := "node1"
-	resType := "routes"
-
-	// First call - drift_pending
-	state1 := poller.calculateConfigSyncState("fingerprint123", "fingerprint456", nil, nil, instanceID, nodeID, resType)
-	if state1 != models.ConfigSyncDriftPending {
-		t.Errorf("first call: expected ConfigSyncDriftPending, got %s", state1)
-	}
-
-	// Second call - drift (confirmed)
-	state2 := poller.calculateConfigSyncState("fingerprint123", "fingerprint456", nil, nil, instanceID, nodeID, resType)
-	if state2 != models.ConfigSyncDrift {
-		t.Errorf("second call: expected ConfigSyncDrift, got %s", state2)
-	}
-}
-
-func TestCalculateConfigSyncState_ReturnToSync(t *testing.T) {
-	poller := newTestPoller(t, 8388608, 2)
-
-	instanceID := "inst1"
-	nodeID := "node1"
-	resType := "routes"
-
-	// First call - drift_pending (cycle 1)
-	state1 := poller.calculateConfigSyncState("fingerprint123", "fingerprint456", nil, nil, instanceID, nodeID, resType)
-	if state1 != models.ConfigSyncDriftPending {
-		t.Errorf("expected ConfigSyncDriftPending, got %s", state1)
-	}
-
-	// Second call - back in sync
-	state2 := poller.calculateConfigSyncState("fingerprint789", "fingerprint789", nil, nil, instanceID, nodeID, resType)
-	if state2 != models.ConfigSyncInSync {
-		t.Errorf("expected ConfigSyncInSync, got %s", state2)
-	}
-
-	// Verify drift counter was reset
-	key := "inst1/node1/routes"
-	if _, ok := poller.driftCycles.Load(key); ok {
-		t.Error("drift cycle should have been reset")
-	}
-}
-
-func TestCalculateConfigSyncState_TooLarge(t *testing.T) {
-	poller := newTestPoller(t, 8388608, 2)
-
-	instanceID := "inst1"
-	nodeID := "node1"
-	resType := "routes"
-
-	// nodeErr = ErrTooLarge
-	state1 := poller.calculateConfigSyncState("fp1", "fp2", ErrTooLarge, nil, instanceID, nodeID, resType)
-	if state1 != models.ConfigSyncTooLarge {
-		t.Errorf("expected ConfigSyncTooLarge for node error, got %s", state1)
-	}
-
-	// cpErr = ErrTooLarge
-	state2 := poller.calculateConfigSyncState("fp1", "fp2", nil, ErrTooLarge, instanceID, nodeID, resType)
-	if state2 != models.ConfigSyncTooLarge {
-		t.Errorf("expected ConfigSyncTooLarge for cp error, got %s", state2)
-	}
-}
-
-func TestCalculateConfigSyncState_NA(t *testing.T) {
-	poller := newTestPoller(t, 8388608, 2)
-
-	instanceID := "inst1"
-	nodeID := "node1"
-	resType := "routes"
-
-	// nodeErr set
-	state1 := poller.calculateConfigSyncState("fp1", "fp2", errors.New("connection refused"), nil, instanceID, nodeID, resType)
-	if state1 != models.ConfigSyncNA {
-		t.Errorf("expected ConfigSyncNA for node error, got %s", state1)
-	}
-
-	// cpErr set
-	state2 := poller.calculateConfigSyncState("fp1", "fp2", nil, errors.New("timeout"), instanceID, nodeID, resType)
-	if state2 != models.ConfigSyncNA {
-		t.Errorf("expected ConfigSyncNA for cp error, got %s", state2)
-	}
-}
-
-func TestCalculateConfigSyncState_Unknown(t *testing.T) {
-	poller := newTestPoller(t, 8388608, 2)
-
-	instanceID := "inst1"
-	nodeID := "node1"
-	resType := "routes"
-
-	// Both errors nil, but nodeFingerprint empty
-	state1 := poller.calculateConfigSyncState("", "fp2", nil, nil, instanceID, nodeID, resType)
-	if state1 != models.ConfigSyncUnknown {
-		t.Errorf("expected ConfigSyncUnknown for empty node fingerprint, got %s", state1)
-	}
-
-	// Both errors nil, but cpFingerprint empty
-	state2 := poller.calculateConfigSyncState("fp1", "", nil, nil, instanceID, nodeID, resType)
-	if state2 != models.ConfigSyncUnknown {
-		t.Errorf("expected ConfigSyncUnknown for empty cp fingerprint, got %s", state2)
+	if _, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL, ""); err == nil {
+		t.Error("expected an error for invalid JSON")
 	}
 }
 
@@ -820,9 +626,12 @@ func TestRunSyncCycle_InSyncAgainstCPReference(t *testing.T) {
 	}
 }
 
-// TestRunSyncCycle_DriftAgainstCPReference — a node whose Control API reports
-// a different modifiedIndex diverges: drift_pending first, then drift once K
-// cycles confirm (spec v3.0 §3.5), with the behind hint set.
+// TestRunSyncCycle_DriftAgainstCPReference — spec v3.1 §3.7: a node holding a
+// route at an older revision than the CP differs on that key. Nothing is
+// settled before the CP has been read twice, so the first sync is
+// drift_pending; the key, still at the CP, then differs for K=2 consecutive
+// syncs and confirms drift on the third, with the id listed and the behind
+// hint set.
 func TestRunSyncCycle_DriftAgainstCPReference(t *testing.T) {
 	env := newPollTestEnv(t, 2, "dp1")
 	defer env.cp.Close()
@@ -836,18 +645,25 @@ func TestRunSyncCycle_DriftAgainstCPReference(t *testing.T) {
 		ControlAPIURL: env.nodes["dp1"].URL, Enabled: true,
 	})
 
-	env.poller.runSyncCycle(context.Background(), "inst-1")
+	for cycle, want := range []models.ConfigSyncState{
+		models.ConfigSyncDriftPending, // nothing settled yet
+		models.ConfigSyncDriftPending, // r1 settled, differing once
+		models.ConfigSyncDrift,        // differing twice: confirmed
+	} {
+		env.poller.runSyncCycle(context.Background(), "inst-1")
+		if got := env.configState(t, "dp1").Config.RoutesState; got != want {
+			t.Fatalf("cycle %d: expected %s, got %s", cycle+1, want, got)
+		}
+	}
 	cfg := env.configState(t, "dp1")
-	if cfg.Config.RoutesState != models.ConfigSyncDriftPending {
-		t.Fatalf("first cycle: expected drift_pending, got %s", cfg.Config.RoutesState)
-	}
-	env.poller.runSyncCycle(context.Background(), "inst-1")
-	cfg = env.configState(t, "dp1")
-	if cfg.Config.RoutesState != models.ConfigSyncDrift {
-		t.Errorf("second cycle: expected confirmed drift, got %s", cfg.Config.RoutesState)
-	}
 	if !cfg.Config.Behind {
 		t.Error("a node behind the CP must carry the behind hint")
+	}
+	if d := cfg.Config.Diff["routes"]; d.Total != 1 || len(d.IDs) != 1 || d.IDs[0] != "r1" {
+		t.Errorf("the differing route must be listed, got %+v", cfg.Config.Diff)
+	}
+	if len(cfg.Config.DriftTypes) != 1 || cfg.Config.DriftTypes[0] != "routes" {
+		t.Errorf("drift_types: got %v", cfg.Config.DriftTypes)
 	}
 }
 
@@ -875,6 +691,12 @@ func TestRunSyncCycle_InterNodeFallback(t *testing.T) {
 	// Kill the CP so the reference cannot be fetched
 	env.cp.Close()
 
+	// The group's listing is read twice before a key is settled: drift_pending
+	// first, then drift (K=1).
+	env.poller.runSyncCycle(context.Background(), "inst-1")
+	if cfg := env.configState(t, "dp3"); cfg.Config.RoutesState != models.ConfigSyncDriftPending {
+		t.Errorf("first sync: nothing settled yet, got %s", cfg.Config.RoutesState)
+	}
 	env.poller.runSyncCycle(context.Background(), "inst-1")
 
 	if cfg := env.configState(t, "dp1"); cfg.Config.RoutesState != models.ConfigSyncInSync {

@@ -48,6 +48,7 @@ Cette version reprend la spec v2.1 et intègre **tous les points valides de la r
 | **Lecture stricte des `NODE_*`** | Une valeur illisible empêche le démarrage en nommant la variable (avant : `NODE_MAX_PER_INSTANCE=1O0` donnait 1, `NODE_ALLOW_LOOPBACK=on` donnait `false`, sans message). Voir §9 | 2026-12-02 |
 | **Raison `gateway_tls_error` et action « Tester la propagation »** | `degraded_reason` gagne `gateway_tls_error` (la négociation TLS de la gateway a échoué). L'action « Tester la propagation » d'un nœud en `drift` ouvre la liste des routes avec le prochain test sur `all_nodes`, faute de savoir quelle route a dérivé. Voir §3.2, §7 | 2026-12-02 |
 | **`control_api_url` non lu pour un CP, 422 sur un nœud sans gateway** | Une instance qui supervise des nœuds ne lit plus son `control_api_url` pour la santé des upstreams (le CP ne sert pas de trafic) ; la valeur reste enregistrée et le formulaire le dit. Un test de route visant un seul nœud sans `gateway_url` donne 422 `node_has_no_gateway` ; un nœud inconnu, 404 `node_not_found`. Les refus de nœud sont traduits dans le drawer de test. Voir §3.8, §5.6, §7 | 2026-12-02 |
+| **Drift clé par clé, ids qui diffèrent, `orig_modifiedIndex`** | La comparaison par empreinte (qui pouvait confirmer un faux `drift` sous des écritures continues) est remplacée par la comparaison clé par clé de la spec v3.1 : seules les clés stables à la référence comptent, une clé en avance sur le nœud est ignorée. Le statut et le drawer listent les ids qui diffèrent ; « Tester la propagation » ouvre la première route en cause. Les révisions des routes viennent de `orig_modifiedIndex` quand il est présent. Voir §3.5, §4, §6.6, §7 | 2026-12-02 |
 | **Champs non prévus** | `Node.tags` (liste libre, optionnelle) et `NODE_TEST_TIMEOUT_SEC` (timeout du test de connexion manuel, défaut 10 s). Voir §4, §9 | 2026-12-02 |
 | **Ordre d'affichage stable** | Les instances et les nœuds sont renvoyés triés par `created_at` **décroissant** (le plus récent d'abord, dates inconnues en fin, id en départage) : l'ordre ne dépend plus de l'itération aléatoire des maps etcd Go | 2026-10-14 |
 
@@ -177,7 +178,13 @@ Le backend lit déjà l'Admin API du CP pour les autres fonctionnalités. Le `mo
 - le faux négatif « tous les nœuds en retard » (le CP n'a pas publié, etcd en panne) ;
 - l'état `na` à nœud unique (un seul DP peut être comparé au CP).
 
-**Empreinte** : pour chaque type de ressource (`routes`, `services`, `upstreams`), hash SHA-256 de la liste triée des couples `id:modifiedIndex`. Un hash par ressource (et non un simple maximum) détecte aussi les suppressions. Seules les empreintes et l'index maximum par type sont conservés, jamais les corps de réponse.
+**Comparaison clé par clé** (amendé 2026-12-02, spec v3.1 §3.7 ; remplace l'empreinte SHA-256 par type) : pour chaque type de ressource (`routes`, `services`, `upstreams`), le backend garde la liste `id → révision` de chaque nœud et celle de la référence, pour la synchronisation courante **et la précédente**. Jamais les corps de réponse.
+
+- **Révision** : `modifiedIndex` ; pour une route, **`orig_modifiedIndex`** quand la Control API le donne (la révision de la route telle qu'écrite ; vérifié sur APISIX 3.16 avec `service_id` et `plugin_config_id` : les deux valeurs sont présentes et égales à celle de l'Admin API).
+- **Clé stable** (*settled*) à la référence : présente avec la même révision aux deux dernières lectures, ou absente des deux. Avant la deuxième lecture, aucune clé n'est stable.
+- Une clé **diffère** sur un nœud quand il ne l'a pas, l'a à une autre révision, ou l'a alors que la référence ne l'a pas.
+- Une clé que le nœud a à une révision **supérieure** à celle de la référence (ou qu'il a seul, à une révision supérieure à tout ce que la référence a lu) a été écrite après la lecture de la référence : le nœud est **en avance**, ce n'est pas un écart.
+- Chaque clé stable qui diffère a son propre compteur de synchronisations consécutives ; une clé qui cesse de différer, ou n'est plus stable, repart de zéro.
 
 **États par type de ressource** (revue §6 : clarification demandée) :
 
@@ -186,9 +193,9 @@ Chaque nœud expose un état **par type** (`routes`, `services`, `upstreams`) :
 | `config.state[type]` | Condition |
 | --- | --- |
 | `unknown` | Pas encore de cycle de sync réussi pour ce type |
-| `in_sync` | Empreinte nœud = empreinte CP |
-| `drift_pending` | Empreinte nœud ≠ CP depuis moins de K cycles consécutifs (propagation normale possible) |
-| `drift` | Empreinte nœud ≠ CP depuis au moins K cycles consécutifs (K = 2 par défaut) |
+| `in_sync` | Aucune clé ne diffère |
+| `drift_pending` | Des clés diffèrent, mais aucune n'est stable, ou les stables diffèrent depuis moins de K synchronisations (propagation en cours, écritures continues) |
+| `drift` | Au moins une clé **stable** diffère depuis K synchronisations consécutives (K = `NODE_DRIFT_CONFIRMATIONS`, 2 par défaut). Au plus tôt à la synchronisation K+1, puisque rien n'est stable à la première |
 | `too_large` | Réponse au-delà de la limite (voir 5.5) : type exclu de la comparaison |
 | `na` | Fetch échoué (nœud injoignable, timeout) pour ce type : aucune comparaison possible |
 
@@ -198,13 +205,15 @@ Chaque nœud expose un état **par type** (`routes`, `services`, `upstreams`) :
 drift > drift_pending > too_large > unknown > na > in_sync
 ```
 
-Le pire état parmi les trois types remonte. Exemple : `routes: in_sync`, `services: drift`, `upstreams: in_sync` → état global du nœud = `drift`.
+Le pire état parmi les trois types remonte. Exemple : `routes: in_sync`, `services: drift`, `upstreams: in_sync` → état global du nœud = `drift`. Pour chaque type qui diffère, le statut garde les **ids qui diffèrent** (20 au plus, ceux que la référence a encore en premier) et leur nombre total : le drawer les affiche (amendé 2026-12-02).
+
+Une configuration écrite en continu ne donne donc au plus que `drift_pending` sur les clés qu'elle touche, jamais un faux `drift` (vérifié par test, et sur APISIX 3.16 avec une écriture avant chaque synchronisation).
 
 **Comparaison inter-nœuds (vérification secondaire)** :
 
-Si la référence CP échoue (CP injoignable, Admin API en erreur), le backend retombe sur la comparaison inter-nœuds (comme en v2.1) : le groupe de référence est le plus grand groupe de nœuds partageant la même empreinte. En cas d'égalité (par exemple 2 nœuds qui divergent), chacun reçoit un indice `behind` ou `ahead` selon son index maximum, présenté comme une heuristique.
+Si la référence CP échoue (CP injoignable, Admin API en erreur), le backend retombe sur la comparaison inter-nœuds : la référence est la liste que le plus grand groupe de nœuds a à l'identique ; en cas d'égalité, celle qui a la révision la plus haute. Il faut au moins deux nœuds qui répondent. La même comparaison clé par clé s'applique. Un nœud qui diffère reçoit un indice `behind` ou `ahead` selon sa révision la plus haute, présenté comme une heuristique.
 
-**Seuls `drift` confirmés dégradent le cluster.** `drift_pending` est visible dans le drawer mais n'a aucun effet sur `cluster_health`. Le compteur est remis à zéro dès qu'un cycle redevient cohérent ou que le nœud est modifié.
+**Seuls `drift` confirmés dégradent le cluster.** `drift_pending` est visible dans le drawer mais n'a aucun effet sur `cluster_health`. Les compteurs sont remis à zéro dès qu'une synchronisation trouve le nœud cohérent, ou que le nœud est créé, modifié ou réactivé.
 
 **Limites documentées** (infobulle UI + README) :
 
@@ -215,7 +224,7 @@ Si la référence CP échoue (CP injoignable, Admin API en erreur), le backend r
 **Contraintes de parsing validées par le spike (phase 0)** :
 
 - Les réponses vides sont `{}` et non `[]` (`/v1/routes`, `/v1/services`, `/v1/upstreams`, `/v1/healthcheck`), et le healthcheck avant trafic porte `"nodes":{}` : le parser accepte les deux formes. *(Post-v3.0 : `/v1/healthcheck` n'est plus sondé par le poller pour les backends ; il reste utilisé par la santé des upstreams de l'instance — `upstream_health.go` — et la reachability du nœud.)*
-- L'ordre des clés JSON n'est **pas déterministe entre nœuds** (mesuré) : il est interdit de hasher un corps brut — seule l'empreinte sur couples `id:modifiedIndex` triés est correcte.
+- L'ordre des clés JSON n'est **pas déterministe entre nœuds** (mesuré) : il est interdit de comparer un corps brut — seuls les couples `id → révision` sont comparés.
 - Propagation CP → DPs mesurée < 200 ms : K = 2 cycles à 60 s est très conservateur, inchangé.
 
 ### 3.6 Santé des plugins (la supervision des backends est retirée post-v3.0)
@@ -291,7 +300,7 @@ Pattern identique à `upstreamHealthCache` / `instance_cache.go`. Par nœud :
 - `state`, `degraded_reason`, `last_check_at`, `last_error` (restreint, voir 5.3) ;
 - `control_api` : `reachable`, `latency_ms` ;
 - `gateway` : `state` (`up`, `down`, `tls_error`, `not_configured`, `unknown`), `http_status`, `latency_ms` ;
-- `config` : état **par type** (`routes_state`, `services_state`, `upstreams_state`), `state` global (cumul), `drift_types`, `drift_cycles`, index maximum par type, indice `behind`/`ahead` ;
+- `config` : état **par type** (`routes_state`, `services_state`, `upstreams_state`), `state` global (cumul), `drift_types`, `drift_cycles` (compteur le plus haut), index maximum par type, indice `behind`/`ahead`, et **`diff`** : par type, les ids qui diffèrent (20 au plus) et leur nombre (amendé 2026-12-02) ;
 - ~~`health` : `backends_state`, `backends_healthy`, `backends_total`~~ — **retiré post-v3.0** avec la supervision des backends (voir §3.6) ;
 - `plugins` : `state`, `schema_fingerprint` ;
 - **`disabled_reminder`** : booléen calculé serveur (>= `NODE_DISABLED_REMINDER_DAYS`).
@@ -368,8 +377,8 @@ Les mêmes validations s'exécutent à l'écriture (retour 400 explicite) **et**
 - **Concurrence bornée** (`NODE_POLL_CONCURRENCY`, défaut 10) pour éviter une rafale sur les gros clusters. **Le poller ne prend pas de slots dans `probe.Guard`** (revue §3) : les sondes de nœuds et les tests utilisateurs (#330) sont découplés.
 - **Sonde de trafic** : un `GET` sur la racine de `gateway_url`, en 3 s ; toute réponse HTTP vaut `up` (y compris 404). Timeout ou échec de connexion : `down`. **Erreur TLS : `tls_error`** (revue §13).
 - **Limites de réponse** (amendé 2026-12-02) : `NODE_MAX_BODY_BYTES` (défaut **64 MiB**) borne chaque liste. Une longueur annoncée (`Content-Length`) au-delà de la limite donne `too_large` sans rien lire ; une réponse envoyée par morceaux est comptée pendant la lecture et donne `too_large` dès qu'elle dépasse la limite (jamais une erreur de parsing). `last_error` l'indique. Le schéma des plugins (`/v1/schema`), lu en entier pour son empreinte, est borné à `min(NODE_MAX_BODY_BYTES, 8 MiB)`.
-- **Stabilité par worker** : chaque worker APISIX synchronise etcd indépendamment et la requête tombe sur un worker arbitraire, d'où des écarts possibles de quelques instants. Parades : confirmation sur K cycles consécutifs, empreinte indépendante de l'ordre de réponse, et si le spike montre une instabilité résiduelle, **échantillonnage de 3 requêtes par cycle** avec décision à la majorité. Le spike (phase 0) a confirmé la stabilité sur 2 workers → échantillonnage non nécessaire en v1, option conservée au cas où.
-- **Référence CP** (revue §10, mécanisme principal) : pour chaque type de ressource (`routes`, `services`, `upstreams`), le poller lit l'Admin API du CP (`GET /apisix/admin/{type}`) et calcule l'empreinte de référence (même algorithme : couples `id:modifiedIndex` triés). Chaque nœud est comparé à cette référence. Si le fetch CP échoue (CP injoignable, Admin API en erreur), retour à la comparaison inter-nœuds (groupe de référence). **Borne de taille** : si la liste Admin API dépasse `NODE_MAX_BODY_BYTES`, le type passe en `too_large` pour tous les nœuds (impossible de calculer la référence) et `last_error` l'indique. Cela résout le problème #288 (liste non paginée).
+- **Stabilité par worker** : chaque worker APISIX synchronise etcd indépendamment et la requête tombe sur un worker arbitraire, d'où des écarts possibles de quelques instants. Parades : confirmation sur K synchronisations des seules clés stables, comparaison des couples `id → révision` indépendante de l'ordre de réponse, et si le spike montre une instabilité résiduelle, **échantillonnage de 3 requêtes par cycle** avec décision à la majorité. Le spike (phase 0) a confirmé la stabilité sur 2 workers → échantillonnage non nécessaire en v1, option conservée au cas où.
+- **Référence CP** (revue §10, mécanisme principal) : pour chaque type de ressource (`routes`, `services`, `upstreams`), le poller lit l'Admin API du CP (`GET /apisix/admin/{type}`) une fois par synchronisation pour tous les nœuds de l'instance, et **avant** eux, puis compare chaque nœud à cette liste clé par clé (§3.5). Si le fetch CP échoue (CP injoignable, Admin API en erreur), retour à la comparaison inter-nœuds (groupe de référence). **Borne de taille** : si la liste Admin API dépasse `NODE_MAX_BODY_BYTES`, le type passe en `too_large` pour tous les nœuds (impossible de calculer la référence) et `last_error` l'indique. Cela résout le problème #288 (liste non paginée).
 - **Décodage en streaming** (amendé 2026-12-02) : chaque liste (nœud ou CP) est décodée entrée par entrée avec `json.Decoder` ; seuls `id` (`value.id`, à défaut `id`) et `modifiedIndex` de chaque entrée sont gardés, le reste est lu sans être conservé. La mémoire d'une liste est donc celle de ses couples plus une entrée, quelle que soit sa taille : mesuré sur une liste de 42 MiB (40 000 routes), 4 MiB au plus contre 115 MiB pour une lecture complète suivie d'un parsing. Au pire, `NODE_POLL_CONCURRENCY` listes de nœuds sont lues en même temps, plus la liste du CP de chaque instance en cours de synchronisation. Les corps ne sont jamais conservés.
 - **Dégradation gracieuse** : un nœud en échec n'entraîne jamais d'erreur sur la liste entière ; `last_error` est renseigné.
 - Le poller continue de sonder les nœuds quand le CP est injoignable (les canaux contrôle/trafic des nœuds sont testés indépendamment).
@@ -401,7 +410,7 @@ Fichiers : `src/apis/nodes.ts`, `src/routes/instances/nodes/...` (ou onglet), `s
 
 5. **Add / Edit Node** : name, description, `control_api_url` (requis), `gateway_url` (optionnel), toggle `enabled`. Le champ `gateway_url` porte une aide qui explique son utilité : c'est l'adresse où la gateway **de ce nœud** sert le trafic (pas sa Control API) ; elle permet de surveiller le canal trafic et de tester une route sur ce nœud ; sans elle, le canal trafic n'est pas surveillé (amendé 2026-12-02). Test de connexion au save, avec warning en cas d'échec comme pour les instances. Le toggle affiche la conséquence (« ne sera plus supervisé ») et, à la réactivation, l'effacement de la date de désactivation est implicite.
 
-6. **Drawer détail** : état **par type** (`routes_state`, `services_state`, `upstreams_state`) avec index maximum par type, types en dérive et indice `behind`/`ahead`, empreinte plugins, `last_check_at`, `last_error` (si autorisé), `disabled_at` et `disabled_reminder` le cas échéant. *(Post-v3.0 : la section Backends du drawer a été retirée, voir §3.6.)*
+6. **Drawer détail** : état **par type** (`routes_state`, `services_state`, `upstreams_state`) avec index maximum par type, **les ids qui diffèrent** (20 au plus, « +N autres » au-delà ; amendé 2026-12-02), types en dérive et indice `behind`/`ahead`, empreinte plugins, `last_check_at`, `last_error` (si autorisé), `disabled_at` et `disabled_reminder` le cas échéant. *(Post-v3.0 : la section Backends du drawer a été retirée, voir §3.6.)*
 
 7. **Tooltips** : sens de « reachable » (3.3) et limites de `in_sync` (3.5).
 
@@ -435,7 +444,7 @@ Quand `target` est présent, la réponse est **toujours** un objet `{ results: [
 4. L'URL de base provient du `gateway_url` stocké et passe par `node_guard.go` ; la construction de la requête (Host, headers, corps) réutilise celle de `route_test_handler.go`, seule l'URL de base change.
 5. Fan-out parallèle à concurrence bornée, timeout par nœud, corps limité. Les nœuds sans `gateway_url` apparaissent en `skipped_reason: no_gateway_url`.
 
-**UI** : le sélecteur n'apparaît que si l'instance a des nœuds actifs avec `gateway_url`. Options : Instance gateway (défaut, `instance.gateway_url`), Nœud précis, Tous les nœuds (test de propagation, méthodes sûres uniquement, **affiché au `super_admin` seulement**). Les nœuds proposés viennent de `/cluster` (nœuds actifs avec `has_gateway`), que tout rôle sur l'instance peut lire (amendé 2026-12-02). Si les statuts divergent entre nœuds, un bandeau « divergence détectée » est affiché. Depuis un nœud en `drift`, une action « Tester la propagation » ouvre la **liste des routes** de l'instance du nœud (en basculant sur cette instance), et le prochain test de route ouvert sur cette instance démarre sur `all_nodes` ; le préréglage tombe à la fermeture de ce test. La comparaison par empreinte sait qu'un type a dérivé, pas quelle route : l'opérateur teste celle qu'il soupçonne (amendé 2026-12-02).
+**UI** : le sélecteur n'apparaît que si l'instance a des nœuds actifs avec `gateway_url`. Options : Instance gateway (défaut, `instance.gateway_url`), Nœud précis, Tous les nœuds (test de propagation, méthodes sûres uniquement, **affiché au `super_admin` seulement**). Les nœuds proposés viennent de `/cluster` (nœuds actifs avec `has_gateway`), que tout rôle sur l'instance peut lire (amendé 2026-12-02). Si les statuts divergent entre nœuds, un bandeau « divergence détectée » est affiché. Depuis un nœud en `drift`, une action « Tester la propagation » ouvre **la première route qui diffère** (ou, si seuls un service ou un upstream diffèrent, la liste des routes) de l'instance du nœud, en basculant sur cette instance ; le prochain test de route ouvert sur cette instance démarre sur `all_nodes`, et le préréglage tombe à la fermeture de ce test (amendé 2026-12-02).
 
 ## 8. Tests
 
@@ -487,7 +496,7 @@ Toutes ces variables sont lues par `internal/config` (pattern env-driven existan
 | --- | --- |
 | Control API non exposée par l'exploitant | Test de connexion, doc de déploiement, état `unreachable` clair |
 | Le backend devient un relais ou un vecteur SSRF | URL stockée seule, chemins fixes, GET only, dialer contrôlé, CIDR bloqués, redirections coupées, tests dédiés |
-| Faux positifs de dérive (propagation, workers) | Confirmation sur K cycles, spike validé (stabilité), référence CP (prioritaire), échantillonnage à la majorité si nécessaire, `drift_pending` sans effet |
+| Faux positifs de dérive (propagation, workers, écritures continues) | Comparaison clé par clé sur les clés stables à la référence, confirmation sur K synchronisations, clés en avance ignorées, `orig_modifiedIndex` pour les routes, référence CP (prioritaire), `drift_pending` sans effet (amendé 2026-12-02) |
 | Faux négatifs (tous les nœuds en retard) | **Résolu par la référence CP** (Admin API, mécanisme principal) |
 | Réponses volumineuses (`/v1/routes`) | Cadences séparées, décodage en streaming (mémoire indépendante de la taille), limite `NODE_MAX_BODY_BYTES` avec `too_large`, concurrence bornée (§5.5, amendé 2026-12-02) |
 | Interprétation de « reachable » comme « sert du trafic » | Définitions en 3.3, tooltips, sonde de trafic optionnelle, test de route par nœud |
@@ -508,7 +517,7 @@ Toutes ces variables sont lues par `internal/config` (pattern env-driven existan
 4. Avec `gateway_url` renseigné, un port gateway coupé et une Control API vivante donnent `degraded` avec la raison `gateway_down`. Une erreur TLS donne `tls_error`.
 5. Un nœud désactivé n'est pas sondé, n'est pas compté, et n'abaisse pas `cluster_health` ; **sa date de désactivation est enregistrée en transaction etcd et affichée** ; **l'indicateur de l'instance affiche « 1 nœud désactivé »**.
 6. **Un nœud désactivé depuis >= `NODE_DISABLED_REMINDER_DAYS` jours a `disabled_reminder=true` (calculé serveur), affiché dans la table et dans le compteur de l'instance.**
-7. **Référence CP** : une route ajoutée au CP est comparée aux empreintes des DPs. Un DP en retard passe `drift_pending` puis `drift` après K cycles. Si le CP est injoignable, retour à la comparaison inter-nœuds (groupe de référence).
+7. **Référence CP** : une route ajoutée au CP est comparée clé par clé aux listes des DPs. Un DP en retard passe `drift_pending` puis `drift` une fois la clé stable et en écart K synchronisations de suite, avec l'id de la route dans le drawer ; une configuration écrite toutes les quelques secondes ne montre jamais `drift`. Si le CP est injoignable, retour à la comparaison inter-nœuds (groupe de référence). (Amendé 2026-12-02.)
 8. **États par type** : un nœud avec `routes: drift`, `services: in_sync`, `upstreams: in_sync` a un état global `drift` (règle de cumul). Le drawer détaille les trois types.
 9. Une réponse au-delà de la limite donne `too_large`, jamais une erreur de parsing.
 10. **La création du (N+1)ᵉ nœud au-delà de `NODE_MAX_PER_INSTANCE` renvoie 409 `node_limit_reached` ; la limite se règle par la configuration backend, sans changement de code.**
