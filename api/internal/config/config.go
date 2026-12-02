@@ -113,7 +113,7 @@ func Load() (*Config, error) {
 		SchemaInterval:       getEnv("NODE_SCHEMA_INTERVAL", "5m"),
 		PollTimeout:          getEnv("NODE_POLL_TIMEOUT", "3s"),
 		PollConcurrency:      env.int("NODE_POLL_CONCURRENCY", 10),
-		MaxBodyBytes:         env.int64("NODE_MAX_BODY_BYTES", 8388608),
+		MaxBodyBytes:         env.int64("NODE_MAX_BODY_BYTES", 64<<20),
 		DriftConfirmations:   env.int("NODE_DRIFT_CONFIRMATIONS", 2),
 		BlockCGNAT:           env.bool("NODE_BLOCK_CGNAT", false),
 	}

@@ -16,6 +16,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -36,6 +37,11 @@ import (
 )
 
 var ErrTooLarge = errors.New("response too large")
+
+// maxSchemaBytes bounds the /v1/schema read, which is parsed whole to hash
+// it (a few hundred KiB in practice). The listings are streamed and take
+// NODE_MAX_BODY_BYTES instead.
+const maxSchemaBytes int64 = 8 << 20
 
 // NodePoller manages periodic polling of node status
 type NodePoller struct {
@@ -584,24 +590,25 @@ func (p *NodePoller) fetchFingerprint(ctx context.Context, url, apiKey string) (
 	}
 	defer resp.Body.Close()
 
-	// Stream decode with limit
-	limited := io.LimitReader(resp.Body, p.cfg.Node.MaxBodyBytes+1)
-	body, err := io.ReadAll(limited)
-	if err != nil {
-		return "", 0, err
-	}
-
-	// Check if too large
-	if int64(len(body)) > p.cfg.Node.MaxBodyBytes {
+	// The size is a guard against an endless or absurd body, not a memory
+	// budget: the listing is decoded one entry at a time and only each
+	// entry's id and modifiedIndex is kept, so memory follows the number of
+	// resources, not the size of the body. A declared length past the limit
+	// is refused before reading a byte; a chunked body is counted as it is
+	// read.
+	limit := p.cfg.Node.MaxBodyBytes
+	if resp.ContentLength > limit {
 		return "", 0, ErrTooLarge
 	}
-
 	if resp.StatusCode != http.StatusOK {
 		return "", 0, fmt.Errorf("unexpected status %d", resp.StatusCode)
 	}
 
-	pairs, err := extractIndexPairs(body)
+	pairs, err := streamIndexPairs(&capReader{r: resp.Body, left: limit})
 	if err != nil {
+		if errors.Is(err, ErrTooLarge) {
+			return "", 0, ErrTooLarge
+		}
 		return "", 0, err
 	}
 
@@ -633,68 +640,176 @@ type indexPair struct {
 	modifiedIndex int64
 }
 
-// extractIndexPairs pulls the (id, modifiedIndex) couples out of either wire
-// shape. In both the Admin API and the Control API the resource id lives at
-// item.value.id while modifiedIndex sits at the item level.
-func extractIndexPairs(body []byte) ([]indexPair, error) {
-	items, err := decodeListItems(body)
-	if err != nil {
-		return nil, err
-	}
+// capReader passes at most left bytes, then answers ErrTooLarge if the body
+// goes on: a body that ends exactly at the limit is accepted.
+type capReader struct {
+	r    io.Reader
+	left int64
+}
 
-	pairs := make([]indexPair, 0, len(items))
-	for _, item := range items {
-		id := resourceIdOf(item)
+func (c *capReader) Read(p []byte) (int, error) {
+	if c.left <= 0 {
+		var one [1]byte
+		for {
+			n, err := c.r.Read(one[:])
+			if n > 0 {
+				return 0, ErrTooLarge
+			}
+			if err != nil {
+				return 0, err
+			}
+		}
+	}
+	if int64(len(p)) > c.left {
+		p = p[:c.left]
+	}
+	n, err := c.r.Read(p)
+	c.left -= int64(n)
+	return n, err
+}
+
+// listEntry is what is kept of one listing entry. In both the Admin API and
+// the Control API the resource id lives at value.id, with id as a fallback,
+// and modifiedIndex sits at the entry level. Every other field is skipped by
+// the decoder without being kept.
+type listEntry struct {
+	ID    json.RawMessage `json:"id"`
+	Value struct {
+		ID json.RawMessage `json:"id"`
+	} `json:"value"`
+	ModifiedIndex json.RawMessage `json:"modifiedIndex"`
+}
+
+// streamIndexPairs reads a resource listing one entry at a time and keeps
+// only the (id, modifiedIndex) couples, so a listing of any size costs the
+// memory of its couples plus one entry. It takes both wire shapes: a bare
+// array (Control API, where an empty listing is {}) and an object whose
+// "list" holds the entries (Admin API, {"total":N,"list":[...]}). An entry
+// that is not an object, or has no string id, is skipped, as before.
+func streamIndexPairs(r io.Reader) ([]indexPair, error) {
+	dec := json.NewDecoder(r)
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, fmt.Errorf("unparseable resource list: %w", err)
+	}
+	switch tok {
+	case json.Delim('['):
+		return readEntries(dec)
+	case json.Delim('{'):
+		var pairs []indexPair
+		for dec.More() {
+			keyTok, err := dec.Token()
+			if err != nil {
+				return nil, fmt.Errorf("unparseable resource list: %w", err)
+			}
+			if key, _ := keyTok.(string); key != "list" {
+				if err := skipValue(dec); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			valTok, err := dec.Token()
+			if err != nil {
+				return nil, fmt.Errorf("unparseable resource list: %w", err)
+			}
+			if valTok == json.Delim('[') {
+				if pairs, err = readEntries(dec); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			// A "list" that is not an array ({} or null) holds no entry.
+			if d, ok := valTok.(json.Delim); ok {
+				if err := skipRest(dec, d); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if _, err := dec.Token(); err != nil {
+			return nil, fmt.Errorf("unparseable resource list: %w", err)
+		}
+		return pairs, nil
+	default:
+		return nil, fmt.Errorf("unparseable resource list: unexpected %v", tok)
+	}
+}
+
+// readEntries reads the entries of an array whose '[' was consumed, through
+// its ']'.
+func readEntries(dec *json.Decoder) ([]indexPair, error) {
+	var pairs []indexPair
+	for dec.More() {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return nil, fmt.Errorf("unparseable resource list: %w", err)
+		}
+		raw = bytes.TrimLeft(raw, " \t\r\n")
+		if len(raw) == 0 || raw[0] != '{' {
+			continue
+		}
+		var entry listEntry
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			continue
+		}
+		id := jsonString(entry.Value.ID)
+		if id == "" {
+			id = jsonString(entry.ID)
+		}
 		if id == "" {
 			continue
 		}
-		var modifiedIndex int64
-		if mi, ok := item["modifiedIndex"].(float64); ok {
-			modifiedIndex = int64(mi)
-		}
-		pairs = append(pairs, indexPair{id: id, modifiedIndex: modifiedIndex})
+		var modifiedIndex float64
+		_ = json.Unmarshal(entry.ModifiedIndex, &modifiedIndex)
+		pairs = append(pairs, indexPair{id: id, modifiedIndex: int64(modifiedIndex)})
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, fmt.Errorf("unparseable resource list: %w", err)
 	}
 	return pairs, nil
 }
 
-// decodeListItems accepts a bare JSON array (Control API) or an object with a
-// "list" key (Admin API). An empty {} decodes to no items.
-func decodeListItems(body []byte) ([]map[string]interface{}, error) {
-	var arr []interface{}
-	if err := json.Unmarshal(body, &arr); err == nil {
-		return toMaps(arr), nil
+// jsonString is the string a raw JSON value holds, or "" for anything else.
+func jsonString(raw json.RawMessage) string {
+	var s string
+	if len(raw) == 0 || json.Unmarshal(raw, &s) != nil {
+		return ""
 	}
-	var obj map[string]interface{}
-	if err := json.Unmarshal(body, &obj); err != nil {
-		return nil, fmt.Errorf("unparseable resource list: %w", err)
-	}
-	if list, ok := obj["list"].([]interface{}); ok {
-		return toMaps(list), nil
-	}
-	return nil, nil
+	return s
 }
 
-func toMaps(items []interface{}) []map[string]interface{} {
-	out := make([]map[string]interface{}, 0, len(items))
-	for _, item := range items {
-		if m, ok := item.(map[string]interface{}); ok {
-			out = append(out, m)
-		}
+// skipValue reads past the next value without keeping it.
+func skipValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("unparseable resource list: %w", err)
 	}
-	return out
+	if d, ok := tok.(json.Delim); ok {
+		return skipRest(dec, d)
+	}
+	return nil
 }
 
-// resourceIdOf reads the resource id: item.value.id, falling back to item.id.
-func resourceIdOf(item map[string]interface{}) string {
-	if value, ok := item["value"].(map[string]interface{}); ok {
-		if id, ok := value["id"].(string); ok && id != "" {
-			return id
+// skipRest reads past the rest of an array or object whose opening delimiter
+// was consumed.
+func skipRest(dec *json.Decoder, open json.Delim) error {
+	if open != '[' && open != '{' {
+		return nil
+	}
+	for depth := 1; depth > 0; {
+		tok, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("unparseable resource list: %w", err)
+		}
+		if d, ok := tok.(json.Delim); ok {
+			switch d {
+			case '[', '{':
+				depth++
+			case ']', '}':
+				depth--
+			}
 		}
 	}
-	if id, ok := item["id"].(string); ok {
-		return id
-	}
-	return ""
+	return nil
 }
 
 // calculateConfigSyncState determines sync state for one resource type
@@ -840,7 +955,17 @@ func (p *NodePoller) fetchSchemaFingerprint(ctx context.Context, node *models.No
 		return ""
 	}
 
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, p.cfg.Node.MaxBodyBytes+1))
+	// The schema is hashed whole, keys sorted, so it is read whole: unlike
+	// the listings, its size is its memory, and it keeps a bound of its own
+	// whatever NODE_MAX_BODY_BYTES allows them.
+	limit := p.cfg.Node.MaxBodyBytes
+	if limit > maxSchemaBytes {
+		limit = maxSchemaBytes
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if int64(len(body)) > limit {
+		return ""
+	}
 
 	// Canonicalize JSON (sort keys)
 	var obj interface{}

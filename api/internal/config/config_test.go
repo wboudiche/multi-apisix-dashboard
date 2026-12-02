@@ -178,7 +178,7 @@ func TestLoad_RefusesUnreadableNodeSettings(t *testing.T) {
 		}
 		n := cfg.Node
 		if n.MaxPerInstance != 50 || n.AllowLoopback || n.TestTimeoutSec != 10 || n.DisabledReminderDays != 7 ||
-			n.PollConcurrency != 10 || n.MaxBodyBytes != 8388608 || n.DriftConfirmations != 2 || n.BlockCGNAT {
+			n.PollConcurrency != 10 || n.MaxBodyBytes != 64<<20 || n.DriftConfirmations != 2 || n.BlockCGNAT {
 			t.Errorf("defaults changed: %+v", n)
 		}
 	})

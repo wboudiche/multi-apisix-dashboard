@@ -155,7 +155,7 @@ in `.env` alone does not reach the container.
 | `NODE_SCHEMA_INTERVAL` | `5m` | Plugin list comparison |
 | `NODE_POLL_TIMEOUT` | `3s` | Timeout of each request to a node |
 | `NODE_POLL_CONCURRENCY` | `10` | Nodes polled at the same time |
-| `NODE_MAX_BODY_BYTES` | `8388608` (8 MiB) | Largest list read; past it the type reads `too_large`, never parsed |
+| `NODE_MAX_BODY_BYTES` | `67108864` (64 MiB) | Largest configuration list accepted; past it the type reads `too_large`. A guard, not a memory budget: lists are decoded one entry at a time, so a large list costs little memory and the limit can be raised safely |
 | `NODE_DRIFT_CONFIRMATIONS` | `2` | Syncs before a difference is a confirmed `drift` |
 | `NODE_MAX_PER_INSTANCE` | `50` | Nodes per instance |
 | `NODE_DISABLED_REMINDER_DAYS` | `7` | Days before a disabled node is flagged |
