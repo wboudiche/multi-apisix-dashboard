@@ -162,7 +162,7 @@ in `.env` alone does not reach the container.
 | `NODE_TEST_TIMEOUT_SEC` | `10` | Timeout of the manual connection test |
 | `NODE_ALLOW_LOOPBACK` | `false` | Allow `127.0.0.1` and `::1`. Needed for local development and e2e, where DPs run on loopback |
 | `NODE_BLOCK_CGNAT` | `false` | `true` refuses node addresses in `100.64.0.0/10`, allowed by default because some Kubernetes pod networks and overlays such as Tailscale use it |
-| `NODE_BLOCKED_CIDRS` | empty | Extra ranges refused to nodes, comma-separated |
+| `NODE_BLOCKED_CIDRS` | empty | Extra ranges refused to nodes, comma-separated; a single address counts as that address alone |
 
 Whatever these say, a node address is never allowed in link-local ranges
 (where cloud metadata lives, `169.254.169.254` included, in any IPv6 form),

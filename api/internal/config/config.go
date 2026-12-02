@@ -159,8 +159,10 @@ func parseStrictBoolEnv(key string, defaultValue bool) (bool, error) {
 	}
 }
 
-// parseCIDRList reads a comma-separated list of CIDRs. An entry that does not
-// parse stops the start: a range meant to be refused must not be dropped
+// parseCIDRList reads a comma-separated list of CIDRs. A single address with
+// no prefix length is that address alone (/32 or /128): it can mean nothing
+// else, and the compose files write fd00:ec2::254 that way. An entry that is
+// neither stops the start: a range meant to be refused must not be dropped
 // silently.
 func parseCIDRList(key string) ([]*net.IPNet, error) {
 	var out []*net.IPNet
@@ -168,9 +170,17 @@ func parseCIDRList(key string) ([]*net.IPNet, error) {
 		if item = strings.TrimSpace(item); item == "" {
 			continue
 		}
+		if ip := net.ParseIP(item); ip != nil {
+			bits := 8 * net.IPv6len
+			if v4 := ip.To4(); v4 != nil {
+				ip, bits = v4, 8*net.IPv4len
+			}
+			out = append(out, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+			continue
+		}
 		_, n, err := net.ParseCIDR(item)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %q is not a CIDR", key, item)
+			return nil, fmt.Errorf("%s: %q is not a CIDR nor an address", key, item)
 		}
 		out = append(out, n)
 	}

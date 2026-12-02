@@ -16,6 +16,7 @@
 package config
 
 import (
+	"net"
 	"reflect"
 	"testing"
 )
@@ -62,9 +63,22 @@ func TestParseCIDRList(t *testing.T) {
 		t.Fatalf("unset must give no range: %v, %v", got, err)
 	}
 
-	t.Setenv("NODE_BLOCKED_CIDRS", "10.9.0.0/16,10.9.0.1")
-	if _, err := parseCIDRList("NODE_BLOCKED_CIDRS"); err == nil {
-		t.Fatal("an address without a prefix length is not a CIDR and must be refused")
+	// A single address is that address alone: the compose files write
+	// fd00:ec2::254 so.
+	t.Setenv("NODE_BLOCKED_CIDRS", "10.9.0.1, fd00:ec2::254")
+	got, err = parseCIDRList("NODE_BLOCKED_CIDRS")
+	if err != nil || len(got) != 2 || got[0].String() != "10.9.0.1/32" || got[1].String() != "fd00:ec2::254/128" {
+		t.Fatalf("single addresses: got %v, %v", got, err)
+	}
+	if got[0].Contains(net.ParseIP("10.9.0.2")) || !got[1].Contains(net.ParseIP("fd00:ec2::254")) {
+		t.Error("a single address must match itself and nothing else")
+	}
+
+	for _, value := range []string{"10.9.0.0/33", "10.9.0", "fd00::/129", "example.com"} {
+		t.Setenv("NODE_BLOCKED_CIDRS", value)
+		if _, err := parseCIDRList("NODE_BLOCKED_CIDRS"); err == nil {
+			t.Errorf("%q must be refused", value)
+		}
 	}
 }
 
