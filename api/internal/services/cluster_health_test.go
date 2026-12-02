@@ -406,3 +406,56 @@ func TestComputeClusterHealth_HardenedCritical_NoGatewayURL_StateHealthy(t *test
 		})
 	}
 }
+
+// TestSummarizeCluster_Reason — cluster_reason names why a cluster is
+// critical or degraded, and is empty otherwise (spec v3.1 §3.6).
+func TestSummarizeCluster_Reason(t *testing.T) {
+	const instanceID = "inst"
+	gw := func(id string) *models.Node {
+		return &models.Node{ID: id, InstanceID: instanceID, Enabled: true, GatewayURL: "http://" + id + ":9080"}
+	}
+	set := func(c *cacheLib.NodeStatusCache, id string, state models.NodeState, gateway models.GatewayState, config models.ConfigSyncState) {
+		c.Update(instanceID, id, func(s *models.NodeStatusCache) {
+			s.State = state
+			s.Gateway.State = gateway
+			s.Config.State = config
+		})
+	}
+
+	cases := []struct {
+		name       string
+		setup      func(*cacheLib.NodeStatusCache)
+		wantHealth models.ClusterHealth
+		wantReason models.ClusterReason
+	}{
+		{"healthy", func(c *cacheLib.NodeStatusCache) {
+			set(c, "a", models.NodeStateHealthy, models.GatewayStateUp, models.ConfigSyncInSync)
+			set(c, "b", models.NodeStateHealthy, models.GatewayStateUp, models.ConfigSyncInSync)
+		}, models.ClusterHealthHealthy, ""},
+		{"no traffic", func(c *cacheLib.NodeStatusCache) {
+			set(c, "a", models.NodeStateUnreachable, models.GatewayStateDown, models.ConfigSyncNA)
+			set(c, "b", models.NodeStateDegraded, models.GatewayStateDown, models.ConfigSyncInSync)
+		}, models.ClusterHealthCritical, models.ClusterReasonNoTraffic},
+		{"node down wins over drift", func(c *cacheLib.NodeStatusCache) {
+			set(c, "a", models.NodeStateHealthy, models.GatewayStateUp, models.ConfigSyncDrift)
+			set(c, "b", models.NodeStateUnreachable, models.GatewayStateDown, models.ConfigSyncNA)
+		}, models.ClusterHealthDegraded, models.ClusterReasonNodeDown},
+		{"drift only", func(c *cacheLib.NodeStatusCache) {
+			set(c, "a", models.NodeStateHealthy, models.GatewayStateUp, models.ConfigSyncDrift)
+			set(c, "b", models.NodeStateHealthy, models.GatewayStateUp, models.ConfigSyncInSync)
+		}, models.ClusterHealthDegraded, models.ClusterReasonDrift},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := cacheLib.NewNodeStatusCache()
+			tc.setup(c)
+			got := SummarizeCluster([]*models.Node{gw("a"), gw("b")}, c, instanceID)
+			if got.ClusterHealth != tc.wantHealth || got.ClusterReason != tc.wantReason {
+				t.Errorf("got %s/%q, want %s/%q", got.ClusterHealth, got.ClusterReason, tc.wantHealth, tc.wantReason)
+			}
+			if got.NodesActiveCount != 2 {
+				t.Errorf("active count: got %d, want 2", got.NodesActiveCount)
+			}
+		})
+	}
+}

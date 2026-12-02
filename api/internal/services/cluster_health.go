@@ -115,3 +115,72 @@ func BuildInstanceNodeHealths(nodes []*models.Node, statusCache *cache.NodeStatu
 	}
 	return out
 }
+
+// SummarizeCluster counts an instance's nodes by state and computes the
+// cluster state with its reason. Every reader of the cluster line (instance
+// list, overview, GET /instances/:id/cluster) goes through it, so they agree.
+func SummarizeCluster(nodes []*models.Node, statusCache *cache.NodeStatusCache, instanceID string) models.ClusterSummary {
+	var s models.ClusterSummary
+	for _, n := range nodes {
+		if !n.Enabled {
+			s.NodeDisabledCount++
+			continue
+		}
+		s.NodesActiveCount++
+		status, ok := statusCache.Get(instanceID, n.ID)
+		if !ok {
+			s.NodesUnknown++
+			continue
+		}
+		switch status.State {
+		case models.NodeStateHealthy:
+			s.NodesHealthy++
+		case models.NodeStateDegraded:
+			s.NodesDegraded++
+		case models.NodeStateUnreachable:
+			s.NodesUnreachable++
+		default:
+			s.NodesUnknown++
+		}
+	}
+
+	s.ClusterHealth = ComputeClusterHealth(nodes, statusCache, instanceID)
+	switch s.ClusterHealth {
+	case models.ClusterHealthCritical:
+		s.ClusterReason = models.ClusterReasonNoTraffic
+	case models.ClusterHealthDegraded:
+		// ComputeClusterHealth degrades on a node down or a confirmed drift;
+		// a node down is the one to name when both hold.
+		if s.NodesDegraded+s.NodesUnreachable > 0 {
+			s.ClusterReason = models.ClusterReasonNodeDown
+		} else {
+			s.ClusterReason = models.ClusterReasonDrift
+		}
+	}
+	return s
+}
+
+// BuildClusterNodes is BuildInstanceNodeHealths with the per-type
+// configuration states and the time of the last check: what the cluster view
+// shows each role on the instance. Like it, it carries no address and no
+// last_error.
+func BuildClusterNodes(nodes []*models.Node, statusCache *cache.NodeStatusCache, instanceID string) []models.ClusterNode {
+	base := BuildInstanceNodeHealths(nodes, statusCache, instanceID)
+	out := make([]models.ClusterNode, len(nodes))
+	for i, n := range nodes {
+		out[i] = models.ClusterNode{InstanceNodeHealth: base[i]}
+		status, ok := statusCache.Get(instanceID, n.ID)
+		if !ok {
+			continue
+		}
+		out[i].RoutesState = string(status.Config.RoutesState)
+		out[i].ServicesState = string(status.Config.ServicesState)
+		out[i].UpstreamsState = string(status.Config.UpstreamsState)
+		out[i].DriftTypes = status.Config.DriftTypes
+		if !status.LastCheckAt.IsZero() {
+			lastCheck := status.LastCheckAt
+			out[i].LastCheckAt = &lastCheck
+		}
+	}
+	return out
+}

@@ -933,55 +933,15 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 		if inst.Type == models.InstanceTypeDecoupled {
 			nodes, err := h.nodeService.ListNodes(c.Request.Context(), inst.ID)
 			if err == nil {
-				// Count active/disabled
-				activeCount := 0
-				disabledCount := 0
-				for _, n := range nodes {
-					if !n.Enabled {
-						disabledCount++
-					} else {
-						activeCount++
-					}
-				}
-
-				// Count by state
-				healthyCount := 0
-				degradedCount := 0
-				unreachableCount := 0
-				unknownCount := 0
-
-				for _, n := range nodes {
-					if !n.Enabled {
-						continue
-					}
-					status, ok := h.nodeStatusCache.Get(inst.ID, n.ID)
-					if !ok || status.State == models.NodeStateUnknown {
-						unknownCount++
-						continue
-					}
-					switch status.State {
-					case models.NodeStateHealthy:
-						healthyCount++
-					case models.NodeStateDegraded:
-						degradedCount++
-					case models.NodeStateUnreachable:
-						unreachableCount++
-					default:
-						unknownCount++
-					}
-				}
-
-				// Compute cluster health
-				clusterHealth := services.ComputeClusterHealth(nodes, h.nodeStatusCache, inst.ID)
-
-				// Add to response
-				health.NodesActiveCount = activeCount
-				health.NodeDisabledCount = disabledCount
-				health.NodesHealthy = healthyCount
-				health.NodesDegraded = degradedCount
-				health.NodesUnreachable = unreachableCount
-				health.NodesUnknown = unknownCount
-				health.ClusterHealth = clusterHealth
+				summary := services.SummarizeCluster(nodes, h.nodeStatusCache, inst.ID)
+				health.NodesActiveCount = summary.NodesActiveCount
+				health.NodeDisabledCount = summary.NodeDisabledCount
+				health.NodesHealthy = summary.NodesHealthy
+				health.NodesDegraded = summary.NodesDegraded
+				health.NodesUnreachable = summary.NodesUnreachable
+				health.NodesUnknown = summary.NodesUnknown
+				health.ClusterHealth = summary.ClusterHealth
+				health.ClusterReason = summary.ClusterReason
 				// Per-node states for the overview's expandable CP row
 				// (spec v3.0 §6.9): read-only, no URLs, no actions.
 				health.Nodes = services.BuildInstanceNodeHealths(nodes, h.nodeStatusCache, inst.ID)

@@ -232,37 +232,16 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 				nodeCtx, nodeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				defer nodeCancel()
 				if nodes, err := s.nodeLister.ListNodes(nodeCtx, instance.ID); err == nil {
-					active, disabled, healthyC, degradedC, unreachableC, unknownC := 0, 0, 0, 0, 0, 0
-					for _, n := range nodes {
-						if !n.Enabled {
-							disabled++
-							continue
-						}
-						active++
-						status, ok := s.statusCache.Get(instance.ID, n.ID)
-						if !ok || status.State == models.NodeStateUnknown {
-							unknownC++
-						} else {
-							switch status.State {
-							case models.NodeStateHealthy:
-								healthyC++
-							case models.NodeStateDegraded:
-								degradedC++
-							case models.NodeStateUnreachable:
-								unreachableC++
-							default:
-								unknownC++
-							}
-						}
-					}
+					summary := SummarizeCluster(nodes, s.statusCache, instance.ID)
 					mu.Lock()
-					health.NodesActiveCount = active
-					health.NodeDisabledCount = disabled
-					health.NodesHealthy = healthyC
-					health.NodesDegraded = degradedC
-					health.NodesUnreachable = unreachableC
-					health.NodesUnknown = unknownC
-					health.ClusterHealth = ComputeClusterHealth(nodes, s.statusCache, instance.ID)
+					health.NodesActiveCount = summary.NodesActiveCount
+					health.NodeDisabledCount = summary.NodeDisabledCount
+					health.NodesHealthy = summary.NodesHealthy
+					health.NodesDegraded = summary.NodesDegraded
+					health.NodesUnreachable = summary.NodesUnreachable
+					health.NodesUnknown = summary.NodesUnknown
+					health.ClusterHealth = summary.ClusterHealth
+					health.ClusterReason = summary.ClusterReason
 					health.Nodes = BuildInstanceNodeHealths(nodes, s.statusCache, instance.ID)
 					newCache[instance.ID] = health
 					mu.Unlock()

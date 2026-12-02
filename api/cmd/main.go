@@ -235,6 +235,11 @@ func setupRouter(authService *services.AuthService, instanceService *services.In
 			// Route testing via gateway
 			protected.POST("/test-route", rbac, mayWriteRoutes, limitProbes, routeTestHandler.TestRoute)
 
+			// Cluster and node states of one instance, for every role on it (spec
+			// v3.1 §5.2): no address, no last_error. The handler holds the path's
+			// instance to the one rbac checked.
+			protected.GET("/instances/:id/cluster", rbac, nodeHandler.GetCluster)
+
 			// WSDL fetch (server-side, SSRF-guarded) for the WSDL importer
 			protected.GET("/wsdl/fetch", rbac, mayWriteRoutes, limitWsdl, wsdlHandler.Fetch)
 

@@ -461,6 +461,7 @@ type InstanceHealth struct {
 	NodesUnreachable  int           `json:"nodes_unreachable,omitempty"`
 	NodesUnknown      int           `json:"nodes_unknown,omitempty"`
 	ClusterHealth     ClusterHealth `json:"cluster_health,omitempty"`
+	ClusterReason     ClusterReason `json:"cluster_reason,omitempty"`
 	// Nodes lists each supervised node with its current state, for the
 	// overview's expandable CP row (spec v3.0 §6.9 — all roles). It carries
 	// states only: no URLs, no actions (§5.3 — the topology stays
@@ -483,6 +484,40 @@ type InstanceNodeHealth struct {
 	PluginsState     string    `json:"plugins_state,omitempty"`
 	DisabledAt       *NullTime `json:"disabled_at"`
 	DisabledReminder bool      `json:"disabled_reminder"`
+}
+
+// ClusterSummary is the cluster line of an instance with supervised nodes:
+// its state, the reason for a critical or degraded state, and the node
+// counters. Disabled nodes count apart and in no other counter.
+type ClusterSummary struct {
+	ClusterHealth     ClusterHealth `json:"cluster_health"`
+	ClusterReason     ClusterReason `json:"cluster_reason,omitempty"`
+	NodesActiveCount  int           `json:"nodes_active_count"`
+	NodeDisabledCount int           `json:"node_disabled_count"`
+	NodesHealthy      int           `json:"nodes_healthy"`
+	NodesDegraded     int           `json:"nodes_degraded"`
+	NodesUnreachable  int           `json:"nodes_unreachable"`
+	NodesUnknown      int           `json:"nodes_unknown"`
+}
+
+// ClusterNode is one node as GET /instances/:id/cluster shows it to every
+// role on the instance: states only. It never carries an address or
+// last_error, which reveal the internal network (spec v3.1 §5.3, #309).
+type ClusterNode struct {
+	InstanceNodeHealth
+	RoutesState    string     `json:"routes_state,omitempty"`
+	ServicesState  string     `json:"services_state,omitempty"`
+	UpstreamsState string     `json:"upstreams_state,omitempty"`
+	DriftTypes     []string   `json:"drift_types,omitempty"`
+	LastCheckAt    *time.Time `json:"last_check_at,omitempty"`
+}
+
+// InstanceCluster is the answer of GET /instances/:id/cluster.
+type InstanceCluster struct {
+	InstanceID string `json:"instance_id"`
+	Type       string `json:"type"`
+	ClusterSummary
+	Nodes []ClusterNode `json:"nodes"`
 }
 
 // InstanceDependencies describes everything that still references an instance.
@@ -665,6 +700,19 @@ const (
 	ClusterHealthCritical ClusterHealth = "critical"
 	ClusterHealthDegraded ClusterHealth = "degraded"
 	ClusterHealthHealthy  ClusterHealth = "healthy"
+)
+
+// ClusterReason says why a cluster is critical or degraded.
+type ClusterReason string
+
+const (
+	// ClusterReasonNoTraffic: no active node has its traffic channel up.
+	ClusterReasonNoTraffic ClusterReason = "no_traffic"
+	// ClusterReasonNodeDown: at least one active node is degraded or
+	// unreachable.
+	ClusterReasonNodeDown ClusterReason = "node_down"
+	// ClusterReasonDrift: every node is up, but one holds a confirmed drift.
+	ClusterReasonDrift ClusterReason = "drift"
 )
 
 // NodeStatusCache represents the cached status of a single node
