@@ -273,8 +273,8 @@ func (p *NodePoller) probeNode(ctx context.Context, instanceID string, node *mod
 		gwState, gwHTTPStatus, gwLatency = p.probeTraffic(ctx, node)
 	}
 
-	// Compute overall node state
-	state := p.computeNodeState(reachable, gwState)
+	// Compute overall node state, and why it is degraded when it is
+	state, reason := p.computeNodeState(reachable, gwState)
 
 	// Atomic merge: only the poll-owned sections are written, so the config
 	// and plugins sections owned by the sync/schema cycles survive.
@@ -286,6 +286,7 @@ func (p *NodePoller) probeNode(ctx context.Context, instanceID string, node *mod
 		status.Gateway.HTTPStatus = gwHTTPStatus
 		status.Gateway.LatencyMs = gwLatency
 		status.State = state
+		status.DegradedReason = reason
 		if err != nil {
 			status.LastError = err.Error()
 		} else {
@@ -294,21 +295,26 @@ func (p *NodePoller) probeNode(ctx context.Context, instanceID string, node *mod
 	})
 }
 
-// computeNodeState determines the overall node state from probe results
-func (p *NodePoller) computeNodeState(controlReachable bool, gatewayState models.GatewayState) models.NodeState {
+// computeNodeState determines the overall node state from probe results, and
+// for a degraded node the channel that fails (spec v3.0 §3.2). The reason is
+// empty for any other state.
+func (p *NodePoller) computeNodeState(controlReachable bool, gatewayState models.GatewayState) (models.NodeState, string) {
 	if !controlReachable {
 		if gatewayState == models.GatewayStateUp {
-			return models.NodeStateDegraded // Control down, gateway up
+			return models.NodeStateDegraded, models.DegradedReasonControlAPIDown
 		}
-		return models.NodeStateUnreachable // Both down or only control configured and down
+		return models.NodeStateUnreachable, "" // Both down or only control configured and down
 	}
 
 	// Control API reachable
-	if gatewayState == models.GatewayStateDown || gatewayState == models.GatewayStateTLSError {
-		return models.NodeStateDegraded // Gateway problem
+	switch gatewayState {
+	case models.GatewayStateDown:
+		return models.NodeStateDegraded, models.DegradedReasonGatewayDown
+	case models.GatewayStateTLSError:
+		return models.NodeStateDegraded, models.DegradedReasonGatewayTLSError
 	}
 
-	return models.NodeStateHealthy
+	return models.NodeStateHealthy, ""
 }
 
 // probeReachability checks if the Control API responds

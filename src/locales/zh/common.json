@@ -1495,6 +1495,11 @@
       "state": "可达表示 Control API 返回 2xx。这不能证明数据面在处理流量：只有在该节点上进行路由测试，才能证明某条路由可用。",
       "gateway": "Up 表示网关端口返回了任意 HTTP 响应（包括 404）：监听器在运行，但不能证明路由可用。ERROR 表示 TLS 握手失败。",
       "config": "已同步只是提示，不是证明：它表明存在差异，而不说明原因。只比较路由、服务和上游，且仅适用于 etcd 配置提供者。"
+    },
+    "degradedReason": {
+      "controlApiDown": "Control API 无响应，网关有响应。",
+      "gatewayDown": "网关无响应，Control API 有响应。",
+      "gatewayTlsError": "网关的 TLS 握手失败：请为该节点配置 HTTP 网关地址，或为所用地址配置证书。"
     }
   }
 }

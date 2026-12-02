@@ -114,7 +114,7 @@ Chaque nœud a un **canal de contrôle** (Control API, toujours présent) et, si
 | --- | --- |
 | `unknown` | Aucun cycle terminé depuis le démarrage, la création ou un changement d'URL ; ou dernier check plus ancien que 3 × l'intervalle (cache périmé) |
 | `healthy` | Tous les canaux configurés répondent |
-| `degraded` | Exactement un des deux canaux configurés échoue. Raison exposée : `control_api_down` ou `gateway_down` |
+| `degraded` | Exactement un des deux canaux configurés échoue. Raison exposée : `control_api_down`, `gateway_down` ou `gateway_tls_error` (amendé 2026-12-02), traduite dans l'infobulle du badge |
 | `unreachable` | Tous les canaux configurés échouent (si seule la Control API est configurée : Control API KO) |
 | `disabled` | `enabled=false` |
 

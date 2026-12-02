@@ -1495,6 +1495,11 @@
       "state": "Reachable means the Control API answers with a 2xx. It does not prove that the data plane serves traffic: only a route test on this node proves that a given route is served.",
       "gateway": "Up means the gateway port gives an HTTP response, a 404 included: the listener runs, which does not prove that routes work. ERROR means the TLS handshake failed.",
       "config": "In sync is an indication, not a proof: it signals a divergence, not its cause. Only routes, services and upstreams are compared, and only with the etcd config provider."
+    },
+    "degradedReason": {
+      "controlApiDown": "The Control API does not answer; the gateway does.",
+      "gatewayDown": "The gateway does not answer; the Control API does.",
+      "gatewayTlsError": "The gateway's TLS handshake failed: give the node an HTTP gateway URL, or a certificate for the address used."
     }
   }
 }

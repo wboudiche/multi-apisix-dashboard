@@ -660,61 +660,30 @@ func TestProbeTraffic_404(t *testing.T) {
 func TestComputeNodeState(t *testing.T) {
 	poller := newTestPoller(t, 8388608, 2)
 
+	// Spec v3.0 §3.2: degraded when exactly one channel fails, with the
+	// channel named; no reason for any other state.
 	tests := []struct {
 		name             string
 		controlReachable bool
 		gatewayState     models.GatewayState
 		expected         models.NodeState
+		reason           string
 	}{
-		{
-			name:             "control down, gateway up",
-			controlReachable: false,
-			gatewayState:     models.GatewayStateUp,
-			expected:         models.NodeStateDegraded,
-		},
-		{
-			name:             "control down, gateway down",
-			controlReachable: false,
-			gatewayState:     models.GatewayStateDown,
-			expected:         models.NodeStateUnreachable,
-		},
-		{
-			name:             "control down, gateway not configured",
-			controlReachable: false,
-			gatewayState:     models.GatewayStateNotConfigured,
-			expected:         models.NodeStateUnreachable,
-		},
-		{
-			name:             "control up, gateway up",
-			controlReachable: true,
-			gatewayState:     models.GatewayStateUp,
-			expected:         models.NodeStateHealthy,
-		},
-		{
-			name:             "control up, gateway down",
-			controlReachable: true,
-			gatewayState:     models.GatewayStateDown,
-			expected:         models.NodeStateDegraded,
-		},
-		{
-			name:             "control up, gateway tls error",
-			controlReachable: true,
-			gatewayState:     models.GatewayStateTLSError,
-			expected:         models.NodeStateDegraded,
-		},
-		{
-			name:             "control up, gateway not configured",
-			controlReachable: true,
-			gatewayState:     models.GatewayStateNotConfigured,
-			expected:         models.NodeStateHealthy,
-		},
+		{"control down, gateway up", false, models.GatewayStateUp, models.NodeStateDegraded, models.DegradedReasonControlAPIDown},
+		{"control down, gateway down", false, models.GatewayStateDown, models.NodeStateUnreachable, ""},
+		{"control down, gateway tls error", false, models.GatewayStateTLSError, models.NodeStateUnreachable, ""},
+		{"control down, gateway not configured", false, models.GatewayStateNotConfigured, models.NodeStateUnreachable, ""},
+		{"control up, gateway up", true, models.GatewayStateUp, models.NodeStateHealthy, ""},
+		{"control up, gateway down", true, models.GatewayStateDown, models.NodeStateDegraded, models.DegradedReasonGatewayDown},
+		{"control up, gateway tls error", true, models.GatewayStateTLSError, models.NodeStateDegraded, models.DegradedReasonGatewayTLSError},
+		{"control up, gateway not configured", true, models.GatewayStateNotConfigured, models.NodeStateHealthy, ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := poller.computeNodeState(tt.controlReachable, tt.gatewayState)
-			if result != tt.expected {
-				t.Errorf("expected %s, got %s", tt.expected, result)
+			state, reason := poller.computeNodeState(tt.controlReachable, tt.gatewayState)
+			if state != tt.expected || reason != tt.reason {
+				t.Errorf("expected %s/%q, got %s/%q", tt.expected, tt.reason, state, reason)
 			}
 		})
 	}
@@ -1153,3 +1122,33 @@ func TestRunPollCycle_DisabledStampPreservesSections(t *testing.T) {
 	}
 }
 
+
+// TestProbeNode_StoresDegradedReason — spec v3.0 §3.2, acceptance 4: a live
+// Control API with a gateway that does not answer is degraded with the
+// reason gateway_down, stored where /cluster and the UI read it; once both
+// answer, the reason is cleared.
+func TestProbeNode_StoresDegradedReason(t *testing.T) {
+	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{}`))
+	}))
+	defer control.Close()
+	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedURL := closed.URL
+	closed.Close() // a port nothing listens on any more
+
+	p := newTestPoller(t, 8388608, 2)
+	node := &models.Node{ID: "n1", InstanceID: "i1", Enabled: true, ControlAPIURL: control.URL, GatewayURL: closedURL}
+	p.probeNode(context.Background(), "i1", node)
+
+	status, _ := p.cache.Get("i1", "n1")
+	if status.State != models.NodeStateDegraded || status.DegradedReason != models.DegradedReasonGatewayDown {
+		t.Fatalf("want degraded/gateway_down, got %s/%q", status.State, status.DegradedReason)
+	}
+
+	node.GatewayURL = control.URL
+	p.probeNode(context.Background(), "i1", node)
+	status, _ = p.cache.Get("i1", "n1")
+	if status.State != models.NodeStateHealthy || status.DegradedReason != "" {
+		t.Errorf("a healthy node carries no reason, got %s/%q", status.State, status.DegradedReason)
+	}
+}

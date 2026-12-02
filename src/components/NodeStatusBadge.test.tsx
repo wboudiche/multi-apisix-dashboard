@@ -72,6 +72,18 @@ describe('NodeStatusBadge', () => {
     expect(container.querySelector('[title="Gateway unreachable"]')).toBeTruthy();
   });
 
+  it('says the reason the backend sends in words', () => {
+    for (const [code, key] of [
+      ['control_api_down', 'nodes.degradedReason.controlApiDown'],
+      ['gateway_down', 'nodes.degradedReason.gatewayDown'],
+      ['gateway_tls_error', 'nodes.degradedReason.gatewayTlsError'],
+    ]) {
+      const { container, unmount } = render(<NodeStatusBadge state="degraded" reason={code} />);
+      expect(container.querySelector(`[title="${key}"]`)).toBeTruthy();
+      unmount();
+    }
+  });
+
   it('renders unreachable state', () => {
     const { container } = render(<NodeStatusBadge state="unreachable" />);
     expect(container).not.toBeEmptyDOMElement();

@@ -16,6 +16,7 @@
  */
 
 import { Badge, Group, ThemeIcon, Tooltip } from '@mantine/core';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import type { NodeState } from '@/apis/nodes';
@@ -24,6 +25,24 @@ import IconError from '~icons/material-symbols/error-outline';
 import IconUnknown from '~icons/material-symbols/help-outline';
 import IconDisabled from '~icons/material-symbols/pause-circle-outline';
 import IconWarning from '~icons/material-symbols/warning-outline';
+
+/**
+ * Why a node is degraded, in words (spec v3.0 §3.2). A code this build does
+ * not know is shown as sent rather than dropped: it is data, and still says
+ * which channel fails.
+ */
+const degradedReasonLabel = (t: TFunction, reason: string): string => {
+  switch (reason) {
+    case 'control_api_down':
+      return t('nodes.degradedReason.controlApiDown');
+    case 'gateway_down':
+      return t('nodes.degradedReason.gatewayDown');
+    case 'gateway_tls_error':
+      return t('nodes.degradedReason.gatewayTlsError');
+    default:
+      return reason;
+  }
+};
 
 type Props = {
   state: NodeState;
@@ -81,7 +100,7 @@ export const NodeStatusBadge = ({ state, reason }: Props) => {
   // If degraded with a reason, show tooltip
   if (state === 'degraded' && reason) {
     return (
-      <Tooltip label={reason}>
+      <Tooltip label={degradedReasonLabel(t, reason)} multiline w={300}>
         {badge}
       </Tooltip>
     );

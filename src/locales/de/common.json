@@ -1495,6 +1495,11 @@
       "state": "Erreichbar heißt: Die Control API antwortet mit 2xx. Das beweist nicht, dass die Data Plane Datenverkehr bedient: Nur ein Routentest auf diesem Knoten beweist, dass eine bestimmte Route bedient wird.",
       "gateway": "Up heißt: Der Gateway-Port liefert eine HTTP-Antwort, auch 404. Der Listener läuft, was nicht beweist, dass Routen funktionieren. ERROR heißt: Der TLS-Handshake ist fehlgeschlagen.",
       "config": "Synchron ist ein Hinweis, kein Beweis: Es zeigt eine Abweichung an, nicht ihre Ursache. Verglichen werden nur Routen, Services und Upstreams, und nur mit dem etcd-Konfigurationsanbieter."
+    },
+    "degradedReason": {
+      "controlApiDown": "Die Control API antwortet nicht, das Gateway schon.",
+      "gatewayDown": "Das Gateway antwortet nicht, die Control API schon.",
+      "gatewayTlsError": "Der TLS-Handshake des Gateways ist fehlgeschlagen: Geben Sie dem Knoten eine HTTP-Gateway-URL oder ein Zertifikat für die verwendete Adresse."
     }
   }
 }

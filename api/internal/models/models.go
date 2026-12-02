@@ -508,8 +508,8 @@ type InstanceNodeHealth struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
 	State   string `json:"state"`
-	// DegradedReason explains a degraded state: control_api_down or
-	// gateway_down (spec v3.0 §3.2).
+	// DegradedReason explains a degraded state: control_api_down,
+	// gateway_down or gateway_tls_error (spec v3.0 §3.2).
 	DegradedReason   string    `json:"degraded_reason,omitempty"`
 	GatewayState     string    `json:"gateway_state,omitempty"`
 	ControlReachable bool      `json:"control_reachable"`
@@ -692,6 +692,19 @@ const (
 	NodeStateDegraded    NodeState = "degraded"
 	NodeStateUnreachable NodeState = "unreachable"
 	NodeStateDisabled    NodeState = "disabled"
+)
+
+// Why a node is degraded: exactly one of its two channels fails (spec v3.0
+// §3.2).
+const (
+	// DegradedReasonControlAPIDown: the Control API does not answer 2xx, the
+	// gateway does.
+	DegradedReasonControlAPIDown = "control_api_down"
+	// DegradedReasonGatewayDown: the gateway gives no HTTP response.
+	DegradedReasonGatewayDown = "gateway_down"
+	// DegradedReasonGatewayTLSError: the gateway's TLS handshake failed; the
+	// listener may well run, with no certificate for the address used.
+	DegradedReasonGatewayTLSError = "gateway_tls_error"
 )
 
 // ConfigSyncState represents configuration synchronization state
