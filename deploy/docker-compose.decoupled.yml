@@ -84,6 +84,6 @@ services:
       NODE_MAX_BODY_BYTES: "8388608"  # 8 MiB
       NODE_DRIFT_CONFIRMATIONS: "1"    # 1 cycle pour les tests
       NODE_MAX_PER_INSTANCE: "50"
-      NODE_DISABLE_REMINDER_DAYS: "1" # 1 jour pour les tests
+      NODE_DISABLED_REMINDER_DAYS: "1" # 1 jour pour les tests
       NODE_ALLOW_LOOPBACK: "true"      # Autoriser loopback pour les tests locaux
       NODE_BLOCKED_CIDRS: "169.254.0.0/16,fe80::/10,fd00:ec2::254,0.0.0.0/8"

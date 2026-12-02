@@ -1124,7 +1124,7 @@ func TestRunPollCycle_DisabledStampPreservesSections(t *testing.T) {
 		Enabled:       false,
 		DisabledAt:    &yesterday,
 	})
-	// DisableReminderDays is unset in the test config (0): any nonzero age
+	// DisabledReminderDays is unset in the test config (0): any nonzero age
 	// crosses it, which is exactly what the stamp must reflect.
 	env.poller.runPollCycle(context.Background(), "inst-1")
 

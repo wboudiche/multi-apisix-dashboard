@@ -86,3 +86,28 @@ func TestParseStrictBoolEnv(t *testing.T) {
 		}
 	}
 }
+
+// TestDisabledReminderDays — spec v3.0 §3.1, §9: NODE_DISABLED_REMINDER_DAYS,
+// default 7, and a value that is not positive stops the start (0 would flag
+// every disabled node at once).
+func TestDisabledReminderDays(t *testing.T) {
+	t.Setenv("NODE_DISABLED_REMINDER_DAYS", "")
+	if got := parseIntEnv("NODE_DISABLED_REMINDER_DAYS", 7); got != 7 {
+		t.Fatalf("default: got %d, want 7", got)
+	}
+	valid := NodeConfig{
+		MaxPerInstance: 50, TestTimeoutSec: 10, DisabledReminderDays: 7,
+		PollInterval: "30s", SyncInterval: "60s", SchemaInterval: "5m", PollTimeout: "3s",
+		PollConcurrency: 10, MaxBodyBytes: 1, DriftConfirmations: 2,
+	}
+	if err := ValidateNodeConfig(valid); err != nil {
+		t.Fatalf("valid config refused: %v", err)
+	}
+	for _, days := range []int{0, -1} {
+		cfg := valid
+		cfg.DisabledReminderDays = days
+		if err := ValidateNodeConfig(cfg); err == nil {
+			t.Errorf("%d reminder days must be refused", days)
+		}
+	}
+}

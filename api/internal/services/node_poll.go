@@ -226,7 +226,7 @@ func (p *NodePoller) runPollCycle(ctx context.Context, instanceID string) {
 			reminder := false
 			if node.DisabledAt != nil && !node.DisabledAt.IsZero() {
 				days := time.Since(node.DisabledAt.Time()).Hours() / 24
-				if days >= float64(p.cfg.Node.DisableReminderDays) {
+				if days >= float64(p.cfg.Node.DisabledReminderDays) {
 					reminder = true
 				}
 			}

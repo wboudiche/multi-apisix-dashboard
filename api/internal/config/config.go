@@ -58,17 +58,17 @@ type SecurityConfig struct {
 }
 
 type NodeConfig struct {
-	MaxPerInstance      int
-	AllowLoopback       bool
-	TestTimeoutSec      int
-	DisableReminderDays int
-	PollInterval        string
-	SyncInterval        string
-	SchemaInterval      string
-	PollTimeout         string
-	PollConcurrency     int
-	MaxBodyBytes        int64
-	DriftConfirmations  int
+	MaxPerInstance       int
+	AllowLoopback        bool
+	TestTimeoutSec       int
+	DisabledReminderDays int
+	PollInterval         string
+	SyncInterval         string
+	SchemaInterval       string
+	PollTimeout          string
+	PollConcurrency      int
+	MaxBodyBytes         int64
+	DriftConfirmations   int
 	// BlockCGNAT refuses 100.64.0.0/10 to nodes (NODE_BLOCK_CGNAT, default
 	// false: data planes can live there).
 	BlockCGNAT bool
@@ -100,17 +100,17 @@ func Load() (*Config, error) {
 			BcryptCost:    10,
 		},
 		Node: NodeConfig{
-			MaxPerInstance:      parseIntEnv("NODE_MAX_PER_INSTANCE", 50),
-			AllowLoopback:       parseBoolEnv("NODE_ALLOW_LOOPBACK", false),
-			TestTimeoutSec:      parseIntEnv("NODE_TEST_TIMEOUT_SEC", 10),
-			DisableReminderDays: parseIntEnv("NODE_DISABLE_REMINDER_DAYS", 30),
-			PollInterval:        getEnv("NODE_POLL_INTERVAL", "30s"),
-			SyncInterval:        getEnv("NODE_SYNC_INTERVAL", "60s"),
-			SchemaInterval:      getEnv("NODE_SCHEMA_INTERVAL", "5m"),
-			PollTimeout:         getEnv("NODE_POLL_TIMEOUT", "3s"),
-			PollConcurrency:     parseIntEnv("NODE_POLL_CONCURRENCY", 10),
-			MaxBodyBytes:        parseInt64Env("NODE_MAX_BODY_BYTES", 8388608),
-			DriftConfirmations:  parseIntEnv("NODE_DRIFT_CONFIRMATIONS", 2),
+			MaxPerInstance:       parseIntEnv("NODE_MAX_PER_INSTANCE", 50),
+			AllowLoopback:        parseBoolEnv("NODE_ALLOW_LOOPBACK", false),
+			TestTimeoutSec:       parseIntEnv("NODE_TEST_TIMEOUT_SEC", 10),
+			DisabledReminderDays: parseIntEnv("NODE_DISABLED_REMINDER_DAYS", 7),
+			PollInterval:         getEnv("NODE_POLL_INTERVAL", "30s"),
+			SyncInterval:         getEnv("NODE_SYNC_INTERVAL", "60s"),
+			SchemaInterval:       getEnv("NODE_SCHEMA_INTERVAL", "5m"),
+			PollTimeout:          getEnv("NODE_POLL_TIMEOUT", "3s"),
+			PollConcurrency:      parseIntEnv("NODE_POLL_CONCURRENCY", 10),
+			MaxBodyBytes:         parseInt64Env("NODE_MAX_BODY_BYTES", 8388608),
+			DriftConfirmations:   parseIntEnv("NODE_DRIFT_CONFIRMATIONS", 2),
 		},
 	}
 
@@ -263,6 +263,9 @@ func ValidateNodeConfig(cfg NodeConfig) error {
 	}
 	if cfg.MaxBodyBytes <= 0 {
 		return fmt.Errorf("NODE_MAX_BODY_BYTES must be positive, got %d", cfg.MaxBodyBytes)
+	}
+	if cfg.DisabledReminderDays <= 0 {
+		return fmt.Errorf("NODE_DISABLED_REMINDER_DAYS must be positive, got %d", cfg.DisabledReminderDays)
 	}
 	if cfg.DriftConfirmations <= 0 {
 		return fmt.Errorf("NODE_DRIFT_CONFIRMATIONS must be positive, got %d", cfg.DriftConfirmations)
