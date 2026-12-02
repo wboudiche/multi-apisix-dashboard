@@ -19,14 +19,14 @@ This demo stack includes support for:
 
 Phase 4 adds per-node route testing to help troubleshoot propagation failures in decoupled mode.
 
-**Prerequisites**: Data-plane nodes must have `gateway_url` configured. Without it, the node will not appear in the route test target selector.
+**Prerequisites**: Data-plane nodes must have `gateway_url` configured. Without it, the node will not appear in the route test target selector. Testing one node is open to whoever may test the route; testing all nodes is the super admin's.
 
 **Use case**: When a route works on some nodes but fails on others, use the route test drawer to:
 1. Test the route on a specific node to isolate the failure
 2. Test the route on all nodes simultaneously to compare results
 3. Review the divergence banner if nodes return different status codes
 
-**Safety**: The "All Nodes" test mode rejects unsafe HTTP methods (POST, PUT, DELETE, PATCH) to avoid accidental mutations. Only GET, HEAD, and OPTIONS are allowed when testing all nodes at once.
+**Safety**: The "All Nodes" test mode sends the request to every node at once, so it accepts GET, HEAD and OPTIONS only and refuses any other method (POST, PUT, DELETE, PATCH, TRACE, a custom one) to avoid running a change N times.
 
 | Service | Host port | Inside the network |
 |---|---|---|
@@ -60,6 +60,120 @@ Open <http://localhost:8080/ui> and log in with `admin` and the
 Go to **Instances** and add both, using the internal Admin URLs above. The
 demo admin key for both is `edd1c9f034335f136f87ad84b625c8f1` (see
 `apisix/apisix_conf.yml`). Replace it before exposing anything.
+
+## Decoupled mode: supervising data planes
+
+In APISIX's decoupled mode, one control plane (CP) holds the Admin API and
+the data planes (DP) serve the traffic. DPs have no Admin API and register
+nowhere, so the dashboard cannot find them by itself: you register the CP as
+the instance, with the deployment type **Multi-node (Decoupled)**, and declare
+each DP as a node in the instance's **Nodes** tab (super admin only).
+
+The dashboard then reads each DP's **Control API**. It never writes to it.
+
+### Try it on this stack
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.decoupled.yml up -d
+```
+
+This adds a CP and two DPs on the stack's network. Register
+`http://apisix_cp:9180` (same demo admin key as above) as a **Multi-node
+(Decoupled)** instance, then add two nodes:
+
+| Node | Control API URL | Gateway URL |
+|---|---|---|
+| dp1 | `http://apisix_dp1:9090` | `http://apisix_dp1:9080` |
+| dp2 | `http://apisix_dp2:9090` | `http://apisix_dp2:9080` |
+
+`docker-compose.decoupled.yml` is for trying the feature: it polls every
+10 s, confirms a drift after one sync, reminds about a disabled node after
+one day, and turns `NODE_ALLOW_LOOPBACK` on. Do not use it as a production
+template, and do not rename it `docker-compose.override.yml`: compose would
+then load it on every plain `docker compose up`.
+
+### What each data plane needs
+
+The Control API is off by default and listens on loopback when on. In each
+DP's `config.yaml`:
+
+```yaml
+apisix:
+  enable_control: true
+  control:
+    ip: 0.0.0.0   # loopback by default: the dashboard could not reach it
+    port: 9090
+```
+
+**Keep the Control API on an internal network.** It has no authentication
+and accepts writes (plugin reload, garbage collection). Only the dashboard
+should reach port 9090: never publish it on the host or the internet, and
+on Kubernetes restrict it with a NetworkPolicy.
+
+The dashboard compares each DP with the CP's Admin API, so the CP must be
+registered with a working admin key. Only the etcd config provider is
+covered: DPs running `config_provider: yaml` cannot be compared.
+
+### What the states mean
+
+The Nodes table explains them in tooltips. In short:
+
+- **Reachable**: the Control API answers with a 2xx. It does not prove the DP
+  serves traffic.
+- **Gateway up**: the gateway port gives any HTTP response, a 404 included.
+  The listener runs; that does not prove routes work. **ERROR** means the
+  TLS handshake failed: give the node an HTTP gateway URL if its HTTPS port
+  has no certificate for the address used.
+- **In sync**: the DP holds the configuration the CP holds, for routes,
+  services and upstreams. It signals a divergence, not its cause.
+  `drift_pending` is normal right after a change; `drift` is confirmed over
+  several syncs and turns the cluster orange.
+- A node whose last check is older than three poll intervals reads as
+  **unknown**.
+- Only a route test on a node proves that a given route is served there.
+
+### Maintenance
+
+To take a DP out for maintenance, **disable** its node instead of deleting
+it: it is no longer polled nor counted, and the cluster stays green. The
+node keeps the date it was disabled, and past `NODE_DISABLED_REMINDER_DAYS`
+(7 by default) the Nodes tab, the overview and the instance list warn about
+it, so a node forgotten after maintenance stands out. Enable it again to
+resume supervision.
+
+### Settings
+
+The dashboard reads these from its environment. `docker-compose.yml` passes
+`NODE_BLOCK_CGNAT` and `NODE_BLOCKED_CIDRS` from `.env`; to set another one,
+add it to the `dashboard` service's `environment` as well, since a variable
+in `.env` alone does not reach the container.
+
+| Variable | Default | Role |
+|---|---|---|
+| `NODE_POLL_INTERVAL` | `30s` | Reachability and traffic check |
+| `NODE_SYNC_INTERVAL` | `60s` | Configuration comparison with the CP |
+| `NODE_SCHEMA_INTERVAL` | `5m` | Plugin list comparison |
+| `NODE_POLL_TIMEOUT` | `3s` | Timeout of each request to a node |
+| `NODE_POLL_CONCURRENCY` | `10` | Nodes polled at the same time |
+| `NODE_MAX_BODY_BYTES` | `8388608` (8 MiB) | Largest list read; past it the type reads `too_large`, never parsed |
+| `NODE_DRIFT_CONFIRMATIONS` | `2` | Syncs before a difference is a confirmed `drift` |
+| `NODE_MAX_PER_INSTANCE` | `50` | Nodes per instance |
+| `NODE_DISABLED_REMINDER_DAYS` | `7` | Days before a disabled node is flagged |
+| `NODE_TEST_TIMEOUT_SEC` | `10` | Timeout of the manual connection test |
+| `NODE_ALLOW_LOOPBACK` | `false` | Allow `127.0.0.1` and `::1`. Needed for local development and e2e, where DPs run on loopback |
+| `NODE_BLOCK_CGNAT` | `false` | `true` refuses node addresses in `100.64.0.0/10`, allowed by default because some Kubernetes pod networks and overlays such as Tailscale use it |
+| `NODE_BLOCKED_CIDRS` | empty | Extra ranges refused to nodes, comma-separated |
+
+Whatever these say, a node address is never allowed in link-local ranges
+(where cloud metadata lives, `169.254.169.254` included, in any IPv6 form),
+`0.0.0.0/8`, multicast or broadcast. Private ranges (RFC 1918, `fc00::/7`)
+are allowed: that is where DPs live.
+
+The dashboard refuses to start on an unreadable `NODE_BLOCK_CGNAT` or
+`NODE_BLOCKED_CIDRS` entry, on an unreadable duration, and on a number that
+is zero or negative. Beware the rest: a number that is not a number (`abc`)
+falls back to its default, and so does any `NODE_ALLOW_LOOPBACK` value other
+than `true`, `1` or `yes`, without a message.
 
 ## Build the image from this checkout
 
