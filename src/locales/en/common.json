@@ -103,6 +103,7 @@
     "fieldGatewayUrlHint": "Optional: the public entry point of the traffic, used for route testing. Standard mode: your gateway. Decoupled mode: the load balancer in front of your Data Planes, or one representative Data Plane (never the Control Plane, which does not serve traffic). Leave empty if you have none.",
     "fieldControlUrl": "Control API URL",
     "fieldControlUrlHint": "Where this gateway serves APISIX's Control API, if it exposes one. Used to read upstream health. APISIX binds it to loopback by default and it carries no authentication, so exposing it is a deliberate choice. Leave empty if it does not.",
+    "fieldControlUrlDecoupledHint": "Not read while the instance is Multi-node: its health checks run on the data planes, not on the control plane, so upstream health is not shown. Kept, so that it applies again if the instance goes back to Standard.",
     "fieldType": "Deployment Type",
     "fieldTypeHint": "Standard: single gateway. Multi-node (Decoupled): Control Plane manages separate Data Plane nodes.",
     "typeStandard": "Standard",

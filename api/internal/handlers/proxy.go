@@ -1049,9 +1049,10 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 						case err == nil:
 							reading = upstreamHealthReading{Health: answer}
 							h.upstreamHealth.put(instanceID, reading)
-						case errors.Is(err, errNoControlAPI):
+						case errors.Is(err, errNoControlAPI), errors.Is(err, errNodesSupervised):
 							// Not an incident: most gateways expose no control
-							// API. Cached as a failure so the next page does
+							// API, and a control plane's is not read (spec v3.1
+							// §3.3). Cached as a failure so the next page does
 							// not ask again either, and no warning is raised.
 							reading = upstreamHealthReading{Failed: true}
 							h.upstreamHealth.put(instanceID, reading)

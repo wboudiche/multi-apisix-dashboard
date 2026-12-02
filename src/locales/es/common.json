@@ -102,6 +102,7 @@
     "fieldGatewayUrlHint": "Opcional: el punto de entrada público del tráfico, usado para probar rutas. Modo estándar: su pasarela. Modo desacoplado: el balanceador de carga frente a sus Data Planes, o un Data Plane representativo (nunca el Control Plane, que no sirve tráfico). Déjelo vacío si no tiene ninguno.",
     "fieldControlUrl": "URL de la API de control",
     "fieldControlUrlHint": "Dónde sirve esta pasarela la API de control de APISIX, si expone una. Se usa para leer el estado de los upstreams. APISIX la enlaza a la interfaz local de forma predeterminada y no lleva autenticación propia, así que exponerla es una decisión deliberada. Déjalo vacío si no la expone.",
+    "fieldControlUrlDecoupledHint": "No se lee mientras la instancia es Multi-node: sus health checks se ejecutan en los data planes, no en el control plane, así que la salud de los upstreams no se muestra. Se conserva y vuelve a aplicarse si la instancia vuelve a Standard.",
     "fieldType": "Tipo de despliegue",
     "fieldTypeHint": "Estándar: pasarela única. Multi-nodo (Desacoplado): Control Plane gestiona nodos Data Plane separados.",
     "typeStandard": "Estándar",

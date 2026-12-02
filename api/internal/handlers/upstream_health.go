@@ -74,6 +74,13 @@ const maxControlResponseBytes = 4 << 20 // 4 MiB
 // rather than warning about it.
 var errNoControlAPI = errors.New("instance has no control API address")
 
+// errNodesSupervised is returned for an instance that supervises its data
+// planes as nodes (spec v3.1 §3.3): it is the control plane, which serves no
+// traffic and runs no health checker worth reading, so its control_api_url is
+// not read. The address stays stored and applies again if the instance stops
+// supervising nodes.
+var errNodesSupervised = errors.New("instance supervises its data plane nodes")
+
 // healthNode is one target of an upstream, and the state its checker holds for
 // it: healthy, unhealthy, mostly_healthy or mostly_unhealthy, as
 // resty.healthcheck names them.
@@ -156,6 +163,9 @@ func annotateUpstreamHealth(value map[string]any, health upstreamHealth) {
 // plugins and triggers dumps, so a request built from anything the caller says
 // would make this backend a way to reach it.
 func fetchUpstreamHealth(ctx context.Context, instance *models.Instance) (upstreamHealth, error) {
+	if instance.SupervisesNodes() {
+		return nil, errNodesSupervised
+	}
 	base := strings.TrimSpace(instance.ControlAPIURL)
 	if base == "" {
 		return nil, errNoControlAPI

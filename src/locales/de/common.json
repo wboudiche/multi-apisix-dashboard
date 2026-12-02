@@ -102,6 +102,7 @@
     "fieldGatewayUrlHint": "Optional: der öffentliche Einstiegspunkt des Datenverkehrs, für Routentests. Standard-Modus: Ihre Gateway. Decoupled-Modus: der Load-Balancer vor Ihren Data Planes oder ein repräsentativer Data Plane (niemals der Control Plane, der keinen Datenverkehr bedient). Leer lassen, falls keiner vorhanden ist.",
     "fieldControlUrl": "Control-API-URL",
     "fieldControlUrlHint": "Wo dieses Gateway die Control-API von APISIX bereitstellt, sofern es eine anbietet. Wird gelesen, um den Zustand der Upstreams zu ermitteln. APISIX bindet sie standardmäßig an die Loopback-Adresse und sie trägt keine eigene Authentifizierung, ihre Freigabe ist also eine bewusste Entscheidung. Leer lassen, wenn es keine gibt.",
+    "fieldControlUrlDecoupledHint": "Wird nicht gelesen, solange die Instanz Multi-Node ist: Ihre Health Checks laufen auf den Data Planes, nicht auf der Control Plane, daher wird die Upstream-Gesundheit nicht angezeigt. Bleibt gespeichert und gilt wieder, wenn die Instanz zu Standard zurückkehrt.",
     "fieldType": "Bereitstellungstyp",
     "fieldTypeHint": "Standard: einzelnes Gateway. Multi-Node (Entkoppelt): Control Plane verwaltet separate Data Plane-Knoten.",
     "typeStandard": "Standard",

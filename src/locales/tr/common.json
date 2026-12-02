@@ -102,6 +102,7 @@
     "fieldGatewayUrlHint": "İsteğe bağlı: rota testi için kullanılan trafiğin genel giriş noktası. Standart mod: ağ geçidiniz. Decoupled mod: Data Plane'lerinizin önündeki yük dengeleyici veya temsili bir Data Plane (asla trafik sunmayan Control Plane değil). Yoksa boş bırakın.",
     "fieldControlUrl": "Kontrol API'si URL'si",
     "fieldControlUrlHint": "Bu ağ geçidi APISIX Kontrol API'sini sunuyorsa nerede sunduğu. Upstream sağlığını okumak için kullanılır. APISIX bunu varsayılan olarak yerel geri döngü adresine bağlar ve kendi kimlik doğrulaması yoktur; dışarı açmak bilinçli bir tercihtir. Sunulmuyorsa boş bırakın.",
+    "fieldControlUrlDecoupledHint": "Örnek Multi-node olduğu sürece okunmaz: sağlık kontrolleri control plane'de değil data plane'lerde çalışır, bu yüzden upstream sağlığı gösterilmez. Saklanır ve örnek Standard'a dönerse yeniden geçerli olur.",
     "fieldType": "Dağıtım türü",
     "fieldTypeHint": "Standart: tek ağ geçidi. Çok Düğümlü (Ayrık): Kontrol Düzlemi ayrı Veri Düzlemi düğümlerini yönetir.",
     "typeStandard": "Standart",

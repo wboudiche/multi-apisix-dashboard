@@ -102,6 +102,7 @@
     "fieldGatewayUrlHint": "可选：流量的公共入口点，用于路由测试。标准模式：你的网关。解耦模式：Data Plane 前面的负载均衡器，或一个代表性 Data Plane（绝不是 Control Plane，因为它不提供流量）。没有则留空。",
     "fieldControlUrl": "Control API 地址",
     "fieldControlUrlHint": "此网关提供 APISIX Control API 的地址（如果开放）。用于读取上游健康状态。APISIX 默认将其绑定到本地回环且不带任何认证，因此对外开放是一个需要慎重的选择。若未开放请留空。",
+    "fieldControlUrlDecoupledHint": "实例为多节点（Multi-node）时不会读取：其健康检查运行在数据面而非控制面，因此不显示上游健康状态。该地址会保留，实例改回 Standard 后重新生效。",
     "fieldType": "部署类型",
     "fieldTypeHint": "标准：单一网关。多节点（解耦）：控制平面管理独立的数据平面节点。",
     "typeStandard": "标准",

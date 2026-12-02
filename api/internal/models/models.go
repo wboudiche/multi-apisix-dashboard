@@ -48,6 +48,14 @@ type Instance struct {
 	UpdatedAt     NullTime `json:"updated_at"`
 }
 
+// SupervisesNodes says the instance's data planes are supervised as nodes:
+// the instance is then the control plane, which serves no traffic. Today that
+// is a decoupled instance; the one place to widen when standard instances may
+// carry nodes too (spec v3.1 change 7).
+func (i *Instance) SupervisesNodes() bool {
+	return i != nil && i.Type == InstanceTypeDecoupled
+}
+
 // NullTime is a timestamp a record may not have.
 //
 // The zero time is no date: it is what a record written before the dates existed

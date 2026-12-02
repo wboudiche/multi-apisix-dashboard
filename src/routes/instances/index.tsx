@@ -865,7 +865,14 @@ const InstancesPage = () => {
               is simply not known here rather than reported as bad (#281). */}
           <TextInput
             label={t('instances.fieldControlUrl')}
-            description={t('instances.fieldControlUrlHint')}
+            // A control plane serves no traffic: its address is kept but not
+            // read for upstream health while the instance supervises nodes
+            // (spec v3.1 §3.3).
+            description={
+              formData.type === 'decoupled'
+                ? t('instances.fieldControlUrlDecoupledHint')
+                : t('instances.fieldControlUrlHint')
+            }
             /* eslint-disable-next-line i18next/no-literal-string */
             placeholder="http://localhost:9090"
             value={formData.control_api_url}
