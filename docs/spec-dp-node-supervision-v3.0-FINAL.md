@@ -40,6 +40,11 @@ Cette version reprend la spec v2.1 et intègre **tous les points valides de la r
 | **Cache d'un nœud désactivé** | Le dernier statut connu est **conservé** (affiché en grisé) au lieu d'être purgé ; `last_check_at` n'est pas mis à jour, pour qu'un vieil état ne paraisse pas récent. Voir §3.1 | 2026-12-02 |
 | **Nœud créé désactivé** | `disabled_at` est posé **dès la création** quand `enabled=false`, sinon le rappel ne se déclencherait jamais. Voir §3.1, §4 | 2026-12-02 |
 | **CGNAT paramétrable pour les nœuds** | `100.64.0.0/10` est **autorisé** par défaut : des DPs y vivent (réseau de pods EKS, Tailscale). **`NODE_BLOCK_CGNAT=true`** le bloque, `false` l'autorise. La garde du « Test connection » des upstreams, plus stricte, continue de le refuser. Voir §5.4.5, §9 | 2026-12-02 |
+| **Affichage du cluster sur une ligne** | Overview : « État (x/y nodes · n disabled) », le nombre de nœuds entre parenthèses ; liste des instances : badge « État · x/y nodes · n disabled ». Voir §6.2, §6.9 | 2026-12-02 |
+| **Pas de lien « Manage nodes » dans l'Overview** | Retiré : la gestion des nœuds passe par la liste des instances, qui garde le lien vers l'onglet Nodes. Voir §6.9 | 2026-12-02 |
+| **`tls_error` affiché « ERROR »** | La valeur de l'API ne change pas ; l'interface l'affiche « ERROR » dans les cinq langues. Voir §3.3 | 2026-12-02 |
+| **Aide du champ gateway URL** | Le formulaire Add / Edit Node explique à quoi sert `gateway_url` : surveiller le canal trafic et tester une route sur ce nœud. Voir §6.5 | 2026-12-02 |
+| **Lecture bornée des listes** | Les listes de configuration sont lues en entier sous la borne `NODE_MAX_BODY_BYTES` (`io.LimitReader`), au lieu d'être décodées en streaming : la borne empêche la saturation mémoire et donne `too_large` avant tout parsing. Voir §5.5, §11 | 2026-12-02 |
 | **Champs non prévus** | `Node.tags` (liste libre, optionnelle) et `NODE_TEST_TIMEOUT_SEC` (timeout du test de connexion manuel, défaut 10 s). Voir §4, §9 | 2026-12-02 |
 | **Ordre d'affichage stable** | Les instances et les nœuds sont renvoyés triés par `created_at` **décroissant** (le plus récent d'abord, dates inconnues en fin, id en départage) : l'ordre ne dépend plus de l'itération aléatoire des maps etcd Go | 2026-10-14 |
 
@@ -117,7 +122,7 @@ L'empreinte des plugins **n'influence pas** l'état du nœud : un upstream en é
 ### 3.3 Ce que « reachable » signifie
 
 - `control_api.reachable = true` : la Control API répond en 2xx. Cela **ne prouve pas** que le DP sert du trafic.
-- `gateway.state = up` : le port gateway renvoie une réponse HTTP quelconque (y compris 404 d'APISIX pour route inconnue). Cela prouve que le listener tourne, pas que les routes fonctionnent. Échec de connexion, timeout : `down`. **Erreur TLS (handshake échoué) : `tls_error`** (distinct de `down`, cf. revue §13).
+- `gateway.state = up` : le port gateway renvoie une réponse HTTP quelconque (y compris 404 d'APISIX pour route inconnue). Cela prouve que le listener tourne, pas que les routes fonctionnent. Échec de connexion, timeout : `down`. **Erreur TLS (handshake échoué) : `tls_error`** (distinct de `down`, cf. revue §13). L'API renvoie `tls_error` ; l'interface l'affiche **« ERROR »** (amendé 2026-12-02).
 - Seul le test de route par nœud (phase 4) prouve qu'une route précise est servie.
 
 Ces définitions sont reprises mot pour mot dans les tooltips de l'UI et dans `deploy/README.md`.
@@ -362,7 +367,7 @@ Les mêmes validations s'exécutent à l'écriture (retour 400 explicite) **et**
 - **Limites de réponse** : `LimitReader` à `NODE_MAX_BODY_BYTES` (défaut 8 MiB) en lisant limite + 1 octet. Si la limite est dépassée, le type passe en `too_large` (jamais une erreur de parsing sur un JSON tronqué) et `last_error` l'indique.
 - **Stabilité par worker** : chaque worker APISIX synchronise etcd indépendamment et la requête tombe sur un worker arbitraire, d'où des écarts possibles de quelques instants. Parades : confirmation sur K cycles consécutifs, empreinte indépendante de l'ordre de réponse, et si le spike montre une instabilité résiduelle, **échantillonnage de 3 requêtes par cycle** avec décision à la majorité. Le spike (phase 0) a confirmé la stabilité sur 2 workers → échantillonnage non nécessaire en v1, option conservée au cas où.
 - **Référence CP** (revue §10, mécanisme principal) : pour chaque type de ressource (`routes`, `services`, `upstreams`), le poller lit l'Admin API du CP (`GET /apisix/admin/{type}`) et calcule l'empreinte de référence (même algorithme : couples `id:modifiedIndex` triés). Chaque nœud est comparé à cette référence. Si le fetch CP échoue (CP injoignable, Admin API en erreur), retour à la comparaison inter-nœuds (groupe de référence). **Borne de taille** : si la liste Admin API dépasse `NODE_MAX_BODY_BYTES`, le type passe en `too_large` pour tous les nœuds (impossible de calculer la référence) et `last_error` l'indique. Cela résout le problème #288 (liste non paginée).
-- **Décodage optimisé** (revue mineurs) : lire en streaming les seuls `id` et `modifiedIndex`, au lieu de parser 10 réponses concurrentes de 8 MiB en entier. JSON décodeur streaming (`json.Decoder`, lecture partielle).
+- **Lecture bornée plutôt que décodage en streaming** (amendé 2026-12-02) : chaque liste (nœud ou CP) est lue en entier à travers `io.LimitReader` à `NODE_MAX_BODY_BYTES` + 1 octet (8 MiB par défaut). Si la limite est dépassée, le type passe en `too_large` **avant tout parsing** : une réponse ne peut jamais occuper plus que la limite en mémoire, et un JSON tronqué n'est jamais parsé. Le décodage en streaming envisagé par la revue n'a pas été retenu : la borne suffit à empêcher la saturation mémoire, et lire la réponse entière est ce qui permet de savoir avec certitude qu'elle dépasse la limite. Au pire, `NODE_POLL_CONCURRENCY` réponses de nœuds sont lues en même temps (sémaphore du poller), plus la lecture du CP de chaque instance en cours de synchronisation. Seuls `id` et `modifiedIndex` sont gardés après le parsing : les corps ne sont jamais conservés.
 - **Dégradation gracieuse** : un nœud en échec n'entraîne jamais d'erreur sur la liste entière ; `last_error` est renseigné.
 - Le poller continue de sonder les nœuds quand le CP est injoignable (les canaux contrôle/trafic des nœuds sont testés indépendamment).
 
@@ -381,7 +386,7 @@ Fichiers : `src/apis/nodes.ts`, `src/routes/instances/nodes/...` (ou onglet), `s
 
 1. **Formulaire Add/Edit Instance** : sélecteur **« Deployment type : Standard / Decoupled »** (défaut Standard). En `decoupled`, aide contextuelle : l'Admin URL doit être celle du **Control Plane**. Le passage `decoupled → standard` est bloqué tant que des nœuds existent (message d'erreur explicite).
 
-2. **Liste des instances** : badge « decoupled » sur les instances de ce type ; colonne Connectivité enrichie, par exemple « ● Connecté · 3/4 nœuds ». Le texte reflète `cluster_health` (« ⚠ Dégradé · 2/3 nœuds sains », « ✖ Critique · 0/3 »). **Si `node_disabled_count > 0`, mention séparée : « · 1 désactivé »** (style neutre, ou avertissement si `disabled_reminder=true` pour au moins un nœud). Les DPs n'apparaissent jamais comme lignes d'instances.
+2. **Liste des instances** : badge « decoupled » sur les instances de ce type ; colonne Connectivité enrichie, sur **une seule ligne** : un badge de la couleur de `cluster_health` portant l'état, puis les nœuds sains sur les nœuds actifs, par exemple « Healthy · 2/3 nodes », « Degraded · 1/3 nodes » (amendé 2026-12-02). **Si `node_disabled_count > 0`, mention séparée : « · 1 désactivé »** (style neutre, ou avertissement si `disabled_reminder=true` pour au moins un nœud). Les DPs n'apparaissent jamais comme lignes d'instances.
 
 3. **Pastille d'en-tête** : vert (`healthy`), orange (`degraded`), rouge (`critical`), chacune avec icône et libellé. `cluster_health=absent` ou `unknown` : pas de pastille spéciale.
 
@@ -391,7 +396,7 @@ Fichiers : `src/apis/nodes.ts`, `src/routes/instances/nodes/...` (ou onglet), `s
    - Plugins : ✓ identiques, ⚠ différents.
    - **Nœud désactivé : ligne grisée avec « désactivé le \<date\> » ; si `disabled_reminder=true`, rappel visuel d'avertissement « désactivé depuis X jours » (icône + texte, jamais la couleur seule). Le calcul est fait serveur (revue §8).**
 
-5. **Add / Edit Node** : name, description, `control_api_url` (requis), `gateway_url` (optionnel), toggle `enabled`. Test de connexion au save, avec warning en cas d'échec comme pour les instances. Le toggle affiche la conséquence (« ne sera plus supervisé ») et, à la réactivation, l'effacement de la date de désactivation est implicite.
+5. **Add / Edit Node** : name, description, `control_api_url` (requis), `gateway_url` (optionnel), toggle `enabled`. Le champ `gateway_url` porte une aide qui explique son utilité : c'est l'adresse où la gateway **de ce nœud** sert le trafic (pas sa Control API) ; elle permet de surveiller le canal trafic et de tester une route sur ce nœud ; sans elle, le canal trafic n'est pas surveillé (amendé 2026-12-02). Test de connexion au save, avec warning en cas d'échec comme pour les instances. Le toggle affiche la conséquence (« ne sera plus supervisé ») et, à la réactivation, l'effacement de la date de désactivation est implicite.
 
 6. **Drawer détail** : état **par type** (`routes_state`, `services_state`, `upstreams_state`) avec index maximum par type, types en dérive et indice `behind`/`ahead`, empreinte plugins, `last_check_at`, `last_error` (si autorisé), `disabled_at` et `disabled_reminder` le cas échéant. *(Post-v3.0 : la section Backends du drawer a été retirée, voir §3.6.)*
 
@@ -399,7 +404,7 @@ Fichiers : `src/apis/nodes.ts`, `src/routes/instances/nodes/...` (ou onglet), `s
 
 8. **Permissions** : `usePermission()` ; **`super_admin` seul** voit l'onglet Nodes et peut gérer les nœuds. Tout rôle sur une instance voit les états de ses nœuds via `/cluster` (amendé 2026-12-02).
 
-9. **Overview** : vue de **supervision**. Pour le `super_admin`, pour chaque instance `decoupled`, le CP est affiché avec ses nœuds **regroupés sous lui** (ligne CP expandable, ou colonne « Cluster Nodes » détaillée : « 2/3 sains ⚠ · 1 désactivé » avec lien vers l'onglet Nodes si `super_admin`). Les instances `standard` restent des lignes simples. Les nœuds ne sont jamais présentés comme des instances autonomes.
+9. **Overview** : vue de **supervision**. Pour le `super_admin`, pour chaque instance `decoupled`, le CP est affiché avec ses nœuds **regroupés sous lui** (ligne CP expandable). La colonne cluster tient sur **une seule ligne** : l'état, puis le nombre de nœuds **entre parenthèses**, par exemple « Healthy (2/2 nodes · 1 disabled) ». L'Overview n'a **pas de lien** vers l'onglet Nodes : la gestion des nœuds passe par la liste des instances (amendé 2026-12-02). Les instances `standard` restent des lignes simples. Les nœuds ne sont jamais présentés comme des instances autonomes.
 
 ### i18n (contrainte stricte du repo)
 
@@ -481,7 +486,7 @@ Toutes ces variables sont lues par `internal/config` (pattern env-driven existan
 | Le backend devient un relais ou un vecteur SSRF | URL stockée seule, chemins fixes, GET only, dialer contrôlé, CIDR bloqués, redirections coupées, tests dédiés |
 | Faux positifs de dérive (propagation, workers) | Confirmation sur K cycles, spike validé (stabilité), référence CP (prioritaire), échantillonnage à la majorité si nécessaire, `drift_pending` sans effet |
 | Faux négatifs (tous les nœuds en retard) | **Résolu par la référence CP** (Admin API, mécanisme principal) |
-| Réponses volumineuses (`/v1/routes`) | Cadences séparées, limite explicite avec `too_large`, concurrence bornée, décodage streaming |
+| Réponses volumineuses (`/v1/routes`) | Cadences séparées, lecture bornée par `NODE_MAX_BODY_BYTES` avec `too_large` avant tout parsing, concurrence bornée (§5.5, amendé 2026-12-02) |
 | Interprétation de « reachable » comme « sert du trafic » | Définitions en 3.3, tooltips, sonde de trafic optionnelle, test de route par nœud |
 | Orange permanent dû à une dérive de plugins | Plugins informatifs uniquement, hors `cluster_health` |
 | Nœud oublié en maintenance | `disabled_at` + rappel visuel calculé serveur au-delà du seuil configurable |
