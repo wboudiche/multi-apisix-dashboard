@@ -1460,7 +1460,8 @@
     "instance": {
       "clusterSummary": "{{active}}/{{total}} nodos · {{disabled}} deshabilitados",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} nodos",
-      "manageNodes": "Gestionar nodos"
+      "manageNodes": "Gestionar nodos",
+      "disabledReminder": "Un nodo lleva mucho tiempo desactivado: compruebe que no se haya olvidado tras un mantenimiento."
     },
     "columnName": "Nombre",
     "columnControlApi": "Control API",

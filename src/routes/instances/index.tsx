@@ -57,6 +57,7 @@ import {
 } from '@/apis/instances';
 import { instancesQueryOptions } from '@/apis/queries';
 import { RouteActionIconBtn } from '@/components/Btn';
+import { DisabledReminderIcon } from '@/components/DisabledReminderIcon';
 import { healthReason } from '@/config/health-reason';
 import { usePermission } from '@/hooks/usePermission';
 import { currentUserAtom } from '@/stores/auth';
@@ -135,17 +136,19 @@ const ConnectivityBadge = ({
     const disabledText = node_disabled_count && node_disabled_count > 0
       ? ` · ${node_disabled_count} ${t('instances.disabled').toLowerCase()}`
       : '';
-
     return (
-      <Tooltip label={reason} disabled={!reason}>
-        <Badge color={clusterColor} variant="light">
-          <Group gap="xs" wrap="nowrap">
-            <Text size="xs" fw={500} span>{clusterLabel}</Text>
-            <Text size="xs" c="dimmed" span>·</Text>
-            <Text size="xs" span>{nodeCountText}{disabledText}</Text>
-          </Group>
-        </Badge>
-      </Tooltip>
+      <Group gap={6} wrap="nowrap">
+        <Tooltip label={reason} disabled={!reason}>
+          <Badge color={clusterColor} variant="light">
+            <Group gap="xs" wrap="nowrap">
+              <Text size="xs" fw={500} span>{clusterLabel}</Text>
+              <Text size="xs" c="dimmed" span>·</Text>
+              <Text size="xs" span>{nodeCountText}{disabledText}</Text>
+            </Group>
+          </Badge>
+        </Tooltip>
+        <DisabledReminderIcon nodes={health.nodes} />
+      </Group>
     );
   }
 

@@ -1458,7 +1458,8 @@
     "instance": {
       "clusterSummary": "{{active}}/{{total}} düğüm · {{disabled}} devre dışı",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} düğüm",
-      "manageNodes": "Düğümleri yönet"
+      "manageNodes": "Düğümleri yönet",
+      "disabledReminder": "Bir düğüm uzun süredir devre dışı: bir bakımdan sonra unutulmadığını kontrol edin."
     },
     "columnName": "Ad",
     "columnControlApi": "Kontrol API",

@@ -1458,7 +1458,8 @@
     "instance": {
       "clusterSummary": "{{active}}/{{total}} nodes · {{disabled}} disabled",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} nodes",
-      "manageNodes": "Manage nodes"
+      "manageNodes": "Manage nodes",
+      "disabledReminder": "A node has been disabled for a long time: check that it was not forgotten after maintenance."
     },
     "columnName": "Name",
     "columnControlApi": "Control API",
