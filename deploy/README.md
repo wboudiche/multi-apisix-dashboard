@@ -92,6 +92,28 @@ one day, and turns `NODE_ALLOW_LOOPBACK` on. Do not use it as a production
 template, and do not rename it `docker-compose.override.yml`: compose would
 then load it on every plain `docker compose up`.
 
+### Local demo next to the e2e stack
+
+For development against a backend running on the host, `demo/` adds a CP and
+two DPs to the e2e stack's network and registers everything:
+
+```sh
+docker compose -f e2e/server/docker-compose.yml up -d
+docker compose -f deploy/demo/docker-compose.multinode.yml up -d
+# the backend, on the host, with NODE_ALLOW_LOOPBACK=true
+deploy/demo/register-instances.sh
+```
+
+The script registers the two e2e gateways, the `cluster-demo` instance with
+nodes `dp1` and `dp2`, and a `/demo` route answered by both DPs
+(`curl http://127.0.0.1:19082/demo`). It can be run again safely. Stop one DP
+with `docker compose -f deploy/demo/docker-compose.multinode.yml stop dp2`
+and watch the cluster turn orange.
+
+In `config.yaml`, `deployment` (its `role`, `etcd`, `admin`) is a top-level
+key: nested under `apisix`, APISIX ignores it and starts a traditional
+gateway looking for etcd on `127.0.0.1`.
+
 ### What each data plane needs
 
 The Control API is off by default and listens on loopback when on. In each
