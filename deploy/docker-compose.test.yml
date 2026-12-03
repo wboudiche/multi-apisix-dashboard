@@ -15,7 +15,7 @@
 # Ports exposés:
 #   - Dashboard: http://localhost:8080
 #   - APISIX Standard: http://localhost:9080 (trafic)
-#   - APISIX CP: http://localhost:9081 (trafic, désactivé en mode decoupled)
+#   - APISIX CP: Admin API seulement (http://localhost:9181), il ne sert pas de trafic
 #   - APISIX DP1: http://localhost:9082 (trafic) + Control API: http://localhost:9091
 #   - APISIX DP2: http://localhost:9083 (trafic) + Control API: http://localhost:9092
 #
@@ -96,10 +96,6 @@ services:
   apisix_cp:
     image: apache/apisix:3.16.0-debian
     restart: unless-stopped
-    environment:
-      APISIX_ETCD_PREFIX: /apisix_cp
-      # Désactiver le mode decoupled pour le CP (le CP gère la config via Admin API)
-      # Note: APISIX n'a pas de variable native pour decoupled mode, on utilise la config YAML
     volumes:
       - ./apisix/apisix_cp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
     entrypoint:
@@ -107,8 +103,7 @@ services:
       - -c
       - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
     ports:
-      - '9081:9080'    # Port trafic (désactivé en mode decoupled, mais gardé pour compatibilité)
-      - '9181:9180'    # Port Admin API (pour le dashboard)
+      - '9181:9180'    # Port Admin API (pour le dashboard) ; le CP ne sert pas de trafic
     depends_on:
       etcd:
         condition: service_healthy
@@ -119,10 +114,6 @@ services:
   apisix_dp1:
     image: apache/apisix:3.16.0-debian
     restart: unless-stopped
-    environment:
-      APISIX_ETCD_PREFIX: /apisix_cp
-      # Activer la Control API pour la supervision
-      APISIX_CONTROL_ENABLE: "true"
     volumes:
       - ./apisix/apisix_dp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
     entrypoint:
@@ -131,7 +122,8 @@ services:
       - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
     ports:
       - '9082:9080'    # Port trafic
-      - '9091:9090'    # Port Control API (pour la supervision)
+      # Control API sans authentification : boucle locale de l'hôte seulement
+      - '127.0.0.1:9091:9090'
     depends_on:
       etcd:
         condition: service_healthy
@@ -144,9 +136,6 @@ services:
   apisix_dp2:
     image: apache/apisix:3.16.0-debian
     restart: unless-stopped
-    environment:
-      APISIX_ETCD_PREFIX: /apisix_cp
-      APISIX_CONTROL_ENABLE: "true"
     volumes:
       - ./apisix/apisix_dp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
     entrypoint:
@@ -155,7 +144,7 @@ services:
       - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
     ports:
       - '9083:9080'    # Port trafic
-      - '9092:9090'    # Port Control API (pour la supervision)
+      - '127.0.0.1:9092:9090'
     depends_on:
       etcd:
         condition: service_healthy

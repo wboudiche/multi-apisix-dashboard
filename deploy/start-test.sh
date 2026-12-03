@@ -36,7 +36,7 @@ case "$1" in
         echo "📌 Services disponibles:"
         echo "   - Dashboard: http://localhost:8080 (admin/admin)"
         echo "   - APISIX Standard: http://localhost:9080 (trafic) + Admin API: http://localhost:9180"
-        echo "   - APISIX CP (Control Plane): http://localhost:9081 (trafic) + Admin API: http://localhost:9181"
+        echo "   - APISIX CP (Control Plane): Admin API: http://localhost:9181 (aucun trafic)"
         echo "   - APISIX DP1 (Data Plane 1): http://localhost:9082 (trafic) + Control API: http://localhost:9091"
         echo "   - APISIX DP2 (Data Plane 2): http://localhost:9083 (trafic) + Control API: http://localhost:9092"
         echo ""
