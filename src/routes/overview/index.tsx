@@ -36,6 +36,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { createFileRoute } from '@tanstack/react-router';
+import { useAtomValue } from 'jotai';
 import { type FC, Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -43,7 +44,11 @@ import type { InstanceHealth } from '@/apis/instances';
 import { overviewApi,type OverviewData } from '@/apis/overview';
 import { ClusterHealthBadge } from '@/components/ClusterHealthBadge';
 import { ClusterNodesTable } from '@/components/ClusterNodesTable';
+import { ClusterPanel } from '@/components/ClusterPanel';
 import { healthReason } from '@/config/health-reason';
+import { useClusterQuery } from '@/hooks/useClusterQuery';
+import { usePermission } from '@/hooks/usePermission';
+import { currentInstanceIdAtom } from '@/stores/instance';
 import { describeError } from '@/utils/api-error';
 import IconActivity from '~icons/material-symbols/activity-zone-outline';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
@@ -73,8 +78,25 @@ const RefreshBadge: FC<{ health: InstanceHealth }> = ({ health }) => {
   );
 };
 
+/** The Cluster card: a titled panel around the cluster view, empty for an instance with no node. */
+const ClusterPanelCard: FC<{ instanceId: string }> = ({ instanceId }) => {
+  const { t } = useTranslation();
+  const { data } = useClusterQuery(instanceId);
+  if (!data || data.nodes.length === 0) return null;
+  return (
+    <Paper className="Card-root" p="xl" data-testid="overview-cluster-card">
+      <Text fw={600} size="lg" mb="sm">
+        {t('nodes.cluster.card')}
+      </Text>
+      <ClusterPanel instanceId={instanceId} />
+    </Paper>
+  );
+};
+
 const Overview = () => {
   const { t } = useTranslation();
+  const { isSuperAdmin } = usePermission();
+  const currentInstanceId = useAtomValue(currentInstanceIdAtom);
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   // Expanded CP rows: which decoupled instances currently show their nodes
@@ -266,6 +288,16 @@ const Overview = () => {
             </Paper>
           </Paper>
         </Grid.Col>
+
+        {/* The nodes of the current instance, for the roles the shared overview
+            no longer carries them to: every role on an instance reads its own
+            cluster through /cluster (spec v3.1 §6). Nothing for an instance with
+            no node. */}
+        {!isSuperAdmin && currentInstanceId && (
+          <Grid.Col span={12}>
+            <ClusterPanelCard instanceId={currentInstanceId} />
+          </Grid.Col>
+        )}
 
         {/* Detailed Instance Health List */}
         <Grid.Col span={12}>

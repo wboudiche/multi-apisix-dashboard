@@ -1517,7 +1517,8 @@
       "loadFailed": "Could not read the nodes of this instance.",
       "noNodes": "No nodes",
       "noNodesBody": "This instance has no node to show.",
-      "manage": "Manage nodes"
+      "manage": "Manage nodes",
+      "card": "Cluster"
     }
   }
 }

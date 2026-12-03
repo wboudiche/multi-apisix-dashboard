@@ -1519,7 +1519,8 @@
       "loadFailed": "No se pudieron leer los nodos de esta instancia.",
       "noNodes": "Sin nodos",
       "noNodesBody": "Esta instancia no tiene nodos que mostrar.",
-      "manage": "Gestionar nodos"
+      "manage": "Gestionar nodos",
+      "card": "Clúster"
     }
   }
 }

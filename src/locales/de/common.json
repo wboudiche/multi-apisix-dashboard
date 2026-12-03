@@ -1517,7 +1517,8 @@
       "loadFailed": "Die Knoten dieser Instanz konnten nicht gelesen werden.",
       "noNodes": "Keine Knoten",
       "noNodesBody": "Diese Instanz hat keine Knoten, die angezeigt werden könnten.",
-      "manage": "Knoten verwalten"
+      "manage": "Knoten verwalten",
+      "card": "Cluster"
     }
   }
 }

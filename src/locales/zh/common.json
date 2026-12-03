@@ -1517,7 +1517,8 @@
       "loadFailed": "无法读取此实例的节点。",
       "noNodes": "没有节点",
       "noNodesBody": "该实例没有可显示的节点。",
-      "manage": "管理节点"
+      "manage": "管理节点",
+      "card": "集群"
     }
   }
 }

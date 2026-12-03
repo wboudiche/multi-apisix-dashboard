@@ -1517,7 +1517,8 @@
       "loadFailed": "Bu örneğin düğümleri okunamadı.",
       "noNodes": "Düğüm yok",
       "noNodesBody": "Bu örnekte gösterilecek düğüm yok.",
-      "manage": "Düğümleri yönet"
+      "manage": "Düğümleri yönet",
+      "card": "Küme"
     }
   }
 }
