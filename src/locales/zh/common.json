@@ -826,7 +826,10 @@
         "error": "错误",
         "skipped": "已跳过",
         "divergence": "检测到差异",
-        "divergenceDetails": "响应状态码在节点之间存在差异 — 这可能表示配置传播问题。"
+        "divergenceDetails": "响应状态码在节点之间存在差异 — 这可能表示配置传播问题。",
+        "maybeNotPropagated": "该更改可能尚未到达所有节点",
+        "maybeNotPropagatedDetails": "这些节点返回了 404，而它们的路由与参考不同步：{{nodes}}。该路由可能存在，只是尚未传播到位。",
+        "duration": "{{ms}} ms"
       },
       "nodeHasNoGateway": "该节点没有网关地址：请在 Nodes 标签页中为其配置一个，才能在其上测试路由。",
       "nodeDisabled": "该节点已禁用：请先启用它，才能在其上测试路由。",

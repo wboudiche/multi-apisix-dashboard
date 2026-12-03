@@ -19,10 +19,36 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { RouteTestResultItem } from '@/apis/route-test';
+import { useClusterQuery } from '@/hooks/useClusterQuery';
+import { nodesMaybeBehind } from '@/utils/propagation-hint';
 import IconWarning from '~icons/material-symbols/warning-outline';
 
 type RouteTestResultsProps = {
   results: RouteTestResultItem[];
+  /** The tested route's instance, to tell a 404 from a change still propagating. */
+  instanceId?: string;
+};
+
+/**
+ * Said under a 404 on nodes whose routes are not in sync: the change may not
+ * have reached them yet (spec v3.1 §7). Reads the cluster view the page
+ * already holds.
+ */
+const PropagationHint = ({ instanceId, results }: { instanceId: string; results: RouteTestResultItem[] }) => {
+  const { t } = useTranslation();
+  const { data } = useClusterQuery(instanceId);
+  const names = nodesMaybeBehind(results, data?.nodes ?? []);
+  if (names.length === 0) return null;
+  return (
+    <Alert
+      icon={<IconWarning width="20" height="20" />}
+      color="yellow"
+      title={t('form.routeTest.results.maybeNotPropagated')}
+      data-testid="route-test-not-propagated"
+    >
+      {t('form.routeTest.results.maybeNotPropagatedDetails', { nodes: names.join(', ') })}
+    </Alert>
+  );
 };
 
 const statusColor = (status: number): string => {
@@ -37,7 +63,7 @@ const formatBodyPreview = (body: string, maxLength = 100): string => {
   return `${body.substring(0, maxLength)}...`;
 };
 
-export const RouteTestResults = ({ results }: RouteTestResultsProps) => {
+export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps) => {
   const { t } = useTranslation();
 
   // Detect divergence: different status codes across results
@@ -57,6 +83,8 @@ export const RouteTestResults = ({ results }: RouteTestResultsProps) => {
           {t('form.routeTest.results.divergenceDetails')}
         </Alert>
       )}
+
+      {instanceId && <PropagationHint instanceId={instanceId} results={results} />}
 
       <Table striped highlightOnHover>
         <Table.Thead>
@@ -102,7 +130,7 @@ export const RouteTestResults = ({ results }: RouteTestResultsProps) => {
               </Table.Td>
               <Table.Td>
                 <Text size="sm" c="dimmed">
-                  {result.duration_ms}ms
+                  {t('form.routeTest.results.duration', { ms: result.duration_ms })}
                 </Text>
               </Table.Td>
               <Table.Td>

@@ -834,7 +834,10 @@
         "error": "Error",
         "skipped": "Omitido",
         "divergence": "Divergencia detectada",
-        "divergenceDetails": "Los códigos de estado de respuesta difieren entre nodos — esto puede indicar un problema de propagación de configuración."
+        "divergenceDetails": "Los códigos de estado de respuesta difieren entre nodos — esto puede indicar un problema de propagación de configuración.",
+        "maybeNotPropagated": "Es posible que el cambio no haya llegado a todos los nodos",
+        "maybeNotPropagatedDetails": "Estos nodos respondieron 404 mientras sus rutas no están sincronizadas con la referencia: {{nodes}}. La ruta puede existir y estar aún en camino.",
+        "duration": "{{ms}} ms"
       },
       "nodeHasNoGateway": "Este nodo no tiene URL de gateway: asígnele una en la pestaña Nodes para probar rutas en él.",
       "nodeDisabled": "Este nodo está desactivado: actívelo para probar rutas en él.",

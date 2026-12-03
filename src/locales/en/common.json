@@ -330,7 +330,10 @@
         "error": "Error",
         "skipped": "Skipped",
         "divergence": "Divergence detected",
-        "divergenceDetails": "Response status codes differ across nodes — this may indicate a config propagation issue."
+        "divergenceDetails": "Response status codes differ across nodes — this may indicate a config propagation issue.",
+        "maybeNotPropagated": "The change may not have reached every node",
+        "maybeNotPropagatedDetails": "These nodes answered 404 while their routes are not in sync with the reference: {{nodes}}. The route may exist and still be on its way.",
+        "duration": "{{ms}} ms"
       },
       "nodeHasNoGateway": "This node has no gateway URL: give it one in the Nodes tab to test routes on it.",
       "nodeDisabled": "This node is disabled: enable it to test routes on it.",

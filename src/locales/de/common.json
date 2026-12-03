@@ -832,7 +832,10 @@
         "error": "Fehler",
         "skipped": "Übersprungen",
         "divergence": "Divergenz erkannt",
-        "divergenceDetails": "Antwortstatuscodes unterscheiden sich zwischen Knoten — dies kann auf ein Konfigurationsproblem hinweisen."
+        "divergenceDetails": "Antwortstatuscodes unterscheiden sich zwischen Knoten — dies kann auf ein Konfigurationsproblem hinweisen.",
+        "maybeNotPropagated": "Die Änderung hat möglicherweise nicht alle Knoten erreicht",
+        "maybeNotPropagatedDetails": "Diese Knoten haben mit 404 geantwortet, während ihre Routen nicht mit der Referenz synchron sind: {{nodes}}. Die Route kann existieren und noch unterwegs sein.",
+        "duration": "{{ms}} ms"
       },
       "nodeHasNoGateway": "Dieser Knoten hat keine Gateway-URL: Geben Sie ihm im Tab Nodes eine, um Routen darauf zu testen.",
       "nodeDisabled": "Dieser Knoten ist deaktiviert: Aktivieren Sie ihn, um Routen darauf zu testen.",

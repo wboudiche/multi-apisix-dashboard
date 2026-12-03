@@ -428,7 +428,7 @@ export const RouteTestDrawer = ({
           )}
 
           {multiResponse && (
-            <RouteTestResults results={multiResponse.results} />
+            <RouteTestResults results={multiResponse.results} instanceId={instanceId} />
           )}
 
           {response && !multiResponse && (

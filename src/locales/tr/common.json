@@ -832,7 +832,10 @@
         "error": "Hata",
         "skipped": "Atlandı",
         "divergence": "Farklılık tespit edildi",
-        "divergenceDetails": "Yanıt durum kodları düğümler arasında farklılık gösteriyor — bu bir yapılandırma yayılma sorununu gösterebilir."
+        "divergenceDetails": "Yanıt durum kodları düğümler arasında farklılık gösteriyor — bu bir yapılandırma yayılma sorununu gösterebilir.",
+        "maybeNotPropagated": "Değişiklik tüm düğümlere ulaşmamış olabilir",
+        "maybeNotPropagatedDetails": "Bu düğümler, rotaları referansla senkronize değilken 404 yanıtı verdi: {{nodes}}. Rota var olabilir ve henüz yoldadır.",
+        "duration": "{{ms}} ms"
       },
       "nodeHasNoGateway": "Bu düğümün gateway URL'si yok: üzerinde rota test etmek için Nodes sekmesinden bir tane verin.",
       "nodeDisabled": "Bu düğüm devre dışı: üzerinde rota test etmek için etkinleştirin.",
