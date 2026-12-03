@@ -34,6 +34,11 @@ export const navRoutes: NavRoute[] = [
     icon: 'cloud',
   },
   {
+    to: '/nodes',
+    label: 'nodes',
+    icon: 'lan',
+  },
+  {
     to: '/users',
     label: 'users',
     icon: 'person',

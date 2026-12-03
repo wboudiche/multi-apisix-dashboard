@@ -19,6 +19,7 @@ import { Route as Global_rulesIndexRouteImport } from './routes/global_rules/ind
 import { Route as Global_rulesAddRouteImport } from './routes/global_rules/add'
 import { Route as InstancesIndexRouteImport } from './routes/instances/index'
 import { Route as LoginIndexRouteImport } from './routes/login/index'
+import { Route as NodesIndexRouteImport } from './routes/nodes/index'
 import { Route as OverviewIndexRouteImport } from './routes/overview/index'
 import { Route as Plugin_configsIndexRouteImport } from './routes/plugin_configs/index'
 import { Route as Plugin_configsAddRouteImport } from './routes/plugin_configs/add'
@@ -112,6 +113,11 @@ const InstancesIndexRoute = InstancesIndexRouteImport.update({
 const LoginIndexRoute = LoginIndexRouteImport.update({
   id: '/login/',
   path: '/login/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NodesIndexRoute = NodesIndexRouteImport.update({
+  id: '/nodes/',
+  path: '/nodes/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OverviewIndexRoute = OverviewIndexRouteImport.update({
@@ -364,6 +370,7 @@ export interface FileRoutesByFullPath {
   '/global_rules/': typeof Global_rulesIndexRoute
   '/instances/': typeof InstancesIndexRoute
   '/login/': typeof LoginIndexRoute
+  '/nodes/': typeof NodesIndexRoute
   '/overview/': typeof OverviewIndexRoute
   '/plugin_configs/': typeof Plugin_configsIndexRoute
   '/plugin_metadata/': typeof Plugin_metadataIndexRoute
@@ -420,6 +427,7 @@ export interface FileRoutesByTo {
   '/global_rules': typeof Global_rulesIndexRoute
   '/instances': typeof InstancesIndexRoute
   '/login': typeof LoginIndexRoute
+  '/nodes': typeof NodesIndexRoute
   '/overview': typeof OverviewIndexRoute
   '/plugin_configs': typeof Plugin_configsIndexRoute
   '/plugin_metadata': typeof Plugin_metadataIndexRoute
@@ -475,6 +483,7 @@ export interface FileRoutesById {
   '/global_rules/': typeof Global_rulesIndexRoute
   '/instances/': typeof InstancesIndexRoute
   '/login/': typeof LoginIndexRoute
+  '/nodes/': typeof NodesIndexRoute
   '/overview/': typeof OverviewIndexRoute
   '/plugin_configs/': typeof Plugin_configsIndexRoute
   '/plugin_metadata/': typeof Plugin_metadataIndexRoute
@@ -533,6 +542,7 @@ export interface FileRouteTypes {
     | '/global_rules/'
     | '/instances/'
     | '/login/'
+    | '/nodes/'
     | '/overview/'
     | '/plugin_configs/'
     | '/plugin_metadata/'
@@ -589,6 +599,7 @@ export interface FileRouteTypes {
     | '/global_rules'
     | '/instances'
     | '/login'
+    | '/nodes'
     | '/overview'
     | '/plugin_configs'
     | '/plugin_metadata'
@@ -643,6 +654,7 @@ export interface FileRouteTypes {
     | '/global_rules/'
     | '/instances/'
     | '/login/'
+    | '/nodes/'
     | '/overview/'
     | '/plugin_configs/'
     | '/plugin_metadata/'
@@ -700,6 +712,7 @@ export interface RootRouteChildren {
   Global_rulesIndexRoute: typeof Global_rulesIndexRoute
   InstancesIndexRoute: typeof InstancesIndexRoute
   LoginIndexRoute: typeof LoginIndexRoute
+  NodesIndexRoute: typeof NodesIndexRoute
   OverviewIndexRoute: typeof OverviewIndexRoute
   Plugin_configsIndexRoute: typeof Plugin_configsIndexRoute
   Plugin_metadataIndexRoute: typeof Plugin_metadataIndexRoute
@@ -797,6 +810,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login/'
       preLoaderRoute: typeof LoginIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/nodes/': {
+      id: '/nodes/'
+      path: '/nodes'
+      fullPath: '/nodes/'
+      preLoaderRoute: typeof NodesIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/overview/': {
@@ -1178,6 +1198,7 @@ const rootRouteChildren: RootRouteChildren = {
   Global_rulesIndexRoute: Global_rulesIndexRoute,
   InstancesIndexRoute: InstancesIndexRoute,
   LoginIndexRoute: LoginIndexRoute,
+  NodesIndexRoute: NodesIndexRoute,
   OverviewIndexRoute: OverviewIndexRoute,
   Plugin_configsIndexRoute: Plugin_configsIndexRoute,
   Plugin_metadataIndexRoute: Plugin_metadataIndexRoute,

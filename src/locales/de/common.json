@@ -1152,6 +1152,7 @@
     "streamRoutes": "Stream Routen",
     "upstreams": "Upstreams",
     "instances": "Instanzen",
+    "nodes": "Knoten",
     "teams": "Teams",
     "overview": "Übersicht",
     "users": "Benutzer"
@@ -1510,6 +1511,13 @@
       "controlApiDown": "Die Control API antwortet nicht, das Gateway schon.",
       "gatewayDown": "Das Gateway antwortet nicht, die Control API schon.",
       "gatewayTlsError": "Der TLS-Handshake des Gateways ist fehlgeschlagen: Geben Sie dem Knoten eine HTTP-Gateway-URL oder ein Zertifikat für die verwendete Adresse."
+    },
+    "cluster": {
+      "subtitle": "Die Data Planes der aktuellen Instanz und ihr Zustand. Adressen werden hier nicht angezeigt.",
+      "loadFailed": "Die Knoten dieser Instanz konnten nicht gelesen werden.",
+      "noNodes": "Keine Knoten",
+      "noNodesBody": "Diese Instanz hat keine Knoten, die angezeigt werden könnten.",
+      "manage": "Knoten verwalten"
     }
   }
 }

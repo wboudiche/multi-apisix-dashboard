@@ -1,0 +1,118 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render as rtlRender, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { ClusterNode, InstanceCluster } from '@/apis/cluster';
+
+import { ClusterPanel } from './ClusterPanel';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, opts?: Record<string, unknown>) => (opts ? `${key}:${JSON.stringify(opts)}` : key),
+  }),
+}));
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
+}));
+
+let isSuperAdmin = false;
+vi.mock('@/hooks/usePermission', () => ({
+  usePermission: () => ({ isSuperAdmin }),
+}));
+
+vi.mock('@/apis/cluster', () => ({ clusterApi: { get: vi.fn() } }));
+
+const node = (id: string, over: Partial<ClusterNode> = {}): ClusterNode => ({
+  id,
+  name: `dp-${id}`,
+  enabled: true,
+  state: 'healthy',
+  control_reachable: true,
+  disabled_at: null,
+  disabled_reminder: false,
+  has_gateway: true,
+  gateway_state: 'up',
+  config_state: 'in_sync',
+  plugins_state: 'same',
+  ...over,
+});
+
+const cluster = (nodes: ClusterNode[], over: Partial<InstanceCluster> = {}): InstanceCluster => ({
+  instance_id: 'cp',
+  type: 'decoupled',
+  cluster_health: 'degraded',
+  cluster_reason: 'node_down',
+  nodes_active_count: 3,
+  node_disabled_count: 1,
+  nodes_healthy: 2,
+  nodes_degraded: 1,
+  nodes_unreachable: 0,
+  nodes_unknown: 0,
+  nodes,
+  ...over,
+});
+
+const render = (data: InstanceCluster, props: { hideWhenEmpty?: boolean } = {}) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['cluster', 'cp'], data);
+  return rtlRender(
+    <MantineProvider>
+      <QueryClientProvider client={client}>
+        <ClusterPanel instanceId="cp" {...props} />
+      </QueryClientProvider>
+    </MantineProvider>
+  );
+};
+
+describe('ClusterPanel', () => {
+  afterEach(() => {
+    cleanup();
+    isSuperAdmin = false;
+  });
+
+  it('shows the cluster line and one row per node, with no address column', () => {
+    render(cluster([node('a'), node('b', { state: 'degraded', degraded_reason: 'gateway_down' }), node('c', { enabled: false, state: 'disabled' })]));
+
+    const line = screen.getByTestId('cluster-summary');
+    expect(line.textContent).toContain('nodes.instance.clusterSummary:{"active":2,"total":3,"disabled":1}');
+    expect(line.textContent).toContain('nodes.clusterReason.nodeDown');
+    expect(screen.getByText('dp-a')).toBeTruthy();
+    expect(screen.getByText('dp-c')).toBeTruthy();
+    expect(screen.queryByText('nodes.columnControlApi')).toBeNull();
+  });
+
+  it('says there is no node, and points only the super admin to where they are declared', () => {
+    render(cluster([], { cluster_health: 'absent' }));
+    expect(screen.getByTestId('cluster-empty')).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+
+    cleanup();
+    isSuperAdmin = true;
+    render(cluster([], { cluster_health: 'absent' }));
+    expect(screen.getByRole('link').getAttribute('href')).toBe('/instances');
+  });
+
+  it('shows nothing for an instance with no node when asked to hide it', () => {
+    render(cluster([], { cluster_health: 'absent' }), { hideWhenEmpty: true });
+    expect(screen.queryByTestId('cluster-empty')).toBeNull();
+    expect(screen.queryByTestId('cluster-summary')).toBeNull();
+  });
+});

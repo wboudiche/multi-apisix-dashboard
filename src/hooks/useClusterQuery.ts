@@ -1,0 +1,34 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { useQuery } from '@tanstack/react-query';
+
+import { clusterApi } from '@/apis/cluster';
+
+/** How often a cluster view re-reads the poller's cache. */
+const CLUSTER_REFRESH_MS = 30_000;
+
+/**
+ * The cluster view of an instance, re-read with the poller's cache. Every
+ * reader of it shares the one request, through the query key.
+ */
+export const useClusterQuery = (instanceId: string) =>
+  useQuery({
+    queryKey: ['cluster', instanceId],
+    queryFn: () => clusterApi.get(instanceId),
+    enabled: !!instanceId,
+    refetchInterval: CLUSTER_REFRESH_MS,
+  });

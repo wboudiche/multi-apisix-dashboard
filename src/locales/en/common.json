@@ -1060,6 +1060,7 @@
     "credentials": "Credentials",
     "globalRules": "Global Rules",
     "instances": "Instances",
+    "nodes": "Nodes",
     "pluginConfigs": "Plugin Configs",
     "pluginMetadata": "Plugin Metadata",
     "protos": "Protos",
@@ -1510,6 +1511,13 @@
       "controlApiDown": "The Control API does not answer; the gateway does.",
       "gatewayDown": "The gateway does not answer; the Control API does.",
       "gatewayTlsError": "The gateway's TLS handshake failed: give the node an HTTP gateway URL, or a certificate for the address used."
+    },
+    "cluster": {
+      "subtitle": "The data planes of the current instance and their state. Addresses are not shown here.",
+      "loadFailed": "Could not read the nodes of this instance.",
+      "noNodes": "No nodes",
+      "noNodesBody": "This instance has no node to show.",
+      "manage": "Manage nodes"
     }
   }
 }

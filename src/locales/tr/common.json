@@ -1152,6 +1152,7 @@
     "streamRoutes": "Stream Route'lar",
     "upstreams": "Upstream'ler",
     "instances": "Örnekler",
+    "nodes": "Düğümler",
     "teams": "Ekipler",
     "overview": "Genel Bakış",
     "users": "Kullanıcılar"
@@ -1510,6 +1511,13 @@
       "controlApiDown": "Control API yanıt vermiyor; gateway veriyor.",
       "gatewayDown": "Gateway yanıt vermiyor; Control API veriyor.",
       "gatewayTlsError": "Gateway'in TLS el sıkışması başarısız oldu: düğüme bir HTTP gateway URL'si ya da kullanılan adres için bir sertifika verin."
+    },
+    "cluster": {
+      "subtitle": "Geçerli örneğin data plane'leri ve durumları. Adresler burada gösterilmez.",
+      "loadFailed": "Bu örneğin düğümleri okunamadı.",
+      "noNodes": "Düğüm yok",
+      "noNodesBody": "Bu örnekte gösterilecek düğüm yok.",
+      "manage": "Düğümleri yönet"
     }
   }
 }

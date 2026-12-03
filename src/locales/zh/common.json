@@ -1152,6 +1152,7 @@
     "streamRoutes": "流路由",
     "upstreams": "上游",
     "instances": "实例",
+    "nodes": "节点",
     "teams": "团队",
     "overview": "概览",
     "users": "用户"
@@ -1510,6 +1511,13 @@
       "controlApiDown": "Control API 无响应，网关有响应。",
       "gatewayDown": "网关无响应，Control API 有响应。",
       "gatewayTlsError": "网关的 TLS 握手失败：请为该节点配置 HTTP 网关地址，或为所用地址配置证书。"
+    },
+    "cluster": {
+      "subtitle": "当前实例的数据面及其状态。此处不显示地址。",
+      "loadFailed": "无法读取此实例的节点。",
+      "noNodes": "没有节点",
+      "noNodesBody": "该实例没有可显示的节点。",
+      "manage": "管理节点"
     }
   }
 }

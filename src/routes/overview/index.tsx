@@ -36,15 +36,13 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { createFileRoute } from '@tanstack/react-router';
-import dayjs from 'dayjs';
 import { type FC, Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { InstanceHealth, InstanceNodeHealth } from '@/apis/instances';
-import type { NodeState } from '@/apis/nodes';
+import type { InstanceHealth } from '@/apis/instances';
 import { overviewApi,type OverviewData } from '@/apis/overview';
 import { ClusterHealthBadge } from '@/components/ClusterHealthBadge';
-import { NodeStatusBadge } from '@/components/NodeStatusBadge';
+import { ClusterNodesTable } from '@/components/ClusterNodesTable';
 import { healthReason } from '@/config/health-reason';
 import { describeError } from '@/utils/api-error';
 import IconActivity from '~icons/material-symbols/activity-zone-outline';
@@ -93,40 +91,6 @@ const Overview = () => {
       }
       return next;
     });
-  };
-
-  // Label helpers with the keys written in full at each site (the repo's i18n
-  // rule bans dynamic keys). A state the code does not know reads as a dash.
-  const gatewayStateLabel = (state?: string): string => {
-    switch (state) {
-      case 'up': return t('nodes.status.up');
-      case 'down': return t('nodes.status.down');
-      case 'tls_error': return t('nodes.status.tls_error');
-      case 'not_configured': return t('nodes.status.not_configured');
-      default: return '—';
-    }
-  };
-
-  const configStateLabel = (state?: string): string => {
-    switch (state) {
-      case 'in_sync': return t('nodes.configSync.in_sync');
-      case 'drift_pending': return t('nodes.configSync.drift_pending');
-      case 'drift': return t('nodes.configSync.drift');
-      case 'too_large': return t('nodes.configSync.too_large');
-      case 'na': return t('nodes.configSync.na');
-      case 'unknown': return t('nodes.configSync.unknown');
-      default: return '—';
-    }
-  };
-
-  const pluginsStateLabel = (state?: string): string => {
-    switch (state) {
-      case 'same': return t('nodes.plugins.same');
-      case 'different': return t('nodes.plugins.different');
-      case 'na': return t('nodes.plugins.na');
-      case 'unknown': return t('nodes.plugins.unknown');
-      default: return '—';
-    }
   };
 
   // Friendly name of the deployment type (spec v3.0 §3.7): "Standard" for a
@@ -422,67 +386,7 @@ const Overview = () => {
                           <Text size="xs" fw={600} c="dimmed" tt="uppercase" mb={4}>
                             {t('nodes.overview.clusterNodes')}
                           </Text>
-                          <Table verticalSpacing={4} horizontalSpacing="sm" fz="xs">
-                            <Table.Thead>
-                              <Table.Tr>
-                                <Table.Th>{t('nodes.columnName')}</Table.Th>
-                                <Table.Th>{t('nodes.columnState')}</Table.Th>
-                                <Table.Th>{t('nodes.columnGateway')}</Table.Th>
-                                <Table.Th>{t('nodes.columnConfig')}</Table.Th>
-                                <Table.Th>{t('nodes.columnPlugins')}</Table.Th>
-                              </Table.Tr>
-                            </Table.Thead>
-                            <Table.Tbody>
-                              {inst.nodes.map((node: InstanceNodeHealth) => (
-                                <Table.Tr
-                                  key={node.id}
-                                  style={node.enabled ? undefined : { opacity: 0.55 }}
-                                >
-                                  <Table.Td>
-                                    <Text size="sm" fw={500} c={node.enabled ? undefined : 'dimmed'}>
-                                      {node.name}
-                                    </Text>
-                                    {!node.enabled && node.disabled_at && (
-                                      <Text size="10px" c="dimmed">
-                                        {t('nodes.disabledSince', {
-                                          date: new Date(node.disabled_at).toLocaleDateString(),
-                                        })}
-                                      </Text>
-                                    )}
-                                    {node.disabled_reminder && (
-                                      <Text size="10px" c="orange">
-                                        ⚠ {t('nodes.drawer.disabledReminder', {
-                                          days: node.disabled_at
-                                            ? dayjs().diff(dayjs(node.disabled_at), 'day')
-                                            : 0,
-                                        })}
-                                      </Text>
-                                    )}
-                                  </Table.Td>
-                                  <Table.Td>
-                                    <NodeStatusBadge state={node.state as NodeState} reason={node.degraded_reason} />
-                                  </Table.Td>
-                                  <Table.Td>
-                                    {node.enabled ? (
-                                      <Text size="sm">{gatewayStateLabel(node.gateway_state)}</Text>
-                                    ) : (
-                                      <Text size="sm" c="dimmed">—</Text>
-                                    )}
-                                  </Table.Td>
-                                  <Table.Td>
-                                    <Text size="sm">
-                                      {node.enabled ? configStateLabel(node.config_state) : '—'}
-                                    </Text>
-                                  </Table.Td>
-                                  <Table.Td>
-                                    <Text size="sm">
-                                      {node.enabled ? pluginsStateLabel(node.plugins_state) : '—'}
-                                    </Text>
-                                  </Table.Td>
-                                </Table.Tr>
-                              ))}
-                            </Table.Tbody>
-                          </Table>
+                          <ClusterNodesTable nodes={inst.nodes} />
                         </Box>
                       </Table.Td>
                     </Table.Tr>

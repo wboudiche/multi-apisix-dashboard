@@ -1154,6 +1154,7 @@
     "streamRoutes": "Rutas de Stream",
     "upstreams": "Upstreams",
     "instances": "Instancias",
+    "nodes": "Nodos",
     "teams": "Equipos",
     "overview": "Resumen",
     "users": "Usuarios"
@@ -1512,6 +1513,13 @@
       "controlApiDown": "La Control API no responde; el gateway sí.",
       "gatewayDown": "El gateway no responde; la Control API sí.",
       "gatewayTlsError": "Falló el handshake TLS del gateway: dé al nodo una URL de gateway HTTP, o un certificado para la dirección usada."
+    },
+    "cluster": {
+      "subtitle": "Los data planes de la instancia actual y su estado. Aquí no se muestran las direcciones.",
+      "loadFailed": "No se pudieron leer los nodos de esta instancia.",
+      "noNodes": "Sin nodos",
+      "noNodesBody": "Esta instancia no tiene nodos que mostrar.",
+      "manage": "Gestionar nodos"
     }
   }
 }
