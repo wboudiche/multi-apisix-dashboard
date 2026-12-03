@@ -352,6 +352,13 @@ const Overview = () => {
                       {/* Three states, not two: a gateway the refresh did not
                           get to is not one it reached and found unwell, and
                           red would say it was (#286, #330). */}
+                      {/* With nodes, this status is the Admin API's: the
+                          cluster has its own column (spec v3.1 §6). */}
+                      {inst.cluster_health && inst.cluster_health !== 'absent' && (
+                        <Text size="10px" c="dimmed" tt="uppercase">
+                          {t('overview.adminApi')}
+                        </Text>
+                      )}
                       <Group gap="xs">
                         {inst.status === 'Connected' ? (
                           <IconCheck width="16" height="16" color="green" />

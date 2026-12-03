@@ -56,7 +56,8 @@
     "collapseNavigation": "Gezinmeyi daralt",
     "expandNavigation": "Gezinmeyi genişlet",
     "clusterHealth": "Data plane'ler: {{state}}, {{healthy}}/{{total}} düğüm sağlıklı",
-    "clusterHealthWhy": "Data plane'ler: {{state}}, {{healthy}}/{{total}} düğüm sağlıklı ({{reason}})"
+    "clusterHealthWhy": "Data plane'ler: {{state}}, {{healthy}}/{{total}} düğüm sağlıklı ({{reason}})",
+    "adminApiState": "Admin API: {{state}}"
   },
   "instanceGuard": {
     "noInstances": {
@@ -1366,7 +1367,8 @@
     "stable": "Kararlı",
     "loadFailedTitle": "Hata",
     "loadFailed": "Dashboard genel bakışı yüklenemedi",
-    "uncountedInstances": "Kaynakları tam sayılamayan ağ geçitleri; bu yüzden yukarıdaki toplamlardan en az biri eksik: {{count}}"
+    "uncountedInstances": "Kaynakları tam sayılamayan ağ geçitleri; bu yüzden yukarıdaki toplamlardan en az biri eksik: {{count}}",
+    "adminApi": "Admin API"
   },
   "nodes": {
     "title": "Veri Düzlemi Düğümleri",

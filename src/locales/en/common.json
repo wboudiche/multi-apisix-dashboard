@@ -1204,7 +1204,8 @@
     "collapseNavigation": "Collapse navigation",
     "expandNavigation": "Expand navigation",
     "clusterHealth": "Data planes: {{state}}, {{healthy}}/{{total}} nodes healthy",
-    "clusterHealthWhy": "Data planes: {{state}}, {{healthy}}/{{total}} nodes healthy ({{reason}})"
+    "clusterHealthWhy": "Data planes: {{state}}, {{healthy}}/{{total}} nodes healthy ({{reason}})",
+    "adminApiState": "Admin API: {{state}}"
   },
   "teams": {
     "title": "Teams",
@@ -1366,7 +1367,8 @@
     "stable": "Stable",
     "loadFailedTitle": "Error",
     "loadFailed": "Failed to load dashboard overview",
-    "uncountedInstances": "Gateways whose resources could not be fully counted, so at least one total above is short: {{count}}"
+    "uncountedInstances": "Gateways whose resources could not be fully counted, so at least one total above is short: {{count}}",
+    "adminApi": "Admin API"
   },
   "nodes": {
     "title": "Data Plane Nodes",

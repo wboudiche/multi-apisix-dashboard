@@ -56,7 +56,8 @@
     "collapseNavigation": "收起导航",
     "expandNavigation": "展开导航",
     "clusterHealth": "数据面：{{state}}，{{healthy}}/{{total}} 个节点健康",
-    "clusterHealthWhy": "数据面：{{state}}，{{healthy}}/{{total}} 个节点健康（{{reason}}）"
+    "clusterHealthWhy": "数据面：{{state}}，{{healthy}}/{{total}} 个节点健康（{{reason}}）",
+    "adminApiState": "Admin API：{{state}}"
   },
   "instanceGuard": {
     "noInstances": {
@@ -1366,7 +1367,8 @@
     "stable": "稳定",
     "loadFailedTitle": "错误",
     "loadFailed": "加载 Dashboard 概览失败",
-    "uncountedInstances": "以下数量的网关资源未能完整统计，因此上方至少有一项总数偏少：{{count}}"
+    "uncountedInstances": "以下数量的网关资源未能完整统计，因此上方至少有一项总数偏少：{{count}}",
+    "adminApi": "Admin API"
   },
   "nodes": {
     "title": "数据平面节点",

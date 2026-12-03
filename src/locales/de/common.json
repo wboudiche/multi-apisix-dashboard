@@ -56,7 +56,8 @@
     "collapseNavigation": "Navigation einklappen",
     "expandNavigation": "Navigation ausklappen",
     "clusterHealth": "Data Planes: {{state}}, {{healthy}}/{{total}} Knoten gesund",
-    "clusterHealthWhy": "Data Planes: {{state}}, {{healthy}}/{{total}} Knoten gesund ({{reason}})"
+    "clusterHealthWhy": "Data Planes: {{state}}, {{healthy}}/{{total}} Knoten gesund ({{reason}})",
+    "adminApiState": "Admin API: {{state}}"
   },
   "instanceGuard": {
     "noInstances": {
@@ -1366,7 +1367,8 @@
     "stable": "Stabil",
     "loadFailedTitle": "Fehler",
     "loadFailed": "Die Dashboard-Übersicht konnte nicht geladen werden",
-    "uncountedInstances": "Gateways, deren Ressourcen nicht vollständig gezählt werden konnten, sodass mindestens eine Summe oben zu niedrig ist: {{count}}"
+    "uncountedInstances": "Gateways, deren Ressourcen nicht vollständig gezählt werden konnten, sodass mindestens eine Summe oben zu niedrig ist: {{count}}",
+    "adminApi": "Admin API"
   },
   "nodes": {
     "title": "Data Plane Knoten",

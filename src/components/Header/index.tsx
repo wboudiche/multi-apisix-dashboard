@@ -91,8 +91,13 @@ const HealthDot: FC<{ health?: InstanceHealth }> = ({ health }) => {
           : t('header.healthUnknown')
         : t('header.healthChecking');
 
+  // An instance with nodes has a second dot for its data planes, so this one
+  // says which it is: the Admin API's (spec v3.1 §6).
+  const hasNodes = !!health?.cluster_health && health.cluster_health !== 'absent';
+  const tooltip = hasNodes ? t('header.adminApiState', { state: label }) : label;
+
   return (
-    <Tooltip label={label} withArrow>
+    <Tooltip label={tooltip} withArrow>
       <Box
         component="span"
         style={{

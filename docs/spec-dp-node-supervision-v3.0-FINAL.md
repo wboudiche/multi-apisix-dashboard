@@ -400,7 +400,7 @@ Fichiers : `src/apis/nodes.ts`, `src/routes/instances/nodes/...` (ou onglet), `s
 
 2. **Liste des instances** : badge « decoupled » sur les instances de ce type ; colonne Connectivité enrichie, sur **une seule ligne** : un badge de la couleur de `cluster_health` portant l'état, puis les nœuds sains sur les nœuds actifs, par exemple « Healthy · 2/3 nodes », « Degraded · 1/3 nodes » (amendé 2026-12-02). **Si `node_disabled_count > 0`, mention séparée : « · 1 désactivé »** (style neutre, ou avertissement si `disabled_reminder=true` pour au moins un nœud). Les DPs n'apparaissent jamais comme lignes d'instances.
 
-3. **Pastille d'en-tête** : vert (`healthy`), orange (`degraded`), rouge (`critical`), chacune avec icône et libellé. `cluster_health=absent` ou `unknown` : pas de pastille spéciale.
+3. **Pastille d'en-tête** : vert (`healthy`), orange (`degraded`), rouge (`critical`), chacune avec icône et libellé. `cluster_health=absent` ou `unknown` : pas de pastille spéciale. **Quand l'instance a des nœuds, le point `Status` est libellé « Admin API »** dans son infobulle, pour le distinguer de la pastille du cluster ; la colonne Statut de l'Overview porte la même mention (amendé 2026-12-02, spec v3.1).
 
 4. **Onglet Nodes** (`SUPER_ADMIN_ONLY`, revue §2) : visible uniquement sur les instances `decoupled` et uniquement pour `super_admin`. Table : Nom, Control API, Gateway, État, Config, Plugins, Actions. *(Post-v3.0 : la colonne Backends a été retirée, voir §3.6.)*
    - État : ✓ healthy, ⚠ degraded (raison), ✖ unreachable, … unknown, ⏸ disabled.

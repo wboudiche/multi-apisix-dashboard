@@ -56,7 +56,8 @@
     "collapseNavigation": "Contraer navegación",
     "expandNavigation": "Expandir navegación",
     "clusterHealth": "Data planes: {{state}}, {{healthy}}/{{total}} nodos sanos",
-    "clusterHealthWhy": "Data planes: {{state}}, {{healthy}}/{{total}} nodos sanos ({{reason}})"
+    "clusterHealthWhy": "Data planes: {{state}}, {{healthy}}/{{total}} nodos sanos ({{reason}})",
+    "adminApiState": "Admin API: {{state}}"
   },
   "instanceGuard": {
     "noInstances": {
@@ -1368,7 +1369,8 @@
     "stable": "Estable",
     "loadFailedTitle": "Error",
     "loadFailed": "No se ha podido cargar el resumen del panel",
-    "uncountedInstances": "Pasarelas cuyos recursos no se han podido contar por completo, así que al menos un total de arriba se queda corto: {{count}}"
+    "uncountedInstances": "Pasarelas cuyos recursos no se han podido contar por completo, así que al menos un total de arriba se queda corto: {{count}}",
+    "adminApi": "Admin API"
   },
   "nodes": {
     "title": "Nodos del Plano de Datos",
