@@ -125,7 +125,7 @@ deploy/demo/register-instances.sh
 ```
 
 The script registers the two e2e gateways (the first as the standard
-cluster `cluster-standard`, with nodes `gw1` and `gw1b`), the `cluster-demo` instance with
+cluster `cluster-standard`, with nodes `gw1` and `gw1b`), the `cluster-decoupled` instance with
 nodes `dp1` and `dp2`, and a `/demo` route answered by both DPs
 (`curl http://127.0.0.1:19082/demo`). It can be run again safely. Stop one DP
 with `docker compose -f deploy/demo/docker-compose.multinode.yml stop dp2`
