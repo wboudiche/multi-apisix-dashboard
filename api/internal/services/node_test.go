@@ -598,6 +598,9 @@ func TestTestNodeConnection_Non2xxIsUnreachable(t *testing.T) {
 	if result.Reachable {
 		t.Errorf("a 404 Control API must not count as reachable")
 	}
+	if !strings.Contains(result.Error, "HTTP 404") {
+		t.Errorf("the failure must say what answered, got %q", result.Error)
+	}
 }
 
 // TestTestNodeConnection_DisabledNode tests that testing a disabled node is a conflict.

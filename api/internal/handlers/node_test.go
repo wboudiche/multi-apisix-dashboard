@@ -358,6 +358,83 @@ func TestNodeHandler_UpdateNode_DisableSetsDisabledAt(t *testing.T) {
 	}
 }
 
+// TestNodeHandler_UpdateNode_DisabledReadsAtOnce: a node just disabled reads as
+// disabled in the answer and in the list, not as it was last seen until the
+// poller's next cycle.
+func TestNodeHandler_UpdateNode_DisabledReadsAtOnce(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+
+	rec := callNode(t, handler, http.MethodPost, "/instances/inst-1/nodes", models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1.invalid:9090"}`)
+	var created struct {
+		Node models.Node `json:"node"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("bad create response: %v", err)
+	}
+	handler.statusCache.Update("inst-1", created.Node.ID, func(status *models.NodeStatusCache) {
+		status.State = models.NodeStateHealthy
+	})
+
+	rec = callNode(t, handler, http.MethodPut, "/instances/inst-1/nodes/"+created.Node.ID, models.RoleSuperAdmin,
+		`{"name":"DP1","control_api_url":"http://dp1.invalid:9090","enabled":false}`)
+	if !strings.Contains(rec.Body.String(), `"state":"disabled"`) {
+		t.Errorf("the update answer must read as disabled, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = callNode(t, handler, http.MethodGet, "/instances/inst-1/nodes", models.RoleSuperAdmin, "")
+	if !strings.Contains(rec.Body.String(), `"state":"disabled"`) {
+		t.Errorf("the list must read as disabled, got %s", rec.Body.String())
+	}
+}
+
+// TestNodeHandler_WarnsOfAnUnreachableNode — ticket #476 §6: a node is tested
+// when it is saved, and the save says so when it does not answer.
+func TestNodeHandler_WarnsOfAnUnreachableNode(t *testing.T) {
+	controlAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer controlAPI.Close()
+	// An answer that is not a Control API's: the gateway's port, say.
+	gateway := httptest.NewServer(http.NotFoundHandler())
+	defer gateway.Close()
+
+	handler := newNodeTestHandler(t, 50)
+	save := func(method, path, body string) map[string]any {
+		t.Helper()
+		rec := callNode(t, handler, method, path, models.RoleSuperAdmin, body)
+		if rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
+			t.Fatalf("%s failed: %d %s", method, rec.Code, rec.Body.String())
+		}
+		var answer map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+			t.Fatalf("bad response: %v", err)
+		}
+		return answer
+	}
+
+	created := save(http.MethodPost, "/instances/inst-1/nodes", `{"name":"DP1","control_api_url":"`+controlAPI.URL+`"}`)
+	if warning, ok := created["connection_warning"]; ok {
+		t.Errorf("a node that answers must not warn, got %v", warning)
+	}
+
+	path := "/instances/inst-1/nodes/" + created["node"].(map[string]any)["id"].(string)
+	moved := save(http.MethodPut, path, `{"name":"DP1","control_api_url":"`+gateway.URL+`"}`)
+	if warning, _ := moved["connection_warning"].(string); !strings.Contains(warning, "HTTP 404") {
+		t.Errorf("an address that is not a Control API must warn with what it answered, got %q", warning)
+	}
+
+	// Nothing to test: the address is the one already warned of.
+	renamed := save(http.MethodPut, path, `{"name":"DP1-renamed","control_api_url":"`+gateway.URL+`"}`)
+	if warning, ok := renamed["connection_warning"]; ok {
+		t.Errorf("an unchanged address must not be tested again, got %v", warning)
+	}
+
+	disabled := save(http.MethodPost, "/instances/inst-1/nodes", `{"name":"DP2","control_api_url":"http://dp2.invalid:9090","enabled":false}`)
+	if warning, ok := disabled["connection_warning"]; ok {
+		t.Errorf("a disabled node is not tested, got %v", warning)
+	}
+}
+
 // TestNodeHandler_NotFoundForWrongInstance — a nodeId of another instance is
 // a 404 everywhere (spec v3.0 §5.2).
 func TestNodeHandler_NotFoundForWrongInstance(t *testing.T) {
