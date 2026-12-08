@@ -46,7 +46,7 @@ Run the backend:
 PORT=8086 ETCD_ENDPOINTS=http://localhost:2379 ADMIN_PASSWORD=admin ./bin/api
 ```
 
-**Port note:** the default `PORT` in `api/internal/config/config.go` is `8080`, but `vite.config.ts` proxies to a different port — `:8086` in the committed tree, `:9000` in the current working tree. Read the `target` in `vite.config.ts` and export the same `PORT` when running the backend. `api/start-backend.sh` (`go run` with `deploy/.env` loaded) does not set `PORT` unless `deploy/.env` does.
+**Port note:** the default `PORT` in `api/internal/config/config.go` is `8080`, but the dev server proxies to `:8086`, where CI also runs the backend: export `PORT=8086`. For a backend elsewhere, start the dev server with `DEV_BACKEND_URL` (`DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev`) rather than editing `vite.config.ts`. `api/start-backend.sh` (`go run` with `deploy/.env` loaded) does not set `PORT` unless `deploy/.env` does.
 
 ### Stack bring-up
 
@@ -301,7 +301,8 @@ NodePoller (services/node_poll.go), started in cmd/main.go
 
 - The overview gets the poller's cache through `overviewService.WithNodeSupervision(...)` in `main.go`. Node handlers receive the poller as a `NodeProber`, and `ProbeNodeNow` runs right after a create, a URL change or a re-enable.
 - Node states are `unknown | healthy | degraded | unreachable | disabled`. `degraded` carries a `degraded_reason` (`control_api_down` / `gateway_down` / `gateway_tls_error`), set by `computeNodeState` with the state and shown in words by `NodeStatusBadge`. `cluster_health` (`healthy | degraded | critical | unknown | absent`) is separate from the instance `status` enum, which stays `Connected | Disconnected | Unknown`. `critical` means no node has its traffic channel `up`.
-- Disabled nodes (`Enabled=false`) are neither probed nor counted. Their last-known sections stay readable, `last_check_at` keeps the date of the last real check, and `disabled_reminder` is computed server-side after `NODE_DISABLED_REMINDER_DAYS` (default 7). A node created disabled is dated from its creation.
+- Disabled nodes (`Enabled=false`) are neither probed nor counted. Their last-known sections stay readable, `last_check_at` keeps the date of the last real check, and `disabled_reminder` is computed server-side after `NODE_DISABLED_REMINDER_DAYS` (default 7). A node created disabled is dated from its creation. Read a node's status through `services.NodeStatusOf`, not from the cache: whether a node is disabled is its record's to say, and the cache follows one poll cycle behind.
+- A node is tested when it is created, given another Control API address or enabled again. It is saved either way; the answer carries `connection_warning` when it did not answer, which the Nodes page shows. `POST .../test` is a 200 whatever it found: read `reachable`.
 - Uniqueness of name (case-insensitive) and normalized URL is enforced through etcd `PutJSONIfAbsent` index keys, not by scanning. A conflict returns `NodeConflictError`, which names the conflicting node. `NodeService` depends on the `NodeStore` interface so tests can run against an in-memory fake (`NewNodeServiceWithStore`).
 - `Node.Enabled` (bool) replaced the older `status: "active"|"disabled"` string, and there is no read-time migration: a node stored before that change reads as disabled. The handler defaults an omitted `enabled` to `true` on create and leaves it unchanged on update.
 - **RBAC:** the node endpoints (`/api/v1/instances/:id/nodes...`) are `super_admin` only, because they carry addresses and `last_error`. Every role on an instance reads its cluster through `GET /api/v1/instances/:id/cluster` (`handlers/cluster.go`), which carries states only. It sits behind `rbac`, which checks the role on the `X-Instance-ID` instance, so the handler refuses (400) a path `:id` that differs from it for anyone but a super admin. The overview's payload is the same for every user (#330), so `handlers/overview.go` (`overviewFor`) strips the cluster fields and nodes from it for anyone but a super admin. Trim a copy (`OverviewData.WithoutNodes`), never the shared value.
@@ -320,7 +321,7 @@ NodePoller (services/node_poll.go), started in cmd/main.go
 - `docker compose -f docker-compose.yml -f docker-compose.decoupled.yml up -d` (in `deploy/`) adds a CP and two DPs to the regular deploy stack. Never rename that file to `docker-compose.override.yml`: compose would load it on every plain `up`, and it turns `NODE_ALLOW_LOOPBACK` on.
 - The CP and DP APISIX configs are `deploy/apisix/apisix_cp_conf.yml` and `deploy/apisix/apisix_dp_conf.yml`. `deployment` is a top-level key there; nested under `apisix` APISIX ignores it (it did, so these stacks never started). `APISIX_WORKERS` sets the worker count (`auto` otherwise).
 - `deploy/demo/` is the light local demo: `docker-compose.multinode.yml` adds, on the e2e stack's network and etcd, a CP and two DPs (one worker each) and `gw1b`, a second standard gateway on the first one's prefix; `register-instances.sh` registers the e2e gateways (the first as the standard cluster `cluster-standard` with nodes `gw1`/`gw1b`), the `cluster-demo` decoupled instance with its nodes and a `/demo` route, idempotently. The backend on the host needs `NODE_ALLOW_LOOPBACK=true`.
-- `e2e/phase4-test-env/` is a self-contained Playwright environment (its own compose, `setup.sh` and `run-tests.sh`) for the Phase 4 acceptance tests. It expects the backend on `:9000` and Vite on `:5173`. Its global setup wipes `/apisix-dashboard/` in the `phase4-etcd` container and restarts this checkout's backend. Only suites 01–02 are tracked. Drafts 03–07 are git-ignored because they target selectors the UI does not have.
+- `e2e/phase4-test-env/` is a self-contained Playwright environment (its own compose, `setup.sh` and `run-tests.sh`) for the Phase 4 acceptance tests. It expects the backend on `:9000` and Vite on `:5173`, started with `DEV_BACKEND_URL=http://127.0.0.1:9000`. Its global setup wipes `/apisix-dashboard/` in the `phase4-etcd` container and restarts this checkout's backend. Only suites 01–02 are tracked. Drafts 03–07 are git-ignored because they target selectors the UI does not have.
 
 ## Phase 4: Route Testing per Node
 
@@ -391,8 +392,8 @@ When `target` is absent, the endpoint returns the **original single-result shape
 - `src/routes/instances/$id.nodes/-NodeDrawer.tsx` — test propagation hint for drift state
 
 **E2E Tests**:
-- `e2e/tests/route-test-per-node.spec.ts` — end-to-end test coverage
-- `e2e/pom/nodes.ts` — updated POM for node management
+- `e2e/tests/route-test-per-node.spec.ts` — the drawer's target selector and results, over mocked nodes
+- `e2e/tests/nodes.spec.ts` — the Nodes page, each test on an instance of its own (`e2e/pom/nodes.ts`)
 
 ### Architectural Notes
 
