@@ -77,7 +77,7 @@ describe('ClusterHealthDot', () => {
   });
 
   it('leaves out a reason this build does not know', () => {
-    render(<ClusterHealthDot health={health({ cluster_health: 'critical', cluster_reason: 'dns_failed' })} />);
+    render(<ClusterHealthDot health={health({ cluster_health: 'critical', cluster_reason: 'from_a_newer_backend' })} />);
 
     const label = screen.getByTestId('header-cluster-health').getAttribute('aria-label');
     expect(label).toContain('header.clusterHealth:');

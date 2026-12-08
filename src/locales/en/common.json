@@ -137,7 +137,25 @@
     "clusterCreated": "The cluster is created, but not its first node. Correct it and try again, or add it later from the list.",
     "dropNodesTitle": "Remove the nodes of \"{{name}}\"?",
     "dropNodesBody": "A standard instance has no nodes: the ones declared here are removed from the dashboard. The servers themselves keep running.",
-    "dropNodesConfirm": "Remove nodes and save"
+    "dropNodesConfirm": "Remove nodes and save",
+    "fieldNodes": "Nodes",
+    "fieldNodesHint": "How the dashboard knows the servers of this cluster.",
+    "nodesByHand": "Entered by hand",
+    "nodesByDns": "Found by DNS",
+    "nodeDns": "DNS name and Control API port",
+    "nodeDnsHint": "Each address of this name is a node of the cluster: for example, the name of a Kubernetes headless Service.",
+    "nodeDnsInvalid": "Enter a name and a port, as in apisix-dp.apisix.svc.cluster.local:9090.",
+    "nodeDnsScheme": "Control API protocol",
+    "nodeDnsSchemeHint": "With https, the certificate must be for this DNS name.",
+    "nodeDnsGatewayPort": "Traffic port",
+    "nodeDnsGatewayPortHint": "Optional: lets the dashboard check the traffic and run route tests on a node.",
+    "resolve": "Resolve",
+    "resolveFailed": "The DNS name could not be tried.",
+    "resolvedAnswers": "Answers",
+    "resolvedSilent": "No answer",
+    "resolvedOne": "Only one address was found. It may be that of an ordinary Service, which sends each request to a different pod: use a headless Service.",
+    "decoupledDnsHelp": "The Admin API URL must point to your cluster's Control Plane. Its Data Plane nodes are found by DNS.",
+    "dropNodesDnsBody": "The nodes will be found by DNS: the ones declared here are removed from the dashboard. The servers themselves keep running."
   },
   "proxyError": {
     "title": "Cannot reach {{name}}",
@@ -1754,7 +1772,8 @@
       "duplicateUrl": "This Control API URL is already used by node \"{{name}}\".",
       "adminApiInUse": "This Admin API is already used by \"{{name}}\".",
       "differentConfiguration": "This Admin API does not have the same configuration as the cluster. Check that this server uses the same etcd.",
-      "limitReached": "This instance already has as many nodes as it may have."
+      "limitReached": "This instance already has as many nodes as it may have.",
+      "fromDns": "The nodes of this instance are found by DNS: they cannot be added or edited by hand."
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} nodes · {{disabled}} disabled",
@@ -1789,7 +1808,9 @@
     "clusterReason": {
       "noTraffic": "no node serves traffic",
       "nodeDown": "a node is degraded or unreachable",
-      "drift": "a node's configuration has drifted from the instance's Admin API"
+      "drift": "a node's configuration has drifted from the instance's Admin API",
+      "dnsFailed": "the DNS name of the nodes does not exist, or DNS does not answer",
+      "dnsEmpty": "the DNS name of the nodes has no address"
     },
     "help": {
       "about": "About {{column}}",
@@ -1826,6 +1847,8 @@
       "notVerifiedHint": "It answers, but the dashboard has not been able to check yet that it has the cluster's configuration. It is not used.",
       "differentHint": "It does not have the cluster's configuration. It is not used: check that this server uses the same etcd."
     },
-    "deleteClusterAdminApi": "The cluster's Admin API is this server's: edit the instance to give it another one."
+    "deleteClusterAdminApi": "The cluster's Admin API is this server's: edit the instance to give it another one.",
+    "dnsHelp": "These nodes are found by DNS, from {{name}}. They appear and disappear by themselves, and cannot be edited here.",
+    "leftOut": "Nodes found but not supervised, past the limit of an instance: {{left}}"
   }
 }

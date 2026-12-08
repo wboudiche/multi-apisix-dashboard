@@ -192,7 +192,25 @@
     "clusterCreated": "Küme oluşturuldu, ancak ilk düğümü oluşturulamadı. Düzeltip yeniden deneyin veya daha sonra listeden ekleyin.",
     "dropNodesTitle": "\"{{name}}\" düğümleri kaldırılsın mı?",
     "dropNodesBody": "Standart bir örneğin düğümü olmaz: burada bildirilenler panelden kaldırılır. Sunucular çalışmaya devam eder.",
-    "dropNodesConfirm": "Düğümleri kaldır ve kaydet"
+    "dropNodesConfirm": "Düğümleri kaldır ve kaydet",
+    "fieldNodes": "Düğümler",
+    "fieldNodesHint": "Panelin bu kümenin sunucularını nereden bildiği.",
+    "nodesByHand": "Elle girilen",
+    "nodesByDns": "DNS ile bulunan",
+    "nodeDns": "DNS adı ve Kontrol API'si portu",
+    "nodeDnsHint": "Bu adın her adresi kümenin bir düğümüdür: örneğin bir Kubernetes headless Service adı.",
+    "nodeDnsInvalid": "Bir ad ve bir port girin, örneğin apisix-dp.apisix.svc.cluster.local:9090.",
+    "nodeDnsScheme": "Kontrol API'si protokolü",
+    "nodeDnsSchemeHint": "https ile sertifika bu DNS adına ait olmalıdır.",
+    "nodeDnsGatewayPort": "Trafik portu",
+    "nodeDnsGatewayPortHint": "İsteğe bağlı: panelin trafiği denetlemesini ve bir düğümde rota testi yapmasını sağlar.",
+    "resolve": "Çözümle",
+    "resolveFailed": "DNS adı denenemedi.",
+    "resolvedAnswers": "Yanıt veriyor",
+    "resolvedSilent": "Yanıt yok",
+    "resolvedOne": "Yalnızca bir adres bulundu. Her isteği farklı bir pod'a gönderen sıradan bir Service'in adresi olabilir: headless Service kullanın.",
+    "decoupledDnsHelp": "Yönetim API'si URL'si kümenizin Kontrol Düzlemine işaret etmelidir. Veri Düzlemi düğümleri DNS ile bulunur.",
+    "dropNodesDnsBody": "Düğümler DNS ile bulunacak: burada bildirilenler panelden kaldırılır. Sunucular çalışmaya devam eder."
   },
   "login": {
     "adminNote": "Hesaplar yöneticiniz tarafından oluşturulur.",
@@ -1754,7 +1772,8 @@
       "duplicateUrl": "Bu Kontrol API URL'si zaten \"{{name}}\" düğümü tarafından kullanılıyor.",
       "adminApiInUse": "Bu Yönetim API'si zaten \"{{name}}\" tarafından kullanılıyor.",
       "differentConfiguration": "Bu Yönetim API'si kümeyle aynı yapılandırmaya sahip değil. Bu sunucunun aynı etcd'yi kullandığını kontrol edin.",
-      "limitReached": "Bu örnek zaten izin verilen en fazla düğüme sahip."
+      "limitReached": "Bu örnek zaten izin verilen en fazla düğüme sahip.",
+      "fromDns": "Bu örneğin düğümleri DNS ile bulunur: elle eklenemez veya düzenlenemezler."
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} düğüm · {{disabled}} devre dışı",
@@ -1789,7 +1808,9 @@
     "clusterReason": {
       "noTraffic": "hiçbir düğüm trafik sunmuyor",
       "nodeDown": "bir düğüm bozulmuş veya erişilemez",
-      "drift": "bir düğümün yapılandırması örneğin Admin API'sinden farklı"
+      "drift": "bir düğümün yapılandırması örneğin Admin API'sinden farklı",
+      "dnsFailed": "düğümlerin DNS adı yok veya DNS yanıt vermiyor",
+      "dnsEmpty": "düğümlerin DNS adının hiçbir adresi yok"
     },
     "help": {
       "about": "{{column}} hakkında",
@@ -1826,6 +1847,8 @@
       "notVerifiedHint": "Yanıt veriyor, ancak panel kümenin yapılandırmasına sahip olduğunu henüz doğrulayamadı. Kullanılmıyor.",
       "differentHint": "Kümenin yapılandırmasına sahip değil. Kullanılmıyor: bu sunucunun aynı etcd'yi kullandığını kontrol edin."
     },
-    "deleteClusterAdminApi": "Kümenin Yönetim API'si bu sunucununkidir: başka bir tane vermek için örneği düzenleyin."
+    "deleteClusterAdminApi": "Kümenin Yönetim API'si bu sunucununkidir: başka bir tane vermek için örneği düzenleyin.",
+    "dnsHelp": "Bu düğümler DNS ile, {{name}} adından bulunur. Kendiliğinden belirir ve kaybolurlar; burada düzenlenemezler.",
+    "leftOut": "Bulunan ancak örnek sınırını aştığı için izlenmeyen düğümler: {{left}}"
   }
 }

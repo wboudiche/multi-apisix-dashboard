@@ -48,10 +48,12 @@ import {
   instanceApi,
   type InstanceDependencies,
   type InstanceHealth,
+  nodesFromDNS,
 } from '@/apis/instances';
 import { instancesQueryOptions } from '@/apis/queries';
 import { RouteActionIconBtn } from '@/components/Btn';
 import { DisabledReminderIcon } from '@/components/DisabledReminderIcon';
+import { clusterReasonLabel } from '@/config/cluster-reason';
 import { deploymentLabel } from '@/config/deployment-label';
 import { healthReason } from '@/config/health-reason';
 import { usePermission } from '@/hooks/usePermission';
@@ -119,6 +121,8 @@ const ConnectivityBadge = ({
     const activeCount = nodes_active_count ?? 0;
     const healthyCount = nodes_healthy ?? 0;
     
+    const why = [reason, clusterReasonLabel(t, health.cluster_reason)].filter(Boolean);
+
     const clusterColor =
       cluster_health === 'critical' ? 'red' :
       cluster_health === 'degraded' ? 'orange' :
@@ -139,7 +143,7 @@ const ConnectivityBadge = ({
       : '';
     return (
       <Group gap={6} wrap="nowrap">
-        <Tooltip label={reason} disabled={!reason}>
+        <Tooltip label={why.join(' · ')} disabled={why.length === 0} multiline maw={320}>
           <Badge color={clusterColor} variant="light">
             <Group gap="xs" wrap="nowrap">
               <Text size="xs" fw={500} span>{clusterLabel}</Text>
@@ -498,11 +502,14 @@ const InstancesPage = () => {
               const isActive = currentInstanceId === instance.id;
               // Its servers follow it, in one frame with it.
               const framed = deploymentOf(instance) === 'standardCluster';
+              const servers = health[instance.id]?.nodes ?? [];
+              // Nothing follows it: it closes the frame as well.
+              const frameEnds = framed && nodesFromDNS(instance) && servers.length === 0;
 
               return (
                 <Fragment key={instance.id}>
                 <Table.Tr
-                  className={`stagger-${(index % 5) + 1}${framed ? ' cluster-frame cluster-frame-start' : ''}`}
+                  className={`stagger-${(index % 5) + 1}${framed ? ' cluster-frame cluster-frame-start' : ''}${frameEnds ? ' cluster-frame-end' : ''}`}
                   style={{
                     backgroundColor: isActive ? 'rgba(248, 66, 63, 0.04)' : undefined,
                     transition: 'all 0.2s ease',
@@ -616,8 +623,12 @@ const InstancesPage = () => {
                 {framed && (
                   <ClusterServerRows
                     cluster={instance.name}
-                    nodes={health[instance.id]?.nodes ?? []}
-                    onAddNode={() => openForm({ clusterId: instance.id })}
+                    nodes={servers}
+                    onAddNode={
+                      nodesFromDNS(instance)
+                        ? undefined
+                        : () => openForm({ clusterId: instance.id })
+                    }
                   />
                 )}
                 </Fragment>
@@ -690,7 +701,9 @@ const InstancesPage = () => {
         onClose={() => setForm((f) => ({ ...f, opened: false }))}
         onSaved={() => { reloadInstances(); loadHealth(); }}
         editing={form.editing}
-        clusters={instances.filter((i) => deploymentOf(i) === 'standardCluster')}
+        clusters={instances.filter(
+          (i) => deploymentOf(i) === 'standardCluster' && !nodesFromDNS(i)
+        )}
         clusterId={form.clusterId}
       />
 

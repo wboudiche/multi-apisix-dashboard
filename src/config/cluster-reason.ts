@@ -34,6 +34,10 @@ export const clusterReasonLabel = (
       return t('nodes.clusterReason.nodeDown');
     case 'drift':
       return t('nodes.clusterReason.drift');
+    case 'dns_failed':
+      return t('nodes.clusterReason.dnsFailed');
+    case 'dns_empty':
+      return t('nodes.clusterReason.dnsEmpty');
     default:
       return undefined;
   }

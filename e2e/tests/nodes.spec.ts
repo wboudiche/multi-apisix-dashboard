@@ -250,6 +250,78 @@ test('refuses a server the Admin API of another instance', async ({ page }) => {
   ).toBeVisible();
 });
 
+test('finds the nodes of a cluster by DNS, and leaves them alone', async ({ page }) => {
+  const name = `${PREFIX}-dns`;
+  // The one name that has an address wherever the suite runs. Nothing is asked
+  // of that address to show it.
+  const nodeDns = 'localhost:9';
+
+  await adminPom.toInstances(page);
+  await page.getByRole('button', { name: i18n.t('instances.addInstance') }).first().click();
+  const form = nodesPom.getDialog(page);
+  const field = (label: string) => form.getByRole('textbox', { name: label, exact: true });
+  await field(i18n.t('instances.fieldType')).click();
+  await page.getByRole('option', { name: i18n.t('instances.typeStandardCluster') }).click();
+  await field(i18n.t('instances.fieldNodes')).click();
+  await page.getByRole('option', { name: i18n.t('instances.nodesByDns') }).click();
+  await field(i18n.t('instances.fieldName')).fill(name);
+  await field(i18n.t('instances.fieldAdminUrl')).fill(`http://dns.${NOWHERE}:9180`);
+  await form.getByLabel(i18n.t('instances.fieldAdminKey')).fill('unused-by-this-spec');
+  await field(i18n.t('instances.nodeDns')).fill(nodeDns);
+  await form.getByRole('button', { name: i18n.t('instances.resolve'), exact: true }).click();
+  await expect(form.getByTestId('resolved-nodes')).toContainText('127.0.0.1');
+  await form.getByRole('button', { name: i18n.t('instances.createInstance') }).click();
+  await expect(form).toBeHidden();
+
+  const row = adminPom.rowByText(page, name);
+  await expect(row.getByText(i18n.t('overview.typeStandardCluster'), { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `${i18n.t('nodes.addNode')}: ${name}` })
+  ).toHaveCount(0);
+
+  await row.getByRole('button', { name: i18n.t('nodes.instance.manageNodes') }).click();
+  await expect(page.getByText(i18n.t('nodes.dnsHelp', { name: nodeDns }))).toBeVisible();
+  // There may be two: some machines have an IPv6 one.
+  const found = nodesPom.getNodeRow(page, 'node-').first();
+  await expect(found).toContainText(/node-[0-9a-f]{6}/);
+  await expect(found.getByRole('button', { name: i18n.t('nodes.actionTest') })).toBeVisible();
+  await expect(page.getByRole('button', { name: i18n.t('nodes.actionEdit') })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: i18n.t('nodes.actionDelete') })).toHaveCount(0);
+  await expect(nodesPom.getAddNodeBtn(page)).toHaveCount(0);
+});
+
+test('asks before it drops the nodes of a cluster for DNS, and says when DNS has none', async ({
+  page,
+}) => {
+  const instance = await createInstance('to-dns', 'decoupled');
+  await declareNode(instance.id, 'by-hand');
+
+  await adminPom.toInstances(page);
+  await adminPom
+    .rowByText(page, instance.name)
+    .getByRole('button', { name: i18n.t('instances.actionEdit') })
+    .click();
+  const form = page.getByRole('dialog', { name: i18n.t('instances.editTitle') });
+  await form.getByRole('textbox', { name: i18n.t('instances.fieldNodes'), exact: true }).click();
+  await page.getByRole('option', { name: i18n.t('instances.nodesByDns') }).click();
+  await form
+    .getByRole('textbox', { name: i18n.t('instances.nodeDns'), exact: true })
+    .fill(`dp.${NOWHERE}:9090`);
+  await form.getByRole('button', { name: i18n.t('form.btn.saveChanges') }).click();
+  await expect(page.getByText(i18n.t('instances.dropNodesDnsBody'))).toBeVisible();
+  await page.getByRole('button', { name: i18n.t('instances.dropNodesConfirm') }).click();
+  await expect(form).toBeHidden();
+
+  await nodesPom.toNodes(page, instance.id);
+  await expect(page.getByTestId('cluster-summary')).toContainText(
+    i18n.t('nodes.clusterReason.dnsFailed')
+  );
+  await expect(page.getByTestId('cluster-summary')).toContainText(
+    i18n.t('nodes.clusterHealth.critical')
+  );
+  await expect(nodesPom.getNodeRow(page, 'by-hand')).toHaveCount(0);
+});
+
 test('a viewer reads the state of the nodes and no address', async ({ browser }) => {
   // Two accounts of set-up, a login and two pages.
   test.setTimeout(90_000);

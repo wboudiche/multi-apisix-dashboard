@@ -40,6 +40,7 @@ import { useAtomValue } from 'jotai';
 import { type FC, Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { hasCluster } from '@/apis/cluster';
 import type { InstanceHealth } from '@/apis/instances';
 import { overviewApi,type OverviewData } from '@/apis/overview';
 import { ClusterHealthBadge } from '@/components/ClusterHealthBadge';
@@ -83,7 +84,7 @@ const RefreshBadge: FC<{ health: InstanceHealth }> = ({ health }) => {
 const ClusterPanelCard: FC<{ instanceId: string }> = ({ instanceId }) => {
   const { t } = useTranslation();
   const { data } = useClusterQuery(instanceId);
-  if (!data || data.nodes.length === 0) return null;
+  if (!data || !hasCluster(data)) return null;
   return (
     <Paper className="Card-root" p="xl" data-testid="overview-cluster-card">
       <Text fw={600} size="lg" mb="sm">

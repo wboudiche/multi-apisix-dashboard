@@ -20,6 +20,7 @@ import axios from 'axios';
 import { parseRecordList } from '@/utils/list-shape';
 
 import { apiClient } from './client';
+import type { NodeDns } from './instances';
 
 export type NodeState = 'unknown' | 'healthy' | 'degraded' | 'unreachable' | 'disabled';
 export type ConfigSyncState = 'unknown' | 'in_sync' | 'drift_pending' | 'drift' | 'too_large' | 'na';
@@ -119,6 +120,17 @@ export type NodeTestResult = {
   error?: string;
 };
 
+/** What a DNS name gives, before an instance is saved with it. */
+export type ResolvedNodes = {
+  nodes: { address: string; reachable: boolean; error?: string }[];
+  /** How many more addresses it has than an instance may have nodes. */
+  left_out: number;
+  /** Why it gives none: a ClusterReason, empty when it does. */
+  problem: string;
+  /** The problem in the resolver's words. */
+  detail: string;
+};
+
 export type NodeConflict = {
   code?: string;
   error?: string;
@@ -135,6 +147,7 @@ export const NODE_CONFLICT = {
   nodeDisabled: 'node_disabled',
   adminApiInUse: 'admin_api_in_use',
   differentConfiguration: 'different_configuration',
+  fromDNS: 'nodes_from_dns',
 } as const;
 
 /**
@@ -189,6 +202,12 @@ export const nodeApi = {
   // Delete a node
   delete: async (instanceId: string, nodeId: string): Promise<void> => {
     await apiClient.delete(`/api/v1/instances/${instanceId}/nodes/${nodeId}`);
+  },
+
+  // Try the name the nodes of an instance are to be found from
+  resolve: async (data: NodeDns): Promise<ResolvedNodes> => {
+    const response = await apiClient.post<ResolvedNodes>('/api/v1/nodes/resolve', data);
+    return response.data;
   },
 
   // Test connection to a node
