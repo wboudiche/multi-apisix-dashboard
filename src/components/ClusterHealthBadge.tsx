@@ -61,7 +61,8 @@ export const ClusterHealthBadge = ({ health }: Props) => {
 
   return (
     <Badge color={config.color} variant="light" aria-label={config.label}>
-      <Group gap="xs">
+      {/* Wrapped, neither line shows: a badge is one line high. */}
+      <Group gap="xs" wrap="nowrap">
         <ThemeIcon size="xs" color={config.color} variant="transparent">
           <config.Icon />
         </ThemeIcon>

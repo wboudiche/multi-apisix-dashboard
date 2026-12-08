@@ -305,6 +305,8 @@ const Overview = () => {
         <Grid.Col span={12}>
           <Paper className="Card-root" p="xl">
             <Title order={3} mb="lg">{t('overview.connectivity')}</Title>
+            {/* Scrolled rather than clipped by the card, as on the routes list. */}
+            <Table.ScrollContainer minWidth={0} type="native">
             <Table horizontalSpacing="md" verticalSpacing="sm">
               <Table.Thead>
                 <Table.Tr>
@@ -388,10 +390,11 @@ const Overview = () => {
                       {/* Node health summary for decoupled instances. The backend sends it
                           to the super admin only: the overview is the same for every
                           user, so other roles read their instance's through /cluster. */}
-                      {/* One line: the cluster state, then the node count in
-                          parentheses, e.g. "Healthy (2/2 nodes · 1 disabled)". */}
+                      {/* One line when there is room: the cluster state, then the
+                          node count in parentheses, e.g. "Healthy (2/2 nodes · 1
+                          disabled)". */}
                       {inst.cluster_health && inst.cluster_health !== 'absent' ? (
-                        <Group gap="xs" wrap="nowrap">
+                        <Group gap="xs">
                           <ClusterHealthBadge health={inst.cluster_health} />
                           <Text size="xs" c="dimmed">
                             ({inst.node_disabled_count && inst.node_disabled_count > 0
@@ -437,6 +440,7 @@ const Overview = () => {
                 })}
               </Table.Tbody>
             </Table>
+            </Table.ScrollContainer>
           </Paper>
         </Grid.Col>
       </Grid>

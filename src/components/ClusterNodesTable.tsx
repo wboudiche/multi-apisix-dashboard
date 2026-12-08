@@ -70,6 +70,8 @@ export const ClusterNodesTable = ({ nodes }: { nodes: InstanceNodeHealth[] }) =>
   const { t } = useTranslation();
   const label = useStateLabels();
   return (
+    // Scrolled rather than clipped by the card, as on the routes list.
+    <Table.ScrollContainer minWidth={0} type="native">
     <Table verticalSpacing={4} horizontalSpacing="sm" fz="xs">
       <Table.Thead>
         <Table.Tr>
@@ -118,5 +120,6 @@ export const ClusterNodesTable = ({ nodes }: { nodes: InstanceNodeHealth[] }) =>
         ))}
       </Table.Tbody>
     </Table>
+    </Table.ScrollContainer>
   );
 };
