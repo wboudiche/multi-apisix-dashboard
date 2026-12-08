@@ -26,6 +26,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -64,6 +65,25 @@ type NodePoller struct {
 	// the backend started gets a poller too, and one deleted loses its own.
 	mu     sync.Mutex
 	polled map[string]context.CancelFunc
+
+	// admin and nodes check the Admin APIs of the servers of a standard
+	// cluster; nil until WithClusterAdmin, and nothing is checked then.
+	admin *ClusterAdmin
+	nodes *NodeService
+	// adminDiffers counts, per "instance/node", how many syncs in a row a
+	// server's Admin API gave another configuration than the cluster's.
+	adminDiffers sync.Map
+}
+
+// adminDifferences is how many differing syncs in a row take a server out of
+// use: one could be a change seen halfway.
+const adminDifferences = 2
+
+// WithClusterAdmin has the poller check the Admin APIs of the servers of the
+// standard clusters, and verify them.
+func (p *NodePoller) WithClusterAdmin(admin *ClusterAdmin, nodes *NodeService) *NodePoller {
+	p.admin, p.nodes = admin, nodes
+	return p
 }
 
 // NewNodePoller creates a new node poller
@@ -187,6 +207,9 @@ func (p *NodePoller) ProbeNodeNow(ctx context.Context, instanceID string, node *
 	// (spec v3.1 §3.7).
 	p.forgetDrift(instanceID, node.ID)
 	p.probeNode(ctx, instanceID, node)
+	if instance := p.clusterOf(ctx, instanceID); instance != nil {
+		p.probeAdminAPI(ctx, instance, node)
+	}
 	// The sync and schema cycles cover the whole instance — a small superset
 	// of "this node", cheap at the node counts a cluster carries.
 	p.runSyncCycle(ctx, instanceID)
@@ -253,7 +276,25 @@ func (p *NodePoller) runPollCycle(ctx context.Context, instanceID string) {
 		p.forgetNode(instanceID, nodeID)
 	}
 
+	var instance *models.Instance
+	if slices.ContainsFunc(nodes, func(n *models.Node) bool { return n.AdminAPIURL != "" }) {
+		instance = p.clusterOf(ctx, instanceID)
+	}
+
 	var wg sync.WaitGroup
+	if instance != nil {
+		// The cluster's own, when no server that is checked below has it: it
+		// is known to answer again by being asked.
+		p.sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-p.sem }()
+			if !slices.ContainsFunc(nodes, func(n *models.Node) bool {
+				return n.Enabled && sameAdminAPI(n.AdminAPIURL, instance.AdminAPIURL)
+			}) {
+				p.admin.check(ctx, instance, instance.AdminAPIURL)
+			}
+		})
+	}
 	for _, node := range nodes {
 		if !node.Enabled {
 			// Stamp the disabled state without probing (spec v3.0 §3.1) — the
@@ -287,9 +328,90 @@ func (p *NodePoller) runPollCycle(ctx context.Context, instanceID string) {
 			defer wg.Done()
 			defer func() { <-p.sem }()
 			p.probeNode(ctx, instanceID, n)
+			if instance != nil {
+				p.probeAdminAPI(ctx, instance, n)
+			}
 		}(node)
 	}
 	wg.Wait()
+}
+
+// clusterOf is the instance when its servers can have an Admin API, nil when
+// they cannot or it could not be read.
+func (p *NodePoller) clusterOf(ctx context.Context, instanceID string) *models.Instance {
+	if p.admin == nil {
+		return nil
+	}
+	instance, err := p.getInstance(ctx, instanceID)
+	if err != nil || !hasServers(instance) {
+		return nil
+	}
+	return instance
+}
+
+// probeAdminAPI checks the Admin API of a server of a standard cluster.
+func (p *NodePoller) probeAdminAPI(ctx context.Context, instance *models.Instance, node *models.Node) {
+	state := models.AdminAPIStateNotConfigured
+	if node.AdminAPIURL != "" {
+		state = p.admin.check(ctx, instance, node.AdminAPIURL)
+	}
+	if state == models.AdminAPIStateUp {
+		state = p.usableState(instance, node, node.AdminAPIVerified())
+	}
+	p.cache.Update(instance.ID, node.ID, func(status *models.NodeStatusCache) {
+		status.AdminAPIState = state
+	})
+}
+
+// usableState is the state of a server's Admin API that answers.
+func (p *NodePoller) usableState(instance *models.Instance, node *models.Node, verified bool) models.AdminAPIState {
+	if verified || sameAdminAPI(node.AdminAPIURL, instance.AdminAPIURL) {
+		return models.AdminAPIStateUp
+	}
+	if n, ok := p.adminDiffers.Load(instance.ID + "/" + node.ID); ok && n.(int) >= adminDifferences {
+		return models.AdminAPIStateDifferent
+	}
+	return models.AdminAPIStateNotVerified
+}
+
+// verifyAdminAPI compares a server's configuration with the cluster's, and
+// takes it in use or out of it (clusters spec §4.2). own is the cluster's, as
+// its own Admin API gives it.
+func (p *NodePoller) verifyAdminAPI(ctx context.Context, instance *models.Instance, node *models.Node, own configLists) {
+	if node.AdminAPIURL == "" || sameAdminAPI(node.AdminAPIURL, instance.AdminAPIURL) {
+		return
+	}
+	key := instance.ID + "/" + node.ID
+	verified := node.AdminAPIVerified()
+	switch p.admin.compareOnce(ctx, instance, node.AdminAPIURL, own) {
+	case ConfigUnknown:
+		return
+	case ConfigSame:
+		p.adminDiffers.Delete(key)
+		verified = true
+	case ConfigDifferent:
+		times := 1
+		if n, ok := p.adminDiffers.Load(key); ok {
+			times += n.(int)
+		}
+		p.adminDiffers.Store(key, times)
+		if times >= adminDifferences {
+			verified = false
+		}
+	}
+	if verified != node.AdminAPIVerified() {
+		if !verified {
+			log.Printf("[poller] %s: the Admin API of node %s no longer has the cluster's configuration, and is not used any more", instance.ID, node.Name)
+		}
+		if err := p.nodes.SetAdminAPIVerified(ctx, instance.ID, node.ID, node.AdminAPIURL, verified); err != nil {
+			log.Printf("[poller] %s: could not record whether the Admin API of node %s is verified: %v", instance.ID, node.Name, err)
+			return
+		}
+	}
+	p.cache.Update(instance.ID, node.ID, func(status *models.NodeStatusCache) {
+		// The comparison was read from it: it answers.
+		status.AdminAPIState = p.usableState(instance, node, verified)
+	})
 }
 
 // probeNode performs all probe operations for a single node
@@ -430,16 +552,17 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 		return
 	}
 
-	resourceTypes := []string{"routes", "services", "upstreams"}
+	resourceTypes := syncedTypes
 
 	// CP reference - the Admin API of the Control Plane, authenticated with
 	// the instance's admin key, read once for all of the instance's nodes,
 	// and first, so a node read after it can only be ahead of it.
-	cpLists := make(map[string]revMap, len(resourceTypes))
+	cpLists := make(configLists, len(resourceTypes))
 	cpErrs := make(map[string]error, len(resourceTypes))
 	for _, resourceType := range resourceTypes {
 		cpLists[resourceType], cpErrs[resourceType] = p.fetchAdminList(ctx, instance, resourceType)
 	}
+	p.verifyAdminAPIs(ctx, instance, enabled)
 	if cpErrs["routes"] != nil {
 		log.Printf("[poller] %s: CP reference unavailable, falling back to inter-node comparison: %v", instanceID, cpErrs["routes"])
 	}
@@ -587,6 +710,30 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 	}
 }
 
+// verifyAdminAPIs verifies the servers of a standard cluster. Against the
+// cluster's own Admin API, read again for it: the reference above may have
+// come from one of the servers.
+func (p *NodePoller) verifyAdminAPIs(ctx context.Context, instance *models.Instance, enabled []*models.Node) {
+	if p.admin == nil || !hasServers(instance) || !slices.ContainsFunc(enabled, func(n *models.Node) bool {
+		return n.AdminAPIURL != "" && !sameAdminAPI(n.AdminAPIURL, instance.AdminAPIURL)
+	}) {
+		return
+	}
+	own, err := p.admin.readLists(ctx, instance, instance.AdminAPIURL)
+	if err != nil {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, node := range enabled {
+		p.sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-p.sem }()
+			p.verifyAdminAPI(ctx, instance, node, own)
+		})
+	}
+	wg.Wait()
+}
+
 // forgetNode drops what is remembered of a deleted node.
 func (p *NodePoller) forgetNode(instanceID, nodeID string) {
 	p.cache.Delete(instanceID, nodeID)
@@ -598,14 +745,19 @@ func (p *NodePoller) forgetInstance(instanceID string) {
 	for nodeID := range p.cache.GetAllForInstance(instanceID) {
 		p.forgetNode(instanceID, nodeID)
 	}
-	for _, resourceType := range []string{"routes", "services", "upstreams"} {
+	for _, resourceType := range syncedTypes {
 		p.refPrev.Delete(instanceID + "/" + resourceType)
+	}
+	if p.admin != nil {
+		p.admin.forget(instanceID)
 	}
 }
 
-// forgetDrift drops a node's drift counters, for every type.
+// forgetDrift drops a node's drift counters, for every type, and its Admin
+// API's.
 func (p *NodePoller) forgetDrift(instanceID, nodeID string) {
-	for _, resourceType := range []string{"routes", "services", "upstreams"} {
+	p.adminDiffers.Delete(instanceID + "/" + nodeID)
+	for _, resourceType := range syncedTypes {
 		p.driftCounts.Delete(instanceID + "/" + nodeID + "/" + resourceType)
 	}
 }
@@ -616,17 +768,15 @@ func (p *NodePoller) forgetDrift(instanceID, nodeID string) {
 // too. A redirect is not followed, as it would take the admin key along.
 func (p *NodePoller) fetchAdminList(ctx context.Context, instance *models.Instance, resourceType string) (revMap, error) {
 	client := &http.Client{
-		Timeout: time.Duration(p.guard.TestTimeoutSec) * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+		Timeout:       time.Duration(p.guard.TestTimeoutSec) * time.Second,
+		CheckRedirect: noRedirect,
 	}
 	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: "/" + resourceType})
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	return p.readRevMap(resp)
+	return readRevMap(resp, p.cfg.Node.MaxBodyBytes)
 }
 
 // fetchControlList fetches a resource list from a node's Control API, which
@@ -653,21 +803,20 @@ func (p *NodePoller) fetchRevMap(ctx context.Context, url string) (revMap, error
 		return nil, err
 	}
 	defer resp.Body.Close()
-	return p.readRevMap(resp)
+	return readRevMap(resp, p.cfg.Node.MaxBodyBytes)
 }
 
 // readRevMap reads a resource listing and keeps each resource's id and
 // revision (spec v3.1 §3.7). Both wire shapes are accepted: an Admin API
 // object {"total":N,"list":[...]} and a bare Control API array, where an empty
 // listing is {} per the spike.
-func (p *NodePoller) readRevMap(resp *http.Response) (revMap, error) {
+func readRevMap(resp *http.Response, limit int64) (revMap, error) {
 	// The size is a guard against an endless or absurd body, not a memory
 	// budget: the listing is decoded one entry at a time and only each
 	// entry's id and revision is kept, so memory follows the number of
 	// resources, not the size of the body. A declared length past the limit
 	// is refused before reading a byte; a chunked body is counted as it is
 	// read.
-	limit := p.cfg.Node.MaxBodyBytes
 	if resp.ContentLength > limit {
 		return nil, ErrTooLarge
 	}

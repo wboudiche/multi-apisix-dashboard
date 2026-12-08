@@ -420,32 +420,53 @@ func (s *InstanceService) CascadeDeleteNodes(ctx context.Context, instanceID str
 	return s.etcd.DeletePrefix(ctx, models.KeyPrefixNodes+instanceID+"/")
 }
 
-// TestConnection tests if an instance is reachable via Admin API
 // maxProbeResponseBytes caps what the connection test reads. The address is
 // one the dashboard was given rather than one it verified, and an answer
 // without an end would otherwise be read without one. The probe asks for ten
 // rows, so a gateway that needs more than this is answering something else.
 const maxProbeResponseBytes = 1 << 20 // 1 MiB
 
+// adminProbePath is what a connection test asks for.
+//
+// Paged deliberately: the probe wants the shape of the answer and the total,
+// not the services themselves. Unpaged, this downloaded every service on the
+// gateway - on a poll every thirty seconds, per reader - and a list past the
+// read cap came back truncated, which reads as "not an Admin API" for a
+// gateway that is perfectly well (#288).
+const adminProbePath = "/services?page=1&page_size=10"
+
+// TestConnection tests whether the instance's own Admin API answers.
 func (s *InstanceService) TestConnection(ctx context.Context, instance *models.Instance) error {
 	if instance.AdminAPIURL == "" {
 		return fmt.Errorf("admin API URL is empty")
 	}
-
-	// Paged deliberately: the probe wants the shape of the answer and the
-	// total, not the services themselves. Unpaged, this downloaded every
-	// service on the gateway - on a poll every thirty seconds, per reader -
-	// and a list past the read cap below came back truncated, which reads as
-	// "not an Admin API" for a gateway that is perfectly well (#288).
-	path := "/services?page=1&page_size=10"
-	targetURL := AdminURL(instance, path)
-
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: path})
+	resp, _, err := sendAdminCall(ctx, ownAdminAPI(instance, client), instance.AdminKey, AdminCall{Path: adminProbePath}, 0)
+	return probeOutcome(resp, err, instance)
+}
+
+// CheckConnected tests whether the instance can be configured: through its own
+// Admin API, or another server's for a standard cluster.
+func (s *InstanceService) CheckConnected(ctx context.Context, instance *models.Instance) error {
+	if instance.AdminAPIURL == "" {
+		return fmt.Errorf("admin API URL is empty")
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: adminProbePath})
+	return probeOutcome(resp, err, instance)
+}
+
+func probeOutcome(resp *http.Response, err error, instance *models.Instance) error {
 	if err != nil {
 		return fmt.Errorf("connection failed: %w", err)
 	}
 	defer resp.Body.Close()
+	return readAdminProbe(resp, instance.AdminAPIURL)
+}
+
+// readAdminProbe says whether the answer to adminProbePath is an Admin API's.
+func readAdminProbe(resp *http.Response, adminURL string) error {
+	targetURL := adminURLAt(adminURL, adminProbePath)
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("APISIX returned status %d", resp.StatusCode)

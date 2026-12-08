@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -71,6 +72,10 @@ type NodeStore interface {
 type NodeService struct {
 	store NodeStore
 	cfg   *config.Config
+	// records is held from the reading of a node's record to its writing: the
+	// poller writes to it too (SetAdminAPIVerified), and must not bring back a
+	// node just deleted, nor undo an edit.
+	records sync.Mutex
 }
 
 // NewNodeService creates a new node service
@@ -118,7 +123,11 @@ func (s *NodeService) ListNodes(ctx context.Context, instanceID string) ([]*mode
 // listInstanceNodes is the one reading of an instance's nodes: what the pages
 // show and what the poller supervises are the same list.
 func listInstanceNodes(ctx context.Context, store NodeStore, instanceID string) ([]*models.Node, error) {
-	kvs, err := store.List(ctx, models.KeyPrefixNodes+instanceID+"/")
+	return listNodesUnder(ctx, store, models.KeyPrefixNodes+instanceID+"/")
+}
+
+func listNodesUnder(ctx context.Context, store NodeStore, prefix string) ([]*models.Node, error) {
+	kvs, err := store.List(ctx, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +223,8 @@ func (s *NodeService) releaseIndex(ctx context.Context, instanceID, kind, value,
 // CreateNode creates a new node
 func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *models.Node) error {
 	// 1. Verify the instance exists
-	if _, err := s.getInstance(ctx, instanceID); err != nil {
+	instance, err := s.getInstance(ctx, instanceID)
+	if err != nil {
 		return err
 	}
 
@@ -276,8 +286,17 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 		node.DisabledAt = &disabledAt
 	}
 
-	// 5. Store in etcd; on failure, free the reservations made above.
-	if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
+	// 5. Store in etcd; on failure, free the reservations made above. A
+	// gateway that was on its own is a cluster from its first node on, and
+	// stays one without any (clusters spec §3.3).
+	if !instance.IsCluster(false) {
+		instance.NodeSource = models.NodeSourceStatic
+		err = s.store.PutJSON(ctx, models.KeyPrefixInstances+instanceID, instance)
+	}
+	if err == nil {
+		err = s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node)
+	}
+	if err != nil {
 		_ = s.releaseIndex(ctx, instanceID, "name", nameValue, nodeID)
 		_ = s.releaseIndex(ctx, instanceID, "url", urlValue, nodeID)
 		return fmt.Errorf("failed to create node: %w", err)
@@ -299,6 +318,9 @@ func (s *NodeService) nodeConflict(ctx context.Context, instanceID, holderID str
 
 // UpdateNode updates an existing node
 func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *models.Node) error {
+	s.records.Lock()
+	defer s.records.Unlock()
+
 	// Get stored node
 	stored, err := s.GetNode(ctx, instanceID, node.ID)
 	if err != nil {
@@ -347,6 +369,13 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	// Preserve creation date
 	node.CreatedAt = stored.CreatedAt
 
+	// Whether an Admin API was verified is the record's to say, which the
+	// poller may have written since the caller read it. A new address is as
+	// the caller found it.
+	if node.AdminAPIURL == stored.AdminAPIURL {
+		node.VerifiedAdminAPIURL = stored.VerifiedAdminAPIURL
+	}
+
 	// Handle enabled transitions (spec v3.0 §3.1: disabled_at is set when
 	// the node goes from enabled to disabled, and cleared on the way back)
 	if stored.Enabled && !node.Enabled {
@@ -369,8 +398,111 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	return nil
 }
 
+// SetAdminAPIVerified records whether a server's Admin API was found to hold
+// its cluster's configuration. It does nothing when the server was deleted, or
+// given another address, since adminURL was looked at.
+func (s *NodeService) SetAdminAPIVerified(ctx context.Context, instanceID, nodeID, adminURL string, verified bool) error {
+	s.records.Lock()
+	defer s.records.Unlock()
+
+	node, err := s.GetNode(ctx, instanceID, nodeID)
+	if errors.Is(err, ErrNodeNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if node.AdminAPIURL != adminURL || node.AdminAPIVerified() == verified {
+		return nil
+	}
+	node.VerifiedAdminAPIURL = ""
+	if verified {
+		node.VerifiedAdminAPIURL = adminURL
+	}
+	return s.store.PutJSON(ctx, nodeKey(instanceID, nodeID), node)
+}
+
+// ForgetVerifiedAdminAPIs has an instance's servers verified again before the
+// dashboard configures it through one: what they were compared to, its own
+// Admin API, changed. With dropAdminAPIs they lose their address too, as the
+// data planes of an instance made decoupled, which have none.
+func (s *NodeService) ForgetVerifiedAdminAPIs(ctx context.Context, instanceID string, dropAdminAPIs bool) error {
+	s.records.Lock()
+	defer s.records.Unlock()
+
+	nodes, err := s.ListNodes(ctx, instanceID)
+	if err != nil {
+		return err
+	}
+	for _, node := range nodes {
+		if node.AdminAPIURL == "" {
+			continue
+		}
+		node.VerifiedAdminAPIURL = ""
+		if dropAdminAPIs {
+			node.AdminAPIURL = ""
+		}
+		if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckAdminAPIFree refuses a server an Admin API that is another instance's,
+// or another server's: two instances on one configuration would have separate
+// rights on it (clusters spec §4.4). nodeID is empty for a new server.
+func (s *NodeService) CheckAdminAPIFree(ctx context.Context, adminURL, instanceID, nodeID string) error {
+	instances, nodes, err := s.listAll(ctx)
+	if err != nil {
+		return err
+	}
+	holder := FindInstanceByAdminAPIURL(instances, adminURL, instanceID)
+	if holder == nil {
+		holder = serverHolding(instances, nodes, adminURL, func(n *models.Node) bool { return n.ID == nodeID })
+	}
+	if holder != nil {
+		return &AdminAPIInUseError{InstanceName: holder.Name}
+	}
+	return nil
+}
+
+// CheckInstanceAdminAPIFree refuses an instance the Admin API of a server of
+// another one. instanceID is empty for a new instance.
+func (s *NodeService) CheckInstanceAdminAPIFree(ctx context.Context, adminURL, instanceID string) error {
+	instances, nodes, err := s.listAll(ctx)
+	if err != nil {
+		return err
+	}
+	holder := serverHolding(instances, nodes, adminURL, func(n *models.Node) bool { return n.InstanceID == instanceID })
+	if holder != nil {
+		return &AdminAPIInUseError{InstanceName: holder.Name}
+	}
+	return nil
+}
+
+// listAll reads every instance and every node.
+func (s *NodeService) listAll(ctx context.Context) ([]*models.Instance, []*models.Node, error) {
+	kvs, err := s.store.List(ctx, models.KeyPrefixInstances)
+	if err != nil {
+		return nil, nil, err
+	}
+	var instances []*models.Instance
+	for _, data := range kvs {
+		var instance models.Instance
+		if json.Unmarshal(data, &instance) == nil {
+			instances = append(instances, &instance)
+		}
+	}
+	nodes, err := listNodesUnder(ctx, s.store, models.KeyPrefixNodes)
+	return instances, nodes, err
+}
+
 // DisableNode disables a node
 func (s *NodeService) DisableNode(ctx context.Context, instanceID, nodeID string) error {
+	s.records.Lock()
+	defer s.records.Unlock()
+
 	node, err := s.GetNode(ctx, instanceID, nodeID)
 	if err != nil {
 		return err
@@ -386,6 +518,9 @@ func (s *NodeService) DisableNode(ctx context.Context, instanceID, nodeID string
 
 // EnableNode enables a node
 func (s *NodeService) EnableNode(ctx context.Context, instanceID, nodeID string) error {
+	s.records.Lock()
+	defer s.records.Unlock()
+
 	node, err := s.GetNode(ctx, instanceID, nodeID)
 	if err != nil {
 		return err
@@ -400,6 +535,9 @@ func (s *NodeService) EnableNode(ctx context.Context, instanceID, nodeID string)
 
 // DeleteNode deletes a node
 func (s *NodeService) DeleteNode(ctx context.Context, instanceID, nodeID string) error {
+	s.records.Lock()
+	defer s.records.Unlock()
+
 	// Verify node exists and belongs to instance
 	node, err := s.GetNode(ctx, instanceID, nodeID)
 	if err != nil {

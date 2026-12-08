@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
@@ -35,6 +36,14 @@ const (
 	duplicateNodeNameCode = "duplicate_node_name"
 	duplicateNodeURLCode  = "duplicate_node_url"
 	nodeDisabledCode      = "node_disabled"
+	// adminAPIInUseCode: the Admin API given is another instance's, or one of
+	// a cluster's servers'.
+	adminAPIInUseCode = "admin_api_in_use"
+	// differentConfigurationCode: the Admin API given to a server does not
+	// hold its cluster's configuration.
+	differentConfigurationCode = "different_configuration"
+	// adminAPINotAllowedCode: a data plane has no Admin API.
+	adminAPINotAllowedCode = "admin_api_not_allowed"
 )
 
 // NodeHandler handles node-related HTTP requests
@@ -46,6 +55,22 @@ type NodeHandler struct {
 	// poller triggers an immediate cycle on node create/URL change (nil in
 	// some tests).
 	poller services.NodeProber
+	// admin compares the Admin API given to a server with its cluster's (nil
+	// in some tests: it is then left unverified).
+	admin adminComparer
+}
+
+// adminComparer says whether an Admin API holds a cluster's configuration
+// (*services.ClusterAdmin).
+type adminComparer interface {
+	Compare(ctx context.Context, instance *models.Instance, adminURL string) services.ConfigMatch
+}
+
+// WithClusterAdmin has the Admin API given to a server compared with its
+// cluster's before it is stored.
+func (h *NodeHandler) WithClusterAdmin(admin adminComparer) *NodeHandler {
+	h.admin = admin
+	return h
 }
 
 // instanceGetter fetches one instance by ID (*services.InstanceService
@@ -96,12 +121,83 @@ func (h *NodeHandler) connectionWarning(ctx context.Context, node *models.Node) 
 // pointer so an omitted field can default to true on create (spec v3.0 §4)
 // and be preserved on update instead of silently disabling the node.
 type upsertNodeRequest struct {
-	Name          string   `json:"name"`
-	Description   string   `json:"description"`
-	GatewayURL    string   `json:"gateway_url"`
-	ControlAPIURL string   `json:"control_api_url"`
-	Tags          []string `json:"tags"`
-	Enabled       *bool    `json:"enabled"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	GatewayURL    string `json:"gateway_url"`
+	ControlAPIURL string `json:"control_api_url"`
+	// AdminAPIURL is a pointer so that an update that leaves it out, from a
+	// client older than it, keeps the one stored.
+	AdminAPIURL *string  `json:"admin_api_url"`
+	Tags        []string `json:"tags"`
+	Enabled     *bool    `json:"enabled"`
+}
+
+// refusesURLs refuses a request whose addresses a node may not have, and reports
+// whether it did. Spec v3.0 §4: control_api_url is required, gateway_url is
+// optional, as is admin_api_url.
+func (h *NodeHandler) refusesURLs(c *gin.Context, req *upsertNodeRequest) bool {
+	if req.ControlAPIURL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "control API URL is required"})
+		return true
+	}
+	for _, address := range []struct{ name, url string }{
+		{"control API", req.ControlAPIURL},
+		{"gateway", req.GatewayURL},
+		{"admin API", req.adminAPIURL()},
+	} {
+		if address.url == "" {
+			continue
+		}
+		if err := h.guard.ValidateURL(address.url); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid " + address.name + " URL: " + err.Error()})
+			return true
+		}
+	}
+	return false
+}
+
+// adminAPIURL is the Admin API address the request gives, "" when none.
+func (r *upsertNodeRequest) adminAPIURL() string {
+	if r.AdminAPIURL == nil {
+		return ""
+	}
+	return strings.TrimSpace(*r.AdminAPIURL)
+}
+
+// refusesAdminAPI gives a server the Admin API of a request, if the cluster may be
+// configured through it (clusters spec §4.2, §4.4). It answers the refusal,
+// and reports whether there was one.
+func (h *NodeHandler) refusesAdminAPI(c *gin.Context, instance *models.Instance, node *models.Node, adminURL string) bool {
+	node.AdminAPIURL, node.VerifiedAdminAPIURL = adminURL, ""
+	if adminURL == "" {
+		return false
+	}
+	if instance.IsControlPlaneOnly() {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "a node of a decoupled cluster has no Admin API",
+			"code":  adminAPINotAllowedCode,
+		})
+		return true
+	}
+	ctx := c.Request.Context()
+	if err := h.nodeService.CheckAdminAPIFree(ctx, adminURL, instance.ID, node.ID); err != nil {
+		h.handleNodeError(c, err)
+		return true
+	}
+	if h.admin == nil || services.NormalizeAdminAPIURL(adminURL) == services.NormalizeAdminAPIURL(instance.AdminAPIURL) {
+		return false
+	}
+	switch h.admin.Compare(ctx, instance, adminURL) {
+	case services.ConfigDifferent:
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "this Admin API does not have the same configuration as the cluster",
+			"code":  differentConfigurationCode,
+		})
+		return true
+	case services.ConfigSame:
+		node.VerifiedAdminAPIURL = adminURL
+	}
+	return false
 }
 
 // instanceTypeOf returns the instance type, defaulting to standard when the
@@ -187,22 +283,8 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		return
 	}
 
-	// Spec v3.0 §4: control_api_url is required, gateway_url is optional.
-	if req.ControlAPIURL == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "control API URL is required"})
+	if h.refusesURLs(c, &req) {
 		return
-	}
-
-	if err := h.guard.ValidateURL(req.ControlAPIURL); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid control API URL: " + err.Error()})
-		return
-	}
-
-	if req.GatewayURL != "" {
-		if err := h.guard.ValidateURL(req.GatewayURL); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid gateway URL: " + err.Error()})
-			return
-		}
 	}
 
 	enabled := true
@@ -218,6 +300,10 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		// Resolved here: an omitted field defaults to true, an explicit false
 		// is honored (spec v3.0 §3.1 — disabling is a declared act).
 		Enabled: enabled,
+	}
+
+	if h.refusesAdminAPI(c, instance, &node, req.adminAPIURL()) {
+		return
 	}
 
 	// Create node
@@ -290,22 +376,8 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 		return
 	}
 
-	// Spec v3.0 §4: control_api_url is required, gateway_url is optional.
-	if req.ControlAPIURL == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "control API URL is required"})
+	if h.refusesURLs(c, &req) {
 		return
-	}
-
-	if err := h.guard.ValidateURL(req.ControlAPIURL); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid control API URL: " + err.Error()})
-		return
-	}
-
-	if req.GatewayURL != "" {
-		if err := h.guard.ValidateURL(req.GatewayURL); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid gateway URL: " + err.Error()})
-			return
-		}
 	}
 
 	// Merge onto the stored node: enabled is only changed when explicitly
@@ -322,11 +394,15 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 		node.Enabled = *req.Enabled
 	}
 	node.ID = nodeID
+	adminURLChanged := req.AdminAPIURL != nil && req.adminAPIURL() != stored.AdminAPIURL
+	if adminURLChanged && h.refusesAdminAPI(c, instance, &node, req.adminAPIURL()) {
+		return
+	}
 
 	// Spec v3.0 §5.2: an URL change re-tests and resets the status. A change
 	// of URLs (or re-enablement) triggers an immediate cycle.
 	controlURLChanged := node.ControlAPIURL != stored.ControlAPIURL
-	urlsChanged := controlURLChanged || node.GatewayURL != stored.GatewayURL
+	urlsChanged := controlURLChanged || adminURLChanged || node.GatewayURL != stored.GatewayURL
 	reEnabled := node.Enabled && !stored.Enabled
 
 	if err := h.nodeService.UpdateNode(c.Request.Context(), instance.ID, &node); err != nil {
@@ -443,7 +519,19 @@ func (h *NodeHandler) handleNodeError(c *gin.Context, err error) {
 			"error": err.Error(),
 			"code":  nodeDisabledCode,
 		})
+	case errors.Is(err, services.ErrAdminAPIInUse):
+		c.JSON(http.StatusConflict, adminAPIInUseBody(err))
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	}
+}
+
+// adminAPIInUseBody is the refusal of an Admin API that is already used.
+func adminAPIInUseBody(err error) gin.H {
+	body := gin.H{"error": err.Error(), "code": adminAPIInUseCode}
+	var inUse *services.AdminAPIInUseError
+	if errors.As(err, &inUse) {
+		body["conflicting_instance"] = inUse.InstanceName
+	}
+	return body
 }

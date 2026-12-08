@@ -62,6 +62,7 @@ func (c *NodeStatusCache) fresh(status models.NodeStatusCache) models.NodeStatus
 	if c.now().Sub(status.LastCheckAt) > c.staleAfter {
 		status.State = models.NodeStateUnknown
 		status.DegradedReason = ""
+		status.AdminAPIState = ""
 	}
 	return status
 }

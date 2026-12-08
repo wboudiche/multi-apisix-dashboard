@@ -45,6 +45,9 @@ var proxyClient = &http.Client{
 	},
 }
 
+// writeOutcomeUnknownCode: a write was sent to APISIX, which did not answer.
+const writeOutcomeUnknownCode = "write_outcome_unknown"
+
 // teamScopedResources: see models.TeamScopedResources, which the maintenance
 // sweep of orphaned ownership records reads too.
 var teamScopedResources = models.TeamScopedResources
@@ -1054,6 +1057,10 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		Header: header,
 		Body:   bodyBytes,
 	})
+	if errors.Is(err, services.ErrWriteOutcomeUnknown) {
+		refuse(c, http.StatusBadGateway, err.Error(), writeOutcomeUnknownCode)
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to connect to APISIX: " + err.Error()})
 		return

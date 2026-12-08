@@ -166,6 +166,7 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 				InstanceID: instance.ID,
 				Name:       instance.Name,
 				Type:       instance.Type,
+				NodeSource: instance.Source(false),
 				CreatedAt:  instance.CreatedAt,
 				Status:     "Connected",
 				LastCheck:  time.Now(),
@@ -232,6 +233,7 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 				if nodes, err := s.nodeLister.ListNodes(nodeCtx, instance.ID); err == nil && (len(nodes) > 0 || instance.IsControlPlaneOnly()) {
 					summary := SummarizeCluster(nodes, s.statusCache, instance.ID)
 					mu.Lock()
+					health.NodeSource = instance.Source(len(nodes) > 0)
 					health.NodesActiveCount = summary.NodesActiveCount
 					health.NodeDisabledCount = summary.NodeDisabledCount
 					health.NodesHealthy = summary.NodesHealthy

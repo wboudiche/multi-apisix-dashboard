@@ -176,6 +176,17 @@ func NodeEndpoint(rawURL, fixedPath string) (string, error) {
 
 // BuildHTTPClient creates an HTTP client with DNS rebinding protection
 func BuildHTTPClient(guard NodeGuard) *http.Client {
+	return &http.Client{
+		Timeout:   time.Duration(guard.TestTimeoutSec) * time.Second,
+		Transport: guardedTransport(guard),
+		// Never follow redirects
+		CheckRedirect: noRedirect,
+	}
+}
+
+// guardedTransport opens connections the guard allows, and no other: the
+// address is checked once resolved, at each connection.
+func guardedTransport(guard NodeGuard) *http.Transport {
 	dialer := &net.Dialer{
 		Timeout:   time.Duration(guard.TestTimeoutSec) * time.Second,
 		KeepAlive: 0, // Disable keep-alive for test connections
@@ -199,20 +210,13 @@ func BuildHTTPClient(guard NodeGuard) *http.Client {
 		},
 	}
 
-	return &http.Client{
-		Timeout: time.Duration(guard.TestTimeoutSec) * time.Second,
-		Transport: &http.Transport{
-			DialContext:           dialer.DialContext,
-			MaxIdleConns:          1,
-			MaxIdleConnsPerHost:   1,
-			IdleConnTimeout:       1 * time.Second,
-			DisableKeepAlives:     true,
-			DisableCompression:    false,
-			ExpectContinueTimeout: 1 * time.Second,
-		},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			// Never follow redirects
-			return http.ErrUseLastResponse
-		},
+	return &http.Transport{
+		DialContext:           dialer.DialContext,
+		MaxIdleConns:          1,
+		MaxIdleConnsPerHost:   1,
+		IdleConnTimeout:       1 * time.Second,
+		DisableKeepAlives:     true,
+		DisableCompression:    false,
+		ExpectContinueTimeout: 1 * time.Second,
 	}
 }
