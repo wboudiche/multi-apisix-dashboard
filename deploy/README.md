@@ -123,6 +123,11 @@ nodes `dp1` and `dp2`, and a `/demo` route answered by both DPs
 with `docker compose -f deploy/demo/docker-compose.multinode.yml stop dp2`
 and watch the cluster turn orange.
 
+`gw1b` publishes its Admin API too: once `cluster-standard` has a route, a service or
+an upstream, the dashboard checks that `gw1b` holds the same configuration, and goes
+on configuring the cluster through it while `gw1` is stopped
+(`docker compose -f e2e/server/docker-compose.yml stop apisix`).
+
 In `config.yaml`, `deployment` (its `role`, `etcd`, `admin`) is a top-level
 key: nested under `apisix`, APISIX ignores it and starts a traditional
 gateway looking for etcd on `127.0.0.1`.
