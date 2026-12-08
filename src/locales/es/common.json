@@ -192,7 +192,25 @@
     "clusterCreated": "El clúster se ha creado, pero no su primer nodo. Corríjalo y vuelva a intentarlo, o añádalo más tarde desde la lista.",
     "dropNodesTitle": "¿Quitar los nodos de «{{name}}»?",
     "dropNodesBody": "Una instancia estándar no tiene nodos: los declarados aquí se quitan del panel. Los servidores siguen funcionando.",
-    "dropNodesConfirm": "Quitar los nodos y guardar"
+    "dropNodesConfirm": "Quitar los nodos y guardar",
+    "fieldNodes": "Nodos",
+    "fieldNodesHint": "Cómo conoce el panel los servidores de este clúster.",
+    "nodesByHand": "Introducidos a mano",
+    "nodesByDns": "Encontrados por DNS",
+    "nodeDns": "Nombre DNS y puerto de la Control API",
+    "nodeDnsHint": "Cada dirección de este nombre es un nodo del clúster: por ejemplo, el nombre de un Service headless de Kubernetes.",
+    "nodeDnsInvalid": "Introduzca un nombre y un puerto, como apisix-dp.apisix.svc.cluster.local:9090.",
+    "nodeDnsScheme": "Protocolo de la Control API",
+    "nodeDnsSchemeHint": "Con https, el certificado debe ser de este nombre DNS.",
+    "nodeDnsGatewayPort": "Puerto del tráfico",
+    "nodeDnsGatewayPortHint": "Opcional: permite al panel comprobar el tráfico y probar rutas en un nodo.",
+    "resolve": "Resolver",
+    "resolveFailed": "No se pudo probar el nombre DNS.",
+    "resolvedAnswers": "Responde",
+    "resolvedSilent": "Sin respuesta",
+    "resolvedOne": "Solo se encontró una dirección. Puede ser la de un Service ordinario, que envía cada petición a un pod distinto: use un Service headless.",
+    "decoupledDnsHelp": "La URL de la API de administración debe apuntar al Control Plane de tu clúster. Sus nodos Data Plane se encuentran por DNS.",
+    "dropNodesDnsBody": "Los nodos se encontrarán por DNS: los declarados aquí se quitan del panel. Los servidores siguen funcionando."
   },
   "login": {
     "adminNote": "Las cuentas las crea tu administrador.",
@@ -1756,7 +1774,8 @@
       "duplicateUrl": "Esta URL de Control API ya está en uso por el nodo \"{{name}}\".",
       "adminApiInUse": "«{{name}}» ya usa esta API de administración.",
       "differentConfiguration": "Esta API de administración no tiene la misma configuración que el clúster. Compruebe que este servidor usa el mismo etcd.",
-      "limitReached": "Esta instancia ya tiene el máximo de nodos permitido."
+      "limitReached": "Esta instancia ya tiene el máximo de nodos permitido.",
+      "fromDns": "Los nodos de esta instancia se encuentran por DNS: no se pueden añadir ni editar a mano."
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} nodos · {{disabled}} deshabilitados",
@@ -1791,7 +1810,9 @@
     "clusterReason": {
       "noTraffic": "ningún nodo sirve tráfico",
       "nodeDown": "un nodo está degradado o inaccesible",
-      "drift": "la configuración de un nodo difiere de la Admin API de la instancia"
+      "drift": "la configuración de un nodo difiere de la Admin API de la instancia",
+      "dnsFailed": "el nombre DNS de los nodos no existe, o el DNS no responde",
+      "dnsEmpty": "el nombre DNS de los nodos no tiene ninguna dirección"
     },
     "help": {
       "about": "Acerca de {{column}}",
@@ -1828,6 +1849,8 @@
       "notVerifiedHint": "Responde, pero el panel aún no ha podido comprobar que tiene la configuración del clúster. No se usa.",
       "differentHint": "No tiene la configuración del clúster. No se usa: compruebe que este servidor usa el mismo etcd."
     },
-    "deleteClusterAdminApi": "La API de administración del clúster es la de este servidor: edite la instancia para darle otra."
+    "deleteClusterAdminApi": "La API de administración del clúster es la de este servidor: edite la instancia para darle otra.",
+    "dnsHelp": "Estos nodos se encuentran por DNS, a partir de {{name}}. Aparecen y desaparecen solos, y no se pueden editar aquí.",
+    "leftOut": "Nodos encontrados pero no supervisados, por encima del límite de una instancia: {{left}}"
   }
 }

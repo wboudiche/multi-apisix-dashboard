@@ -50,6 +50,7 @@ describe('nodeRefusal', () => {
     ],
     [{ code: 'different_configuration' }, 'nodes.conflicts.differentConfiguration'],
     [{ code: 'node_limit_reached' }, 'nodes.conflicts.limitReached'],
+    [{ code: 'nodes_from_dns' }, 'nodes.conflicts.fromDns'],
   ])('says %j in words', (data, text) => {
     expect(nodeRefusal(t, refused(409, data), 'fallback')).toBe(text);
   });

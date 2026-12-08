@@ -37,6 +37,8 @@ export const nodeRefusal = (t: TFunction, error: unknown, fallback: string): str
       return t('nodes.conflicts.differentConfiguration');
     case NODE_CONFLICT.limitReached:
       return t('nodes.conflicts.limitReached');
+    case NODE_CONFLICT.fromDNS:
+      return t('nodes.conflicts.fromDns');
     default:
       return describeError(error, fallback);
   }

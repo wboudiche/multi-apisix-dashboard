@@ -53,12 +53,26 @@ export type Instance = {
   type: 'standard' | 'decoupled';
   /**
    * Where the nodes come from: none for a gateway on its own, static for a
-   * cluster whose nodes are entered by hand. Absent from an older backend.
+   * cluster whose nodes are entered by hand, dns for one whose nodes are found
+   * by DNS. Absent from an older backend.
    */
   node_source?: NodeSource;
+} & Partial<NodeDns>;
+
+export type NodeSource = 'none' | 'static' | 'dns';
+
+/** How nodes are found by DNS: the super admin's to read. */
+export type NodeDns = {
+  /** The name and port, `host:port`, whose addresses are the Control APIs. */
+  node_dns: string;
+  node_dns_scheme: 'http' | 'https';
+  /** The port each node serves traffic on; 0 or absent when it is not given. */
+  node_dns_gateway_port: number;
 };
 
-export type NodeSource = 'none' | 'static';
+/** The nodes of an instance are found by DNS, so they are not to be edited. */
+export const nodesFromDNS = (instance?: { node_source?: NodeSource }): boolean =>
+  instance?.node_source === 'dns';
 
 /** What kind of deployment an instance is. */
 export type Deployment = 'standard' | 'standardCluster' | 'decoupled';
@@ -78,12 +92,13 @@ export const deploymentOf = (instance: {
   }
 };
 
-/** What is sent to make an instance one. */
+/** What is sent to make an instance one, with the nodes of a cluster found by DNS or not. */
 export const deploymentFields = (
-  deployment: Deployment
+  deployment: Deployment,
+  byDNS = false
 ): Required<Pick<CreateInstanceRequest, 'type' | 'node_source'>> => ({
   type: deployment === 'decoupled' ? 'decoupled' : 'standard',
-  node_source: deployment === 'standard' ? 'none' : 'static',
+  node_source: deployment === 'standard' ? 'none' : byDNS ? 'dns' : 'static',
 });
 
 /**
@@ -158,7 +173,9 @@ export type InstanceHealth = {
   nodes_unreachable?: number;
   nodes_unknown?: number;
   cluster_health?: ClusterHealth;
-  // Why the cluster is critical or degraded: no_traffic, node_down or drift.
+  // How many more nodes DNS found than an instance may have.
+  nodes_left_out?: number;
+  // Why the cluster is critical or degraded: one of ClusterReason.
   // A string, so a newer backend's code is not a type lie; clusterReasonLabel
   // turns it into words.
   cluster_reason?: string;
@@ -195,7 +212,7 @@ export type CreateInstanceRequest = {
   is_active?: boolean;
   type?: 'standard' | 'decoupled';
   node_source?: NodeSource;
-};
+} & Partial<NodeDns>;
 
 /** On an update, `drop_static_nodes` confirms that the nodes are to go. */
 export type UpdateInstanceRequest = Partial<CreateInstanceRequest> & {

@@ -192,7 +192,25 @@
     "clusterCreated": "Der Cluster ist angelegt, sein erster Knoten aber nicht. Korrigieren Sie ihn und versuchen Sie es erneut, oder fügen Sie ihn später in der Liste hinzu.",
     "dropNodesTitle": "Die Knoten von „{{name}}“ entfernen?",
     "dropNodesBody": "Eine Standardinstanz hat keine Knoten: Die hier deklarierten werden aus dem Dashboard entfernt. Die Server selbst laufen weiter.",
-    "dropNodesConfirm": "Knoten entfernen und speichern"
+    "dropNodesConfirm": "Knoten entfernen und speichern",
+    "fieldNodes": "Knoten",
+    "fieldNodesHint": "Woher das Dashboard die Server dieses Clusters kennt.",
+    "nodesByHand": "Von Hand eingegeben",
+    "nodesByDns": "Über DNS gefunden",
+    "nodeDns": "DNS-Name und Port der Control API",
+    "nodeDnsHint": "Jede Adresse dieses Namens ist ein Knoten des Clusters: zum Beispiel der Name eines Kubernetes Headless Service.",
+    "nodeDnsInvalid": "Geben Sie einen Namen und einen Port ein, wie apisix-dp.apisix.svc.cluster.local:9090.",
+    "nodeDnsScheme": "Protokoll der Control API",
+    "nodeDnsSchemeHint": "Bei https muss das Zertifikat für diesen DNS-Namen gelten.",
+    "nodeDnsGatewayPort": "Port für den Datenverkehr",
+    "nodeDnsGatewayPortHint": "Optional: Damit kann das Dashboard den Datenverkehr prüfen und Routentests auf einem Knoten ausführen.",
+    "resolve": "Auflösen",
+    "resolveFailed": "Der DNS-Name konnte nicht ausprobiert werden.",
+    "resolvedAnswers": "Antwortet",
+    "resolvedSilent": "Keine Antwort",
+    "resolvedOne": "Nur eine Adresse wurde gefunden. Sie kann die eines gewöhnlichen Service sein, der jede Anfrage an einen anderen Pod sendet: Verwenden Sie einen Headless Service.",
+    "decoupledDnsHelp": "Die Admin-API-URL muss auf die Control Plane Ihres Clusters verweisen. Seine Data-Plane-Knoten werden über DNS gefunden.",
+    "dropNodesDnsBody": "Die Knoten werden über DNS gefunden: Die hier deklarierten werden aus dem Dashboard entfernt. Die Server selbst laufen weiter."
   },
   "login": {
     "adminNote": "Konten werden von Ihrem Administrator angelegt.",
@@ -1754,7 +1772,8 @@
       "duplicateUrl": "Diese Control API URL wird bereits von Knoten \"{{name}}\" verwendet.",
       "adminApiInUse": "Diese Admin API wird bereits von „{{name}}“ verwendet.",
       "differentConfiguration": "Diese Admin API hat nicht dieselbe Konfiguration wie der Cluster. Prüfen Sie, ob dieser Server dasselbe etcd nutzt.",
-      "limitReached": "Diese Instanz hat bereits die höchste zulässige Anzahl an Knoten."
+      "limitReached": "Diese Instanz hat bereits die höchste zulässige Anzahl an Knoten.",
+      "fromDns": "Die Knoten dieser Instanz werden über DNS gefunden: Sie können nicht von Hand hinzugefügt oder bearbeitet werden."
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} Knoten · {{disabled}} deaktiviert",
@@ -1789,7 +1808,9 @@
     "clusterReason": {
       "noTraffic": "kein Knoten bedient Datenverkehr",
       "nodeDown": "ein Knoten ist beeinträchtigt oder nicht erreichbar",
-      "drift": "die Konfiguration eines Knotens weicht von der Admin API der Instanz ab"
+      "drift": "die Konfiguration eines Knotens weicht von der Admin API der Instanz ab",
+      "dnsFailed": "der DNS-Name der Knoten existiert nicht oder DNS antwortet nicht",
+      "dnsEmpty": "der DNS-Name der Knoten hat keine Adresse"
     },
     "help": {
       "about": "Über {{column}}",
@@ -1826,6 +1847,8 @@
       "notVerifiedHint": "Sie antwortet, aber das Dashboard konnte noch nicht prüfen, ob sie die Konfiguration des Clusters hat. Sie wird nicht verwendet.",
       "differentHint": "Sie hat nicht die Konfiguration des Clusters. Sie wird nicht verwendet: Prüfen Sie, ob dieser Server dasselbe etcd nutzt."
     },
-    "deleteClusterAdminApi": "Die Admin API des Clusters ist die dieses Servers: Bearbeiten Sie die Instanz, um ihr eine andere zu geben."
+    "deleteClusterAdminApi": "Die Admin API des Clusters ist die dieses Servers: Bearbeiten Sie die Instanz, um ihr eine andere zu geben.",
+    "dnsHelp": "Diese Knoten werden über DNS gefunden, aus {{name}}. Sie erscheinen und verschwinden von selbst und können hier nicht bearbeitet werden.",
+    "leftOut": "Gefundene, aber nicht überwachte Knoten über der Grenze einer Instanz: {{left}}"
   }
 }

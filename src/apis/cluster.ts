@@ -19,7 +19,7 @@ import { apiClient } from './client';
 import type { InstanceNodeHealth } from './instances';
 import type { ClusterHealth, ConfigSyncState } from './nodes';
 
-export type ClusterReason = 'no_traffic' | 'node_down' | 'drift';
+export type ClusterReason = 'no_traffic' | 'node_down' | 'drift' | 'dns_failed' | 'dns_empty';
 
 /**
  * One node as every role on an instance sees it: states only, never an
@@ -46,8 +46,14 @@ export type InstanceCluster = {
   nodes_degraded: number;
   nodes_unreachable: number;
   nodes_unknown: number;
+  /** How many more nodes DNS found than an instance may have. */
+  nodes_left_out?: number;
   nodes: ClusterNode[];
 };
+
+/** There is something to show of a cluster: nodes, or that DNS gave none. */
+export const hasCluster = (cluster: InstanceCluster): boolean =>
+  cluster.nodes.length > 0 || cluster.cluster_health !== 'absent';
 
 export const clusterApi = {
   /**

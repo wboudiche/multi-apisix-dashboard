@@ -38,7 +38,10 @@ vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({ isSuperAdmin }),
 }));
 
-vi.mock('@/apis/cluster', () => ({ clusterApi: { get: vi.fn() } }));
+vi.mock('@/apis/cluster', async (original) => ({
+  ...(await original<typeof import('@/apis/cluster')>()),
+  clusterApi: { get: vi.fn() },
+}));
 
 const node = (id: string, over: Partial<ClusterNode> = {}): ClusterNode => ({
   id,
@@ -108,6 +111,25 @@ describe('ClusterPanel', () => {
     isSuperAdmin = true;
     render(cluster([], { cluster_health: 'absent' }));
     expect(screen.getByRole('link').getAttribute('href')).toBe('/instances');
+  });
+
+  it.each([true, false])('says why DNS gave no node, hidden when empty: %s', (hideWhenEmpty) => {
+    render(
+      cluster([], { type: 'standard', cluster_health: 'critical', cluster_reason: 'dns_empty' }),
+      { hideWhenEmpty }
+    );
+    expect(screen.queryByTestId('cluster-empty')).toBeNull();
+    expect(screen.getByTestId('cluster-summary').textContent).toContain('nodes.clusterReason.dnsEmpty');
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('says how many nodes are left out, when some are', () => {
+    render(cluster([node('a')], { nodes_left_out: 10 }));
+    expect(screen.getByText('nodes.leftOut:{"left":10}')).toBeTruthy();
+
+    cleanup();
+    render(cluster([node('a')]));
+    expect(screen.queryByText(/nodes\.leftOut/)).toBeNull();
   });
 
   it('shows nothing for an instance with no node when asked to hide it', () => {

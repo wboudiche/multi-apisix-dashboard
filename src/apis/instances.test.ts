@@ -16,13 +16,15 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { deploymentFields, deploymentOf } from './instances';
+import { deploymentFields, deploymentOf, nodesFromDNS } from './instances';
 
 describe('deploymentOf', () => {
   it.each([
     [{ type: 'standard', node_source: 'none' }, 'standard'],
     [{ type: 'standard', node_source: 'static' }, 'standardCluster'],
     [{ type: 'decoupled', node_source: 'static' }, 'decoupled'],
+    [{ type: 'standard', node_source: 'dns' }, 'standardCluster'],
+    [{ type: 'decoupled', node_source: 'dns' }, 'decoupled'],
     // An older backend names no source.
     [{ type: 'standard' }, 'standard'],
     [{ type: 'decoupled' }, 'decoupled'],
@@ -37,6 +39,10 @@ describe('deploymentFields', () => {
     'are read back as the %s they are sent for',
     (deployment) => {
       expect(deploymentOf(deploymentFields(deployment))).toBe(deployment);
+      expect(deploymentOf(deploymentFields(deployment, true))).toBe(deployment);
+      // A gateway on its own has no nodes to find.
+      expect(nodesFromDNS(deploymentFields(deployment, true))).toBe(deployment !== 'standard');
+      expect(nodesFromDNS(deploymentFields(deployment))).toBe(false);
     }
   );
 });

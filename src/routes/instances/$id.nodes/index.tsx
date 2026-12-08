@@ -44,7 +44,7 @@ import relativeTime from 'dayjs/plugin/relativeTime';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { deploymentOf, instanceApi } from '@/apis/instances';
+import { deploymentOf, instanceApi, nodesFromDNS } from '@/apis/instances';
 import {
   type CreateNodeRequest,
   nodeApi,
@@ -52,9 +52,11 @@ import {
   type SavedNode,
 } from '@/apis/nodes';
 import { AdminApiBadge } from '@/components/AdminApiBadge';
+import { ClusterSummaryLine } from '@/components/ClusterPanel';
 import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
 import { nodeRefusal } from '@/config/node-refusal';
+import { useClusterQuery } from '@/hooks/useClusterQuery';
 import { usePermission } from '@/hooks/usePermission';
 import { describeError } from '@/utils/api-error';
 import { nodeUrlError, sameAddress } from '@/utils/node-url';
@@ -132,6 +134,10 @@ function NodesPage() {
     // As often as the states are read.
     refetchInterval: 30_000,
   });
+
+  // Found by DNS, they come and go by themselves, and are not edited here.
+  const fromDNS = nodesFromDNS(instance);
+  const { data: cluster } = useClusterQuery(fromDNS ? instanceId : '');
 
   const form = useForm<CreateNodeRequest>({
     initialValues: {
@@ -281,7 +287,7 @@ function NodesPage() {
   // Every instance may carry nodes. On a standard one they are the servers of
   // a standard cluster, the registered server included.
   const isDecoupled = instance?.type === 'decoupled';
-  const hasAdminApis = instance?.type === 'standard';
+  const hasAdminApis = instance?.type === 'standard' && !fromDNS;
 
   // Field bindings, read outside the JSX: the names are form keys, not prose.
   const fieldProps = {
@@ -300,12 +306,18 @@ function NodesPage() {
           <Title order={2}>
             {isDecoupled ? t('nodes.titleDecoupled') : t('nodes.title')}
           </Title>
-          <Button leftSection={<IconPlus />} onClick={() => handleOpenForm()}>
-            {t('nodes.addNode')}
-          </Button>
+          {instance && !fromDNS && (
+            <Button leftSection={<IconPlus />} onClick={() => handleOpenForm()}>
+              {t('nodes.addNode')}
+            </Button>
+          )}
         </Group>
 
-        {instance && !isDecoupled && !isLoading && (
+        {fromDNS && (
+          <Alert color="blue">{t('nodes.dnsHelp', { name: instance?.node_dns ?? '' })}</Alert>
+        )}
+        {fromDNS && cluster && <ClusterSummaryLine cluster={cluster} />}
+        {instance && !isDecoupled && !fromDNS && !isLoading && (
           <Alert color="blue">
             {deploymentOf(instance) === 'standardCluster'
               ? t('nodes.standardHelp')
@@ -317,9 +329,9 @@ function NodesPage() {
           <Paper p="xl" withBorder>
             <Stack align="center" gap="sm">
               <Text c="dimmed" size="lg">
-                {t('nodes.noNodes')}
+                {fromDNS ? t('nodes.cluster.noNodes') : t('nodes.noNodes')}
               </Text>
-              {isDecoupled && (
+              {isDecoupled && !fromDNS && (
                 <Text c="dimmed" size="sm">
                   {t('nodes.noNodesBody')}
                 </Text>
@@ -461,31 +473,35 @@ function NodesPage() {
                                 <IconTest />
                               </ActionIcon>
                             </Tooltip>
-                            <Tooltip label={t('nodes.actionEdit')}>
-                              <ActionIcon
-                                aria-label={t('nodes.actionEdit')}
-                                variant="subtle"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenForm(node);
-                                }}
-                              >
-                                <IconEdit />
-                              </ActionIcon>
-                            </Tooltip>
-                            <Tooltip label={t('nodes.actionDelete')}>
-                              <ActionIcon
-                                aria-label={t('nodes.actionDelete')}
-                                variant="subtle"
-                                color="red"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setDeleteTarget(node);
-                                }}
-                              >
-                                <IconDelete />
-                              </ActionIcon>
-                            </Tooltip>
+                            {!fromDNS && (
+                              <>
+                                <Tooltip label={t('nodes.actionEdit')}>
+                                  <ActionIcon
+                                    aria-label={t('nodes.actionEdit')}
+                                    variant="subtle"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenForm(node);
+                                    }}
+                                  >
+                                    <IconEdit />
+                                  </ActionIcon>
+                                </Tooltip>
+                                <Tooltip label={t('nodes.actionDelete')}>
+                                  <ActionIcon
+                                    aria-label={t('nodes.actionDelete')}
+                                    variant="subtle"
+                                    color="red"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setDeleteTarget(node);
+                                    }}
+                                  >
+                                    <IconDelete />
+                                  </ActionIcon>
+                                </Tooltip>
+                              </>
+                            )}
                           </Group>
                         </Table.Td>
                       </Table.Tr>

@@ -20,7 +20,7 @@ import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Instance, instanceApi } from '@/apis/instances';
-import { type Node, nodeApi } from '@/apis/nodes';
+import { type Node, nodeApi, type ResolvedNodes } from '@/apis/nodes';
 
 import { InstanceFormModal } from './-InstanceFormModal';
 
@@ -61,6 +61,7 @@ const onSaved = vi.fn();
 const createInstance = vi.spyOn(instanceApi, 'create');
 const updateInstance = vi.spyOn(instanceApi, 'update');
 const createNode = vi.spyOn(nodeApi, 'create');
+const resolveNodes = vi.spyOn(nodeApi, 'resolve');
 
 const show = (props: Partial<Parameters<typeof InstanceFormModal>[0]> = {}) =>
   render(
@@ -76,7 +77,7 @@ const show = (props: Partial<Parameters<typeof InstanceFormModal>[0]> = {}) =>
   );
 
 const type = (label: string, value: string, within_: HTMLElement = document.body) =>
-  fireEvent.change(within(within_).getByRole('textbox', { name: new RegExp(`^${label}`) }), {
+  fireEvent.change(within(within_).getByRole('textbox', { name: new RegExp(`^${label}\\b`) }), {
     target: { value },
   });
 
@@ -239,6 +240,172 @@ describe('InstanceFormModal', () => {
       expect.objectContaining({ drop_static_nodes: true }),
       true
     );
+  });
+
+  describe('with nodes found by DNS', () => {
+    const name = 'apisix-dp.apisix.svc.cluster.local:9090';
+
+    const byDNS = (deployment: string) => {
+      pick('instances.fieldType', deployment);
+      pick('instances.fieldNodes', 'instances.nodesByDns');
+    };
+
+    it.each([
+      ['instances.typeStandardCluster', 'standard'],
+      ['instances.typeDecoupled', 'decoupled'],
+    ])('creates a cluster of its own: %s', async (deployment, typ) => {
+      show();
+      byDNS(deployment);
+      type('instances.fieldName', 'k8s');
+      type('instances.fieldAdminUrl', 'http://admin:9180');
+      type('instances.nodeDns', ` ${name} `);
+      type('instances.nodeDnsGatewayPort', '9080');
+      press('instances.createInstance');
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(createInstance).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: typ,
+          node_source: 'dns',
+          node_dns: name,
+          node_dns_scheme: 'http',
+          node_dns_gateway_port: 9080,
+        }),
+        false
+      );
+      // It has no first server to add.
+      expect(createNode).not.toHaveBeenCalled();
+    });
+
+    it('asks for a name before it sends anything', () => {
+      show();
+      byDNS('instances.typeDecoupled');
+      press('instances.createInstance');
+      expect(screen.getByText('form.error.required')).toBeInTheDocument();
+
+      type('instances.nodeDns', '10.0.0.1:9090');
+      press('instances.resolve');
+      expect(screen.getByText('instances.nodeDnsInvalid')).toBeInTheDocument();
+      expect(createInstance).not.toHaveBeenCalled();
+      expect(resolveNodes).not.toHaveBeenCalled();
+    });
+
+    it('does not ask a gateway on its own, nor a server for an existing cluster', () => {
+      show();
+      expect(screen.queryByRole('textbox', { name: 'instances.fieldNodes' })).toBeNull();
+      pick('instances.fieldType', 'instances.typeStandardCluster');
+      expect(screen.getByRole('textbox', { name: 'instances.fieldNodes' })).toBeInTheDocument();
+      pick('instances.fieldCluster', 'prod');
+      expect(screen.queryByRole('textbox', { name: 'instances.fieldNodes' })).toBeNull();
+    });
+
+    it('sends nothing of DNS for a cluster that is not', async () => {
+      show({ editing: { ...cluster, node_source: 'dns', node_dns: name } });
+      pick('instances.fieldNodes', 'instances.nodesByHand');
+      press('form.btn.saveChanges');
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(updateInstance.mock.calls[0][1]).toMatchObject({ node_source: 'static' });
+      expect(updateInstance.mock.calls[0][1]).not.toHaveProperty('node_dns');
+    });
+
+    it('keeps what it is when something else is edited', async () => {
+      const dns = { node_dns: name, node_dns_scheme: 'https', node_dns_gateway_port: 9080 } as const;
+      show({ editing: { ...cluster, node_source: 'dns', ...dns } });
+      press('form.btn.saveChanges');
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(updateInstance.mock.calls[0][1]).toMatchObject({ node_source: 'dns', ...dns });
+    });
+
+    it.each(['standard', 'decoupled'] as const)(
+      'drops the nodes of a %s cluster only once that is confirmed',
+      async (typ) => {
+        updateInstance.mockRejectedValueOnce(conflict({ code: 'instance_has_nodes' }));
+        show({ editing: { ...cluster, type: typ } });
+        pick('instances.fieldNodes', 'instances.nodesByDns');
+        type('instances.nodeDns', name);
+        press('form.btn.saveChanges');
+
+        await screen.findByText('instances.dropNodesDnsBody');
+        press('instances.dropNodesConfirm');
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        expect(updateInstance).toHaveBeenLastCalledWith(
+          'c1',
+          expect.objectContaining({ node_source: 'dns', drop_static_nodes: true }),
+          false
+        );
+      }
+    );
+
+    it('does not offer to drop data planes to make their control plane a gateway', async () => {
+      updateInstance.mockRejectedValue(conflict({ code: 'instance_has_nodes' }));
+      show({ editing: { ...cluster, type: 'decoupled' } });
+      pick('instances.fieldType', 'instances.typeStandard');
+      press('form.btn.saveChanges');
+
+      await waitFor(() => expect(updateInstance).toHaveBeenCalled());
+      expect(screen.queryByText(/dropNodes/)).toBeNull();
+    });
+
+    const answer = { nodes: [], left_out: 0, problem: '', detail: '' };
+    const up = (address: string) => ({ address, reachable: true });
+
+    const resolve = () => {
+      show();
+      byDNS('instances.typeDecoupled');
+      type('instances.nodeDns', name);
+      press('instances.resolve');
+    };
+
+    it('shows the addresses of a name and whether each answers', async () => {
+      resolveNodes.mockResolvedValue({
+        ...answer,
+        nodes: [up('10.0.0.1'), { address: '10.0.0.2', reachable: false, error: 'refused' }],
+        left_out: 3,
+      });
+      resolve();
+
+      const found = within(await screen.findByTestId('resolved-nodes'));
+      expect(found.getByText('10.0.0.1')).toBeInTheDocument();
+      expect(found.getAllByText('instances.resolvedAnswers')).toHaveLength(1);
+      expect(found.getAllByText('instances.resolvedSilent')).toHaveLength(1);
+      expect(found.getByText('refused')).toBeInTheDocument();
+      expect(screen.getByText('nodes.leftOut')).toBeInTheDocument();
+      expect(screen.queryByText('instances.resolvedOne')).toBeNull();
+      expect(resolveNodes).toHaveBeenCalledWith({
+        node_dns: name,
+        node_dns_scheme: 'http',
+        node_dns_gateway_port: 0,
+      });
+
+      // They are those of the name that was tried.
+      type('instances.nodeDns', 'other:9090');
+      expect(screen.queryByTestId('resolved-nodes')).toBeNull();
+    });
+
+    it('warns of a name with one address, which may be a Service that spreads requests', async () => {
+      resolveNodes.mockResolvedValue({ ...answer, nodes: [up('10.0.0.1')] });
+      resolve();
+      await screen.findByText('instances.resolvedOne');
+    });
+
+    it('says why a name gives no address', async () => {
+      resolveNodes.mockResolvedValue({ ...answer, problem: 'dns_failed', detail: 'no such host' });
+      resolve();
+      await screen.findByText('nodes.clusterReason.dnsFailed');
+      expect(screen.getByText('no such host')).toBeInTheDocument();
+    });
+
+    it('drops an answer about a name that was changed meanwhile', async () => {
+      let found!: (answer: ResolvedNodes) => void;
+      resolveNodes.mockReturnValue(new Promise((resolve) => (found = resolve)));
+      resolve();
+      type('instances.nodeDns', 'other:9090');
+      found({ ...answer, problem: 'dns_failed' });
+      await new Promise((r) => setTimeout(r));
+      expect(screen.queryByText('nodes.clusterReason.dnsFailed')).toBeNull();
+    });
   });
 
   it('refuses an Admin API a server of a cluster already has', async () => {

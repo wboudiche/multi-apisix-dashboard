@@ -192,7 +192,25 @@
     "clusterCreated": "集群已创建，但第一个节点未创建。请更正后重试，或稍后从列表中添加。",
     "dropNodesTitle": "移除“{{name}}”的节点？",
     "dropNodesBody": "标准实例没有节点：此处声明的节点将从仪表板中移除，服务器本身会继续运行。",
-    "dropNodesConfirm": "移除节点并保存"
+    "dropNodesConfirm": "移除节点并保存",
+    "fieldNodes": "节点",
+    "fieldNodesHint": "仪表板如何得知此集群的服务器。",
+    "nodesByHand": "手动输入",
+    "nodesByDns": "通过 DNS 发现",
+    "nodeDns": "DNS 名称和控制 API 端口",
+    "nodeDnsHint": "该名称的每个地址都是集群的一个节点：例如 Kubernetes headless Service 的名称。",
+    "nodeDnsInvalid": "请输入名称和端口，例如 apisix-dp.apisix.svc.cluster.local:9090。",
+    "nodeDnsScheme": "控制 API 协议",
+    "nodeDnsSchemeHint": "使用 https 时，证书必须属于此 DNS 名称。",
+    "nodeDnsGatewayPort": "流量端口",
+    "nodeDnsGatewayPortHint": "可选：使仪表板能够检查流量并在节点上测试路由。",
+    "resolve": "解析",
+    "resolveFailed": "无法尝试该 DNS 名称。",
+    "resolvedAnswers": "有响应",
+    "resolvedSilent": "无响应",
+    "resolvedOne": "只找到一个地址。它可能属于普通 Service，会把每个请求发往不同的 pod：请使用 headless Service。",
+    "decoupledDnsHelp": "Admin API 地址必须指向集群的控制平面。其数据平面节点通过 DNS 发现。",
+    "dropNodesDnsBody": "节点将通过 DNS 发现：此处声明的节点将从仪表板中移除，服务器本身会继续运行。"
   },
   "login": {
     "adminNote": "账户由您的管理员创建。",
@@ -1748,7 +1766,8 @@
       "duplicateUrl": "此控制 API URL 已被节点\"{{name}}\"使用。",
       "adminApiInUse": "该 Admin API 已被“{{name}}”使用。",
       "differentConfiguration": "该 Admin API 的配置与集群不同。请检查此服务器是否使用同一 etcd。",
-      "limitReached": "该实例的节点数已达上限。"
+      "limitReached": "该实例的节点数已达上限。",
+      "fromDns": "此实例的节点通过 DNS 发现：无法手动添加或编辑。"
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} 节点 · {{disabled}} 已禁用",
@@ -1783,7 +1802,9 @@
     "clusterReason": {
       "noTraffic": "没有节点在处理流量",
       "nodeDown": "有节点降级或不可达",
-      "drift": "有节点的配置与实例的 Admin API 不一致"
+      "drift": "有节点的配置与实例的 Admin API 不一致",
+      "dnsFailed": "节点的 DNS 名称不存在，或 DNS 没有响应",
+      "dnsEmpty": "节点的 DNS 名称没有任何地址"
     },
     "help": {
       "about": "关于{{column}}",
@@ -1820,6 +1841,8 @@
       "notVerifiedHint": "有响应，但仪表板尚未能确认它具有集群的配置，因此不使用它。",
       "differentHint": "它没有集群的配置，因此不使用它：请检查此服务器是否使用同一 etcd。"
     },
-    "deleteClusterAdminApi": "集群的 Admin API 属于此服务器：请编辑实例，为其指定另一个。"
+    "deleteClusterAdminApi": "集群的 Admin API 属于此服务器：请编辑实例，为其指定另一个。",
+    "dnsHelp": "这些节点通过 DNS 从 {{name}} 发现。它们会自动出现和消失，无法在此编辑。",
+    "leftOut": "已发现但因超出实例上限而未监控的节点：{{left}}"
   }
 }

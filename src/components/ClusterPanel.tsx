@@ -18,7 +18,7 @@ import { Alert, Group, Loader, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
-import type { InstanceCluster } from '@/apis/cluster';
+import { hasCluster, type InstanceCluster } from '@/apis/cluster';
 import { ClusterHealthBadge } from '@/components/ClusterHealthBadge';
 import { ClusterNodesTable } from '@/components/ClusterNodesTable';
 import { clusterReasonLabel } from '@/config/cluster-reason';
@@ -47,6 +47,11 @@ export const ClusterSummaryLine = ({ cluster }: { cluster: InstanceCluster }) =>
           {reason}
         </Text>
       )}
+      {!!cluster.nodes_left_out && (
+        <Text size="sm" c="orange">
+          {t('nodes.leftOut', { left: cluster.nodes_left_out })}
+        </Text>
+      )}
     </Group>
   );
 };
@@ -55,7 +60,8 @@ export const ClusterSummaryLine = ({ cluster }: { cluster: InstanceCluster }) =>
  * What every role on an instance may read of its cluster, from
  * GET /instances/:id/cluster (spec v3.1 §6): the cluster line and a table of
  * node states with no address. For an instance with no node it says so, and
- * points the super admin to where nodes are declared.
+ * points the super admin to where nodes are declared; for one whose nodes DNS
+ * should have given, it says why it has none.
  */
 export const ClusterPanel = ({
   instanceId,
@@ -78,7 +84,7 @@ export const ClusterPanel = ({
       </Alert>
     );
   }
-  if (cluster.nodes.length === 0) {
+  if (!hasCluster(cluster)) {
     if (hideWhenEmpty) return null;
     return (
       <Stack gap="xs" data-testid="cluster-empty">
@@ -97,7 +103,7 @@ export const ClusterPanel = ({
   return (
     <Stack gap="sm">
       <ClusterSummaryLine cluster={cluster} />
-      <ClusterNodesTable nodes={cluster.nodes} />
+      {cluster.nodes.length > 0 && <ClusterNodesTable nodes={cluster.nodes} />}
     </Stack>
   );
 };

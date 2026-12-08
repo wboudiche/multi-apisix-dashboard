@@ -34,12 +34,12 @@ const server = (name: string, more: Partial<InstanceNodeHealth> = {}): InstanceN
   ...more,
 });
 
-const show = (nodes: InstanceNodeHealth[], onAddNode = vi.fn()) => {
+const show = (nodes: InstanceNodeHealth[], onAddNode: (() => void) | null = vi.fn()) => {
   render(
     <MantineProvider env="test">
       <Table>
         <Table.Tbody>
-          <ClusterServerRows cluster="prod" nodes={nodes} onAddNode={onAddNode} />
+          <ClusterServerRows cluster="prod" nodes={nodes} onAddNode={onAddNode ?? undefined} />
         </Table.Tbody>
       </Table>
     </MantineProvider>
@@ -87,5 +87,21 @@ describe('ClusterServerRows', () => {
     expect(screen.queryByTestId('cluster-server')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'nodes.addNode: prod' }));
     expect(onAddNode).toHaveBeenCalledOnce();
+  });
+
+  it('offers no one to add a server to a cluster that finds its own, and ends at the last', () => {
+    show([server('a'), server('b')], null);
+
+    expect(screen.queryByRole('button')).toBeNull();
+    const [a, b] = screen.getAllByTestId('cluster-server');
+    expect(within(a).getByText('a')).toBeInTheDocument();
+    expect(a).not.toHaveClass('cluster-frame-end');
+    expect(b).toHaveClass('cluster-frame-end');
+  });
+
+  it('ends at the line that adds a server, when there is one', () => {
+    show([server('a')]);
+
+    expect(screen.getByTestId('cluster-server')).not.toHaveClass('cluster-frame-end');
   });
 });

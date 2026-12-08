@@ -43,13 +43,18 @@ import {
   type Instance,
   INSTANCE_CONFLICT,
   instanceApi,
+  type NodeDns,
+  nodesFromDNS,
 } from '@/apis/instances';
 import { getNodeConflict, NODE_CONFLICT, nodeApi } from '@/apis/nodes';
 import { nodeRefusal } from '@/config/node-refusal';
 import { describeError } from '@/utils/api-error';
+import { nodeDnsError } from '@/utils/node-dns';
 import { nodeUrlError } from '@/utils/node-url';
 import IconInfo from '~icons/material-symbols/info-outline';
 import IconWarning from '~icons/material-symbols/warning-outline';
+
+import { NodeDnsFields } from './-NodeDnsFields';
 
 /** The choice that makes a cluster, rather than add a server to one. */
 const NEW_CLUSTER = 'new';
@@ -72,7 +77,7 @@ type Props = {
   onSaved: () => void;
   /** The instance to edit; none to add one. */
   editing?: Instance;
-  /** The standard clusters a server can be added to. */
+  /** The standard clusters a server can be added to: not those that find theirs. */
   clusters: Instance[];
   /** The cluster a server is to be added to, from its frame in the list. */
   clusterId?: string;
@@ -114,6 +119,13 @@ export const InstanceFormModal = ({
     admin_api_url: '',
     gateway_url: '',
   });
+  const [byDNS, setByDNS] = useState(nodesFromDNS(editing));
+  const [nodeDns, setNodeDns] = useState<NodeDns>({
+    node_dns: editing?.node_dns ?? '',
+    node_dns_scheme: editing?.node_dns_scheme ?? 'http',
+    node_dns_gateway_port: editing?.node_dns_gateway_port ?? 0,
+  });
+  const [dnsError, setDnsError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [adminUrlError, setAdminUrlError] = useState<string | null>(null);
@@ -122,7 +134,7 @@ export const InstanceFormModal = ({
   const [serverRefusal, setServerRefusal] = useState<string | null>(null);
   // The instance already using the submitted Admin API URL, awaiting confirmation.
   const [urlConflict, setUrlConflict] = useState<({ name: string } & Confirmed) | null>(null);
-  // The nodes of a cluster made a single instance, awaiting confirmation.
+  // The nodes of a cluster that is to have them no more, awaiting confirmation.
   const [droppingNodes, setDroppingNodes] = useState<Confirmed | null>(null);
 
   // The cluster the server goes to: none yet, when this form is to create it.
@@ -131,7 +143,9 @@ export const InstanceFormModal = ({
     ? (created ?? clusters.find((c) => c.id === target) ?? null)
     : null;
   const joining = cluster !== null;
-  const founding = inCluster && !joining;
+  const hasNodes = deployment !== 'standard' && !joining;
+  const findsNodes = hasNodes && byDNS;
+  const founding = inCluster && !joining && !findsNodes;
 
   const editServer = (change: Partial<Server>) => {
     setServer((s) => ({ ...s, ...change }));
@@ -153,6 +167,12 @@ export const InstanceFormModal = ({
     };
     setServerErrors(errors);
     return Object.values(errors).every((error) => !error);
+  };
+
+  const dnsIsValid = (): boolean => {
+    const error = nodeDnsError(t, nodeDns.node_dns);
+    setDnsError(error);
+    return !error;
   };
 
   /** Saved, but reporting it as a plain success would hide that nothing answers there. */
@@ -209,9 +229,13 @@ export const InstanceFormModal = ({
         setUrlConflict({ name: conflict.conflicting_instance ?? '', ...confirmed });
         return;
       case INSTANCE_CONFLICT.hasNodes:
-        // A standard cluster's nodes can be dropped from here; a data plane is
-        // deleted where it was declared.
-        if (editing && editing.type !== 'decoupled' && !confirmed.dropNodes) {
+        // They can be dropped from here, unless a control plane is to become a
+        // gateway: its data planes are deleted where they were declared.
+        if (
+          editing &&
+          (editing.type !== 'decoupled' || deployment === 'decoupled') &&
+          !confirmed.dropNodes
+        ) {
           setDroppingNodes(confirmed);
           return;
         }
@@ -235,7 +259,8 @@ export const InstanceFormModal = ({
     const { force, dropNodes } = confirmed;
     const data = {
       ...formData,
-      ...deploymentFields(deployment),
+      ...deploymentFields(deployment, byDNS),
+      ...(findsNodes && { ...nodeDns, node_dns: nodeDns.node_dns.trim() }),
       ...(founding && { control_api_url: server.control_api_url }),
     };
     try {
@@ -258,6 +283,7 @@ export const InstanceFormModal = ({
    */
   const submit = async ({ force = false, dropNodes = false } = {}) => {
     if ((joining || founding) && !serverIsValid()) return;
+    if (findsNodes && !dnsIsValid()) return;
     setSaving(true);
     setNameError(null);
     setAdminUrlError(null);
@@ -375,7 +401,7 @@ export const InstanceFormModal = ({
       />
       {deployment === 'decoupled' && (
         <Alert variant="light" color="blue" icon={<IconInfo width="16" height="16" />}>
-          {t('instances.decoupledHelp')}
+          {findsNodes ? t('instances.decoupledDnsHelp') : t('instances.decoupledHelp')}
         </Alert>
       )}
       <TextInput
@@ -434,6 +460,17 @@ export const InstanceFormModal = ({
           placeholder="http://localhost:9090"
           value={formData.control_api_url}
           onChange={(e) => setFormData({ ...formData, control_api_url: e.target.value })}
+        />
+      )}
+      {findsNodes && (
+        <NodeDnsFields
+          value={nodeDns}
+          onChange={(value) => {
+            setDnsError(null);
+            setNodeDns(value);
+          }}
+          error={dnsError}
+          validate={dnsIsValid}
         />
       )}
       {founding && (
@@ -517,6 +554,20 @@ export const InstanceFormModal = ({
             />
           )}
 
+          {hasNodes && (
+            <Select
+              label={t('instances.fieldNodes')}
+              description={t('instances.fieldNodesHint')}
+              allowDeselect={false}
+              data={[
+                { value: 'static', label: t('instances.nodesByHand') },
+                { value: 'dns', label: t('instances.nodesByDns') },
+              ]}
+              value={byDNS ? 'dns' : 'static'}
+              onChange={(value) => setByDNS(value === 'dns')}
+            />
+          )}
+
           {joining ? serverFields : instanceFields}
 
           <Group justify="flex-end" mt="xl">
@@ -566,7 +617,9 @@ export const InstanceFormModal = ({
         size="md"
       >
         <Stack gap="md">
-          <Text size="sm">{t('instances.dropNodesBody')}</Text>
+          <Text size="sm">
+            {findsNodes ? t('instances.dropNodesDnsBody') : t('instances.dropNodesBody')}
+          </Text>
           <Group justify="flex-end">
             <Button variant="subtle" color="gray" onClick={() => setDroppingNodes(null)}>
               {t('form.btn.cancel')}

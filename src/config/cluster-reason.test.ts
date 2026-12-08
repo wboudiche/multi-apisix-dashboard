@@ -26,10 +26,12 @@ describe('clusterReasonLabel', () => {
     expect(clusterReasonLabel(t, 'no_traffic')).toBe('nodes.clusterReason.noTraffic');
     expect(clusterReasonLabel(t, 'node_down')).toBe('nodes.clusterReason.nodeDown');
     expect(clusterReasonLabel(t, 'drift')).toBe('nodes.clusterReason.drift');
+    expect(clusterReasonLabel(t, 'dns_failed')).toBe('nodes.clusterReason.dnsFailed');
+    expect(clusterReasonLabel(t, 'dns_empty')).toBe('nodes.clusterReason.dnsEmpty');
   });
 
   it('gives no reason for an absent or unknown code', () => {
     expect(clusterReasonLabel(t, undefined)).toBeUndefined();
-    expect(clusterReasonLabel(t, 'dns_failed')).toBeUndefined();
+    expect(clusterReasonLabel(t, 'from_a_newer_backend')).toBeUndefined();
   });
 });

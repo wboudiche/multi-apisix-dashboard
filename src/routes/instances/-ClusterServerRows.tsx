@@ -28,25 +28,30 @@ import IconPlus from '~icons/material-symbols/add';
 type Props = {
   /** The name of the cluster they are the servers of. */
   cluster: string;
-  /** As the health of the cluster gives them: the last added first. */
+  /** As the health of the cluster gives them: the last added first, or by name. */
   nodes: InstanceNodeHealth[];
-  onAddNode: () => void;
+  /** None when the servers are found by DNS: no one adds one. */
+  onAddNode?: () => void;
 };
 
 /**
  * The servers of a standard cluster, under its row in the instance list and in
  * one frame with it (clusters spec §3.1), in the order they were added. The
  * frame is drawn by the rows' classes, in global.css: the cluster's own row
- * opens it, the last one here closes it.
+ * opens it, the last one here closes it - and its own does when there is none.
  */
 export const ClusterServerRows = ({ cluster, nodes, onAddNode }: Props) => {
   const { t } = useTranslation();
+  // No one added the ones found by DNS: they are in the order of their names.
+  const servers = onAddNode ? [...nodes].reverse() : nodes;
   return (
     <>
-      {[...nodes].reverse().map((node) => (
+      {servers.map((node, i) => (
         <Table.Tr
           key={node.id}
-          className="cluster-frame"
+          className={
+            !onAddNode && i === nodes.length - 1 ? 'cluster-frame cluster-frame-end' : 'cluster-frame'
+          }
           data-testid="cluster-server"
           style={{ opacity: node.enabled ? undefined : 0.6 }}
         >
@@ -78,22 +83,24 @@ export const ClusterServerRows = ({ cluster, nodes, onAddNode }: Props) => {
           <Table.Td className="sticky-actions" />
         </Table.Tr>
       ))}
-      <Table.Tr className="cluster-frame cluster-frame-end">
-        <Table.Td colSpan={6}>
-          <Button
-            variant="subtle"
-            size="compact-sm"
-            ml={38}
-            leftSection={<IconPlus width="16" height="16" />}
-            onClick={onAddNode}
-            // One per cluster: named for the one it adds to.
-            aria-label={`${t('nodes.addNode')}: ${cluster}`}
-          >
-            {t('nodes.addNode')}
-          </Button>
-        </Table.Td>
-        <Table.Td className="sticky-actions" />
-      </Table.Tr>
+      {onAddNode && (
+        <Table.Tr className="cluster-frame cluster-frame-end">
+          <Table.Td colSpan={6}>
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              ml={38}
+              leftSection={<IconPlus width="16" height="16" />}
+              onClick={onAddNode}
+              // One per cluster: named for the one it adds to.
+              aria-label={`${t('nodes.addNode')}: ${cluster}`}
+            >
+              {t('nodes.addNode')}
+            </Button>
+          </Table.Td>
+          <Table.Td className="sticky-actions" />
+        </Table.Tr>
+      )}
     </>
   );
 };
