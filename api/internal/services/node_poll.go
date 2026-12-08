@@ -568,9 +568,17 @@ func (p *NodePoller) forgetDrift(instanceID, nodeID string) {
 }
 
 // fetchAdminList fetches a resource list from the instance's Admin API, the
-// reference its nodes are compared to.
+// reference its nodes are compared to. Not through the node guard, which is
+// for the addresses of nodes: this one the whole dashboard calls, on loopback
+// too. A redirect is not followed, as it would take the admin key along.
 func (p *NodePoller) fetchAdminList(ctx context.Context, instance *models.Instance, resourceType string) (revMap, error) {
-	resp, err := CallAdminAPI(ctx, BuildHTTPClient(p.guard), instance, AdminCall{Path: "/" + resourceType})
+	client := &http.Client{
+		Timeout: time.Duration(p.guard.TestTimeoutSec) * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: "/" + resourceType})
 	if err != nil {
 		return nil, err
 	}

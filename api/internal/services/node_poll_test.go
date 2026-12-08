@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,6 +128,44 @@ func TestFetchRevMap_InvalidJSON(t *testing.T) {
 
 	if _, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL); err == nil {
 		t.Error("expected an error for invalid JSON")
+	}
+}
+
+// TestFetchAdminList_NotNodeGuarded: the reference is read on loopback with
+// the default settings, which refuse a node there.
+func TestFetchAdminList_NotNodeGuarded(t *testing.T) {
+	var key string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key = r.Header.Get("X-API-Key")
+		w.Write([]byte(`{"total":1,"list":[{"value":{"id":"r1"},"modifiedIndex":5}]}`))
+	}))
+	defer server.Close()
+
+	p := newTestPoller(t, 8388608, 2)
+	p.guard.AllowLoopback = false
+	list, err := p.fetchAdminList(context.Background(), &models.Instance{AdminAPIURL: server.URL, AdminKey: "k"}, "routes")
+	if err != nil || list["r1"] != 5 || key != "k" {
+		t.Errorf("the Admin API must be read on loopback: %v, %v, key %q", list, err, key)
+	}
+	if _, err := p.fetchControlList(context.Background(), &models.Node{ControlAPIURL: server.URL}, "routes"); err == nil {
+		t.Error("a node on loopback must still be refused")
+	}
+}
+
+// TestFetchAdminList_KeepsTheKey: an Admin API that redirects elsewhere does
+// not get the admin key sent there.
+func TestFetchAdminList_KeepsTheKey(t *testing.T) {
+	var reached atomic.Bool
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached.Store(true)
+	}))
+	defer elsewhere.Close()
+	server := httptest.NewServer(http.RedirectHandler(elsewhere.URL, http.StatusFound))
+	defer server.Close()
+
+	_, err := newTestPoller(t, 8388608, 2).fetchAdminList(context.Background(), &models.Instance{AdminAPIURL: server.URL, AdminKey: "k"}, "routes")
+	if err == nil || reached.Load() {
+		t.Errorf("a redirect must be an error, not followed: %v, followed %t", err, reached.Load())
 	}
 }
 
