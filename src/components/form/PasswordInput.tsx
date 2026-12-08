@@ -31,6 +31,9 @@ export type FormItemPasswordInputProps<T extends FieldValues> =
 /**
  * Form field component for sensitive data (passwords, tokens, keys).
  * Renders input with masked characters by default with an option to reveal.
+ *
+ * These hold a secret for another system, so the browser is told not to fill
+ * in the password it saved for this site (`autoComplete` can still be set).
  */
 export const FormItemPasswordInput = <T extends FieldValues>(
   props: FormItemPasswordInputProps<T>
@@ -50,6 +53,7 @@ export const FormItemPasswordInput = <T extends FieldValues>(
       }}
       {...restField}
       {...restProps}
+      autoComplete={restProps.autoComplete ?? 'new-password'}
     />
   );
 };
