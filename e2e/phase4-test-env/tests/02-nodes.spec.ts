@@ -47,7 +47,7 @@ test.describe.serial('Phase 4 - Test 2: Add Nodes', () => {
 
     await page.getByRole('button', { name: 'Add Node' }).click();
 
-    await page.getByPlaceholder('e.g., DP Node 1').fill('node-1');
+    await page.getByPlaceholder('e.g., Node 1').fill('node-1');
     await page.getByPlaceholder('Optional description').fill('Data plane node #1 for E2E tests');
     // Where the node's Control API answers (published by phase4-apisix-node-1).
     await page.locator('input[placeholder*="9090"]').fill('http://localhost:9091');

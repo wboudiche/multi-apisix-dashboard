@@ -107,11 +107,11 @@
     "fieldGatewayUrlHint": "可选：流量的公共入口点，用于路由测试。标准模式：你的网关，或集群前面的负载均衡器。解耦模式：Data Plane 前面的负载均衡器，或一个代表性 Data Plane（绝不是 Control Plane，因为它不提供流量）。没有则留空。",
     "fieldControlUrl": "Control API 地址",
     "fieldControlUrlHint": "此网关提供 APISIX Control API 的地址（如果开放）。用于读取上游健康状态。APISIX 默认将其绑定到本地回环且不带任何认证，因此对外开放是一个需要慎重的选择。若未开放请留空。",
-    "fieldControlUrlDecoupledHint": "实例为多节点（Multi-node）时不会读取：其健康检查运行在数据面而非控制面，因此不显示上游健康状态。该地址会保留，实例改回 Standard 后重新生效。",
+    "fieldControlUrlDecoupledHint": "解耦集群不会读取该地址：其健康检查运行在数据面而非控制面，因此不显示上游健康状态。该地址会保留，实例改回标准后重新生效。",
     "fieldType": "部署类型",
-    "fieldTypeHint": "标准：单一网关，或共享同一 etcd 前缀的多个完整网关组成的集群（将它们声明为节点）。多节点（解耦）：控制平面管理独立的数据平面节点。",
-    "typeStandard": "标准",
-    "typeDecoupled": "多节点（解耦）",
+    "fieldTypeHint": "标准实例：单个网关。标准集群：共享同一 etcd 的多个完整网关。解耦集群：由控制平面管理独立的数据平面。",
+    "typeStandard": "标准实例",
+    "typeDecoupled": "解耦集群",
     "decoupledHelp": "Admin API 地址必须指向集群的控制平面。数据平面节点将在节点标签页中单独管理。",
     "hasNodesError": "存在节点时无法切换为标准模式。请先删除所有节点。",
     "successTitle": "成功",
@@ -181,7 +181,18 @@
       "notRead": "未读取：本次刷新时控制台已超时",
       "unreadable": "无法读取 Admin API"
     },
-    "activeManagerFor": "当前管理：{{name}}"
+    "activeManagerFor": "当前管理：{{name}}",
+    "typeStandardCluster": "标准集群",
+    "fieldCluster": "集群",
+    "fieldClusterHint": "新建集群，或向已注册的集群添加服务器。",
+    "newCluster": "新建集群",
+    "firstNode": "第一个节点",
+    "firstNodeHint": "上面的 Admin API 地址所属的服务器。它的控制 API 也是集群的控制 API。",
+    "nodeName": "节点名称",
+    "clusterCreated": "集群已创建，但第一个节点未创建。请更正后重试，或稍后从列表中添加。",
+    "dropNodesTitle": "移除“{{name}}”的节点？",
+    "dropNodesBody": "标准实例没有节点：此处声明的节点将从仪表板中移除，服务器本身会继续运行。",
+    "dropNodesConfirm": "移除节点并保存"
   },
   "login": {
     "adminNote": "账户由您的管理员创建。",
@@ -1547,7 +1558,8 @@
     "notFound": "未找到。",
     "generic": "请求失败（{{status}}）。",
     "malformedResponse": "服务器没有为 {{- url}} 返回数据。Dashboard 可能位于配置错误的代理之后。",
-    "refreshFailed": "无法续期您的会话：{{- reason}}。您的登录仍然有效——请重试。"
+    "refreshFailed": "无法续期您的会话：{{- reason}}。您的登录仍然有效——请重试。",
+    "writeOutcomeUnknown": "更改已发送，但网关没有响应：可能已保存，也可能未保存。重试前请先检查。"
   },
   "teams": {
     "title": "团队",
@@ -1627,17 +1639,17 @@
     "columnDiagnostic": "诊断",
     "columnInstanceType": "实例类型",
     "typeStandard": "Standard",
-    "typeMultiNode": "Multi-Node",
     "logError": "错误",
     "stable": "稳定",
     "loadFailedTitle": "错误",
     "loadFailed": "加载 Dashboard 概览失败",
     "uncountedInstances": "以下数量的网关资源未能完整统计，因此上方至少有一项总数偏少：{{count}}",
     "adminApi": "Admin API",
-    "typeStandardCluster": "标准集群"
+    "typeStandardCluster": "标准集群",
+    "typeDecoupledCluster": "解耦集群"
   },
   "nodes": {
-    "title": "数据平面节点",
+    "title": "节点",
     "addNode": "添加节点",
     "editNode": "编辑节点",
     "noNodes": "未配置节点",
@@ -1675,7 +1687,7 @@
     },
     "form": {
       "name": "名称",
-      "namePlaceholder": "例如：DP 节点 1",
+      "namePlaceholder": "例如：节点 1",
       "description": "描述",
       "descriptionPlaceholder": "可选描述",
       "controlApiUrl": "控制 API URL",
@@ -1686,7 +1698,9 @@
       "enabledHint": "已禁用的节点不会被监控",
       "disableWarning": "此节点将不再被监控或计入集群健康状况。",
       "enableWarning": "此节点将纳入监控和健康检查。",
-      "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed"
+      "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed",
+      "adminApiUrl": "Admin API 地址",
+      "adminApiUrlHint": "可选：当其他服务器宕机时，仪表板可通过此服务器配置集群。它必须接受集群的 Admin 密钥。"
     },
     "drawer": {
       "general": "常规",
@@ -1731,7 +1745,10 @@
     },
     "conflicts": {
       "duplicateName": "此实例中已存在名为\"{{name}}\"的节点。",
-      "duplicateUrl": "此控制 API URL 已被节点\"{{name}}\"使用。"
+      "duplicateUrl": "此控制 API URL 已被节点\"{{name}}\"使用。",
+      "adminApiInUse": "该 Admin API 已被“{{name}}”使用。",
+      "differentConfiguration": "该 Admin API 的配置与集群不同。请检查此服务器是否使用同一 etcd。",
+      "limitReached": "该实例的节点数已达上限。"
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} 节点 · {{disabled}} 已禁用",
@@ -1787,8 +1804,22 @@
       "manage": "管理节点",
       "card": "集群"
     },
-    "titleStandard": "节点",
     "standardHelp": "标准集群：请声明共享此实例 etcd 集群和前缀的每台服务器，包括已注册的那台。已注册服务器的 Admin API 是配置同步的基准。",
-    "standaloneHelp": "单台服务器。要将其组成集群，请声明共享同一 etcd 集群和前缀的每台服务器，包括这一台。"
+    "standaloneHelp": "单台服务器。要将其组成集群，请声明共享同一 etcd 集群和前缀的每台服务器，包括这一台。",
+    "titleDecoupled": "数据平面节点",
+    "columnAdminApi": "Admin API",
+    "adminApi": {
+      "up": "Up",
+      "down": "Down",
+      "keyRefused": "密钥被拒绝",
+      "notVerified": "未验证",
+      "different": "配置不同",
+      "upHint": "有响应，仪表板可以通过它配置集群。",
+      "downHint": "无响应。",
+      "keyRefusedHint": "拒绝集群的 Admin 密钥。",
+      "notVerifiedHint": "有响应，但仪表板尚未能确认它具有集群的配置，因此不使用它。",
+      "differentHint": "它没有集群的配置，因此不使用它：请检查此服务器是否使用同一 etcd。"
+    },
+    "deleteClusterAdminApi": "集群的 Admin API 属于此服务器：请编辑实例，为其指定另一个。"
   }
 }

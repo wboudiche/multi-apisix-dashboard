@@ -107,11 +107,11 @@
     "fieldGatewayUrlHint": "Optional: der öffentliche Einstiegspunkt des Datenverkehrs, für Routentests. Standard-Modus: Ihr Gateway oder der Load-Balancer vor Ihrem Cluster. Decoupled-Modus: der Load-Balancer vor Ihren Data Planes oder ein repräsentativer Data Plane (niemals der Control Plane, der keinen Datenverkehr bedient). Leer lassen, falls keiner vorhanden ist.",
     "fieldControlUrl": "Control-API-URL",
     "fieldControlUrlHint": "Wo dieses Gateway die Control-API von APISIX bereitstellt, sofern es eine anbietet. Wird gelesen, um den Zustand der Upstreams zu ermitteln. APISIX bindet sie standardmäßig an die Loopback-Adresse und sie trägt keine eigene Authentifizierung, ihre Freigabe ist also eine bewusste Entscheidung. Leer lassen, wenn es keine gibt.",
-    "fieldControlUrlDecoupledHint": "Wird nicht gelesen, solange die Instanz Multi-Node ist: Ihre Health Checks laufen auf den Data Planes, nicht auf der Control Plane, daher wird die Upstream-Gesundheit nicht angezeigt. Bleibt gespeichert und gilt wieder, wenn die Instanz zu Standard zurückkehrt.",
+    "fieldControlUrlDecoupledHint": "Wird bei einem entkoppelten Cluster nicht gelesen: Seine Health Checks laufen auf den Data Planes, nicht auf der Control Plane, daher wird die Upstream-Gesundheit nicht angezeigt. Bleibt gespeichert und gilt wieder, wenn die Instanz zu Standard zurückkehrt.",
     "fieldType": "Bereitstellungstyp",
-    "fieldTypeHint": "Standard: ein Gateway oder ein Cluster vollständiger Gateways mit demselben etcd-Präfix (als Knoten deklarieren). Multi-Node (Entkoppelt): Control Plane verwaltet separate Data Plane-Knoten.",
-    "typeStandard": "Standard",
-    "typeDecoupled": "Multi-Node (Entkoppelt)",
+    "fieldTypeHint": "Standardinstanz: ein einzelnes Gateway. Standard-Cluster: mehrere vollständige Gateways, die dasselbe etcd teilen. Entkoppelter Cluster: eine Control Plane, die separate Data Planes verwaltet.",
+    "typeStandard": "Standardinstanz",
+    "typeDecoupled": "Entkoppelter Cluster",
     "decoupledHelp": "Die Admin-API-URL muss auf die Control Plane Ihres Clusters verweisen. Data Plane-Knoten werden separat im Knoten-Tab verwaltet.",
     "hasNodesError": "Kann nicht auf Standard wechseln, während Knoten existieren. Löschen Sie zuerst alle Knoten.",
     "successTitle": "Erfolg",
@@ -181,7 +181,18 @@
       "notRead": "Nicht gelesen: Dem Dashboard ist für diese Aktualisierung die Zeit ausgegangen",
       "unreadable": "Die Admin-API konnte nicht gelesen werden"
     },
-    "activeManagerFor": "Aktiver Manager: {{name}}"
+    "activeManagerFor": "Aktiver Manager: {{name}}",
+    "typeStandardCluster": "Standard-Cluster",
+    "fieldCluster": "Cluster",
+    "fieldClusterHint": "Einen Cluster anlegen oder einem bereits registrierten einen Server hinzufügen.",
+    "newCluster": "Neuer Cluster",
+    "firstNode": "Erster Knoten",
+    "firstNodeHint": "Der Server, zu dem die Admin-API-URL oben gehört. Seine Control API ist auch die des Clusters.",
+    "nodeName": "Knotenname",
+    "clusterCreated": "Der Cluster ist angelegt, sein erster Knoten aber nicht. Korrigieren Sie ihn und versuchen Sie es erneut, oder fügen Sie ihn später in der Liste hinzu.",
+    "dropNodesTitle": "Die Knoten von „{{name}}“ entfernen?",
+    "dropNodesBody": "Eine Standardinstanz hat keine Knoten: Die hier deklarierten werden aus dem Dashboard entfernt. Die Server selbst laufen weiter.",
+    "dropNodesConfirm": "Knoten entfernen und speichern"
   },
   "login": {
     "adminNote": "Konten werden von Ihrem Administrator angelegt.",
@@ -1553,7 +1564,8 @@
     "notFound": "Nicht gefunden.",
     "generic": "Die Anfrage ist fehlgeschlagen ({{status}}).",
     "malformedResponse": "Der Server hat für {{- url}} keine Daten geliefert. Das Dashboard steht möglicherweise hinter einem falsch konfigurierten Proxy.",
-    "refreshFailed": "Ihre Sitzung konnte nicht verlängert werden: {{- reason}}. Ihre Anmeldung ist weiterhin gültig — versuchen Sie es erneut."
+    "refreshFailed": "Ihre Sitzung konnte nicht verlängert werden: {{- reason}}. Ihre Anmeldung ist weiterhin gültig — versuchen Sie es erneut.",
+    "writeOutcomeUnknown": "Die Änderung wurde gesendet, aber das Gateway hat nicht geantwortet: Möglicherweise ist sie gespeichert, möglicherweise nicht. Prüfen Sie es, bevor Sie es erneut versuchen."
   },
   "teams": {
     "title": "Teams",
@@ -1633,17 +1645,17 @@
     "columnDiagnostic": "Diagnose",
     "columnInstanceType": "Instanztyp",
     "typeStandard": "Standard",
-    "typeMultiNode": "Multi-Node",
     "logError": "Fehler",
     "stable": "Stabil",
     "loadFailedTitle": "Fehler",
     "loadFailed": "Die Dashboard-Übersicht konnte nicht geladen werden",
     "uncountedInstances": "Gateways, deren Ressourcen nicht vollständig gezählt werden konnten, sodass mindestens eine Summe oben zu niedrig ist: {{count}}",
     "adminApi": "Admin API",
-    "typeStandardCluster": "Standard-Cluster"
+    "typeStandardCluster": "Standard-Cluster",
+    "typeDecoupledCluster": "Entkoppelter Cluster"
   },
   "nodes": {
-    "title": "Data Plane Knoten",
+    "title": "Knoten",
     "addNode": "Knoten hinzufügen",
     "editNode": "Knoten bearbeiten",
     "noNodes": "Keine Knoten konfiguriert",
@@ -1681,7 +1693,7 @@
     },
     "form": {
       "name": "Name",
-      "namePlaceholder": "z.B. DP Knoten 1",
+      "namePlaceholder": "z.B. Knoten 1",
       "description": "Beschreibung",
       "descriptionPlaceholder": "Optionale Beschreibung",
       "controlApiUrl": "Control API URL",
@@ -1692,7 +1704,9 @@
       "enabledHint": "Deaktivierte Knoten werden nicht überwacht",
       "disableWarning": "Dieser Knoten wird nicht mehr überwacht oder in der Cluster-Gesundheit gezählt.",
       "enableWarning": "Dieser Knoten wird in die Überwachung und Gesundheitsprüfungen einbezogen.",
-      "noCredentialsInUrl": "URLs mit Anmeldedaten (user:pass@) sind nicht erlaubt"
+      "noCredentialsInUrl": "URLs mit Anmeldedaten (user:pass@) sind nicht erlaubt",
+      "adminApiUrl": "Admin-API-URL",
+      "adminApiUrlHint": "Optional: Damit kann das Dashboard den Cluster über diesen Server konfigurieren, wenn ein anderer ausfällt. Er muss den Admin-Schlüssel des Clusters akzeptieren."
     },
     "drawer": {
       "general": "Allgemein",
@@ -1737,7 +1751,10 @@
     },
     "conflicts": {
       "duplicateName": "Ein Knoten mit dem Namen \"{{name}}\" existiert bereits in dieser Instanz.",
-      "duplicateUrl": "Diese Control API URL wird bereits von Knoten \"{{name}}\" verwendet."
+      "duplicateUrl": "Diese Control API URL wird bereits von Knoten \"{{name}}\" verwendet.",
+      "adminApiInUse": "Diese Admin API wird bereits von „{{name}}“ verwendet.",
+      "differentConfiguration": "Diese Admin API hat nicht dieselbe Konfiguration wie der Cluster. Prüfen Sie, ob dieser Server dasselbe etcd nutzt.",
+      "limitReached": "Diese Instanz hat bereits die höchste zulässige Anzahl an Knoten."
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} Knoten · {{disabled}} deaktiviert",
@@ -1793,8 +1810,22 @@
       "manage": "Knoten verwalten",
       "card": "Cluster"
     },
-    "titleStandard": "Knoten",
     "standardHelp": "Standard-Cluster: Deklarieren Sie jeden Server, der den etcd-Cluster und das Präfix dieser Instanz teilt, auch den registrierten. Die Admin API des registrierten Servers ist die Referenz für die Konfigurationssynchronisierung.",
-    "standaloneHelp": "Einzelner Server. Um daraus einen Cluster zu machen, deklarieren Sie jeden Server, der denselben etcd-Cluster und dasselbe Präfix nutzt, auch diesen."
+    "standaloneHelp": "Einzelner Server. Um daraus einen Cluster zu machen, deklarieren Sie jeden Server, der denselben etcd-Cluster und dasselbe Präfix nutzt, auch diesen.",
+    "titleDecoupled": "Data Plane Knoten",
+    "columnAdminApi": "Admin API",
+    "adminApi": {
+      "up": "Up",
+      "down": "Down",
+      "keyRefused": "Schlüssel abgelehnt",
+      "notVerified": "Nicht geprüft",
+      "different": "Andere Konfiguration",
+      "upHint": "Sie antwortet, und das Dashboard kann den Cluster über sie konfigurieren.",
+      "downHint": "Sie antwortet nicht.",
+      "keyRefusedHint": "Sie lehnt den Admin-Schlüssel des Clusters ab.",
+      "notVerifiedHint": "Sie antwortet, aber das Dashboard konnte noch nicht prüfen, ob sie die Konfiguration des Clusters hat. Sie wird nicht verwendet.",
+      "differentHint": "Sie hat nicht die Konfiguration des Clusters. Sie wird nicht verwendet: Prüfen Sie, ob dieser Server dasselbe etcd nutzt."
+    },
+    "deleteClusterAdminApi": "Die Admin API des Clusters ist die dieses Servers: Bearbeiten Sie die Instanz, um ihr eine andere zu geben."
   }
 }

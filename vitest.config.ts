@@ -22,6 +22,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),
+      '~icons/material-symbols/add': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/info-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
       '~icons/material-symbols/check-circle-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
       '~icons/material-symbols/error-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
       '~icons/material-symbols/help-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),

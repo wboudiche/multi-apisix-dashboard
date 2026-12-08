@@ -107,11 +107,11 @@
     "fieldGatewayUrlHint": "İsteğe bağlı: rota testi için kullanılan trafiğin genel giriş noktası. Standart mod: ağ geçidiniz veya kümenizin önündeki yük dengeleyici. Decoupled mod: Data Plane'lerinizin önündeki yük dengeleyici veya temsili bir Data Plane (asla trafik sunmayan Control Plane değil). Yoksa boş bırakın.",
     "fieldControlUrl": "Kontrol API'si URL'si",
     "fieldControlUrlHint": "Bu ağ geçidi APISIX Kontrol API'sini sunuyorsa nerede sunduğu. Upstream sağlığını okumak için kullanılır. APISIX bunu varsayılan olarak yerel geri döngü adresine bağlar ve kendi kimlik doğrulaması yoktur; dışarı açmak bilinçli bir tercihtir. Sunulmuyorsa boş bırakın.",
-    "fieldControlUrlDecoupledHint": "Örnek Multi-node olduğu sürece okunmaz: sağlık kontrolleri control plane'de değil data plane'lerde çalışır, bu yüzden upstream sağlığı gösterilmez. Saklanır ve örnek Standard'a dönerse yeniden geçerli olur.",
+    "fieldControlUrlDecoupledHint": "Ayrık bir kümede okunmaz: sağlık kontrolleri control plane'de değil data plane'lerde çalışır, bu yüzden upstream sağlığı gösterilmez. Saklanır ve örnek Standart'a dönerse yeniden geçerli olur.",
     "fieldType": "Dağıtım türü",
-    "fieldTypeHint": "Standart: tek ağ geçidi veya aynı etcd önekini paylaşan tam ağ geçitlerinden oluşan bir küme (bunları düğüm olarak bildirin). Çok Düğümlü (Ayrık): Kontrol Düzlemi ayrı Veri Düzlemi düğümlerini yönetir.",
-    "typeStandard": "Standart",
-    "typeDecoupled": "Çok Düğümlü (Ayrık)",
+    "fieldTypeHint": "Standart örnek: tek bir ağ geçidi. Standart küme: aynı etcd'yi paylaşan birden çok tam ağ geçidi. Ayrık küme: ayrı Veri Düzlemlerini yöneten bir Kontrol Düzlemi.",
+    "typeStandard": "Standart örnek",
+    "typeDecoupled": "Ayrık küme",
     "decoupledHelp": "Yönetim API'si URL'si kümenizin Kontrol Düzlemine işaret etmelidir. Veri Düzlemi düğümleri Düğümler sekmesinde ayrıca yönetilecektir.",
     "hasNodesError": "Düğümler mevcut iken Standart'a geçilemez. Önce tüm düğümleri silin.",
     "successTitle": "Başarılı",
@@ -181,7 +181,18 @@
       "notRead": "Okunmadı: pano bu yenileme için zamanı tüketti",
       "unreadable": "Admin API'si okunamadı"
     },
-    "activeManagerFor": "Etkin yönetici: {{name}}"
+    "activeManagerFor": "Etkin yönetici: {{name}}",
+    "typeStandardCluster": "Standart küme",
+    "fieldCluster": "Küme",
+    "fieldClusterHint": "Bir küme oluşturun veya kayıtlı bir kümeye sunucu ekleyin.",
+    "newCluster": "Yeni küme",
+    "firstNode": "İlk düğüm",
+    "firstNodeHint": "Yukarıdaki Yönetim API'si URL'sinin ait olduğu sunucu. Kontrol API'si kümenin de Kontrol API'sidir.",
+    "nodeName": "Düğüm adı",
+    "clusterCreated": "Küme oluşturuldu, ancak ilk düğümü oluşturulamadı. Düzeltip yeniden deneyin veya daha sonra listeden ekleyin.",
+    "dropNodesTitle": "\"{{name}}\" düğümleri kaldırılsın mı?",
+    "dropNodesBody": "Standart bir örneğin düğümü olmaz: burada bildirilenler panelden kaldırılır. Sunucular çalışmaya devam eder.",
+    "dropNodesConfirm": "Düğümleri kaldır ve kaydet"
   },
   "login": {
     "adminNote": "Hesaplar yöneticiniz tarafından oluşturulur.",
@@ -1553,7 +1564,8 @@
     "notFound": "Bulunamadı.",
     "generic": "İstek başarısız oldu ({{status}}).",
     "malformedResponse": "Sunucu {{- url}} için veri döndürmedi. Panel yanlış yapılandırılmış bir proxy'nin arkasında olabilir.",
-    "refreshFailed": "Oturumunuz yenilenemedi: {{- reason}}. Oturum açmanız hâlâ geçerli — tekrar deneyin."
+    "refreshFailed": "Oturumunuz yenilenemedi: {{- reason}}. Oturum açmanız hâlâ geçerli — tekrar deneyin.",
+    "writeOutcomeUnknown": "Değişiklik gönderildi, ancak ağ geçidi yanıt vermedi: kaydedilmiş de olabilir, kaydedilmemiş de. Yeniden denemeden önce kontrol edin."
   },
   "teams": {
     "title": "Takımlar",
@@ -1633,17 +1645,17 @@
     "columnDiagnostic": "Tanı",
     "columnInstanceType": "Örnek Türü",
     "typeStandard": "Standard",
-    "typeMultiNode": "Multi-Node",
     "logError": "Hata",
     "stable": "Kararlı",
     "loadFailedTitle": "Hata",
     "loadFailed": "Dashboard genel bakışı yüklenemedi",
     "uncountedInstances": "Kaynakları tam sayılamayan ağ geçitleri; bu yüzden yukarıdaki toplamlardan en az biri eksik: {{count}}",
     "adminApi": "Admin API",
-    "typeStandardCluster": "Standart küme"
+    "typeStandardCluster": "Standart küme",
+    "typeDecoupledCluster": "Ayrık küme"
   },
   "nodes": {
-    "title": "Veri Düzlemi Düğümleri",
+    "title": "Düğümler",
     "addNode": "Düğüm Ekle",
     "editNode": "Düğümü Düzenle",
     "noNodes": "Yapılandırılmış düğüm yok",
@@ -1681,7 +1693,7 @@
     },
     "form": {
       "name": "Ad",
-      "namePlaceholder": "örn., DP Düğüm 1",
+      "namePlaceholder": "örn., Düğüm 1",
       "description": "Açıklama",
       "descriptionPlaceholder": "İsteğe bağlı açıklama",
       "controlApiUrl": "Kontrol API URL'si",
@@ -1692,7 +1704,9 @@
       "enabledHint": "Devre dışı düğümler izlenmez",
       "disableWarning": "Bu düğüm artık izlenmeyecek veya küme sağlığında sayılmayacak.",
       "enableWarning": "Bu düğüm izleme ve sağlık kontrollerine dahil edilecek.",
-      "noCredentialsInUrl": "Kimlik bilgileri (user:pass@) içeren URL'ler izin verilmemektedir"
+      "noCredentialsInUrl": "Kimlik bilgileri (user:pass@) içeren URL'ler izin verilmemektedir",
+      "adminApiUrl": "Yönetim API'si URL'si",
+      "adminApiUrlHint": "İsteğe bağlı: başka bir sunucu çalışmadığında panelin kümeyi bu sunucu üzerinden yapılandırmasını sağlar. Kümenin yönetim anahtarını kabul etmelidir."
     },
     "drawer": {
       "general": "Genel",
@@ -1737,7 +1751,10 @@
     },
     "conflicts": {
       "duplicateName": "Bu örnekte \"{{name}}\" adında bir düğüm zaten mevcut.",
-      "duplicateUrl": "Bu Kontrol API URL'si zaten \"{{name}}\" düğümü tarafından kullanılıyor."
+      "duplicateUrl": "Bu Kontrol API URL'si zaten \"{{name}}\" düğümü tarafından kullanılıyor.",
+      "adminApiInUse": "Bu Yönetim API'si zaten \"{{name}}\" tarafından kullanılıyor.",
+      "differentConfiguration": "Bu Yönetim API'si kümeyle aynı yapılandırmaya sahip değil. Bu sunucunun aynı etcd'yi kullandığını kontrol edin.",
+      "limitReached": "Bu örnek zaten izin verilen en fazla düğüme sahip."
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} düğüm · {{disabled}} devre dışı",
@@ -1793,8 +1810,22 @@
       "manage": "Düğümleri yönet",
       "card": "Küme"
     },
-    "titleStandard": "Düğümler",
     "standardHelp": "Standart küme: bu örneğin etcd kümesini ve önekini paylaşan her sunucuyu, kayıtlı olan dahil, bildirin. Kayıtlı sunucunun Admin API'si yapılandırma senkronizasyonu için referanstır.",
-    "standaloneHelp": "Tek sunucu. Bunu bir kümeye dönüştürmek için aynı etcd kümesini ve önekini paylaşan her sunucuyu, bu sunucu dahil, bildirin."
+    "standaloneHelp": "Tek sunucu. Bunu bir kümeye dönüştürmek için aynı etcd kümesini ve önekini paylaşan her sunucuyu, bu sunucu dahil, bildirin.",
+    "titleDecoupled": "Veri Düzlemi Düğümleri",
+    "columnAdminApi": "Yönetim API'si",
+    "adminApi": {
+      "up": "Up",
+      "down": "Down",
+      "keyRefused": "Anahtar reddedildi",
+      "notVerified": "Doğrulanmadı",
+      "different": "Farklı yapılandırma",
+      "upHint": "Yanıt veriyor ve panel kümeyi onun üzerinden yapılandırabilir.",
+      "downHint": "Yanıt vermiyor.",
+      "keyRefusedHint": "Kümenin yönetim anahtarını reddediyor.",
+      "notVerifiedHint": "Yanıt veriyor, ancak panel kümenin yapılandırmasına sahip olduğunu henüz doğrulayamadı. Kullanılmıyor.",
+      "differentHint": "Kümenin yapılandırmasına sahip değil. Kullanılmıyor: bu sunucunun aynı etcd'yi kullandığını kontrol edin."
+    },
+    "deleteClusterAdminApi": "Kümenin Yönetim API'si bu sunucununkidir: başka bir tane vermek için örneği düzenleyin."
   }
 }

@@ -26,6 +26,14 @@ export type ConfigSyncState = 'unknown' | 'in_sync' | 'drift_pending' | 'drift' 
 export type GatewayState = 'up' | 'down' | 'tls_error' | 'not_configured' | 'unknown';
 export type PluginSyncState = 'same' | 'different' | 'na' | 'unknown';
 export type ClusterHealth = 'absent' | 'unknown' | 'critical' | 'degraded' | 'healthy';
+/** How the Admin API of a server of a standard cluster is. */
+export type AdminApiState =
+  | 'up'
+  | 'down'
+  | 'key_refused'
+  | 'not_verified'
+  | 'different'
+  | 'not_configured';
 export type ConfigResourceType = 'routes' | 'services' | 'upstreams';
 export type ConfigDiff = { ids: string[]; total: number };
 
@@ -36,6 +44,8 @@ export type Node = {
   description: string;
   control_api_url: string;
   gateway_url: string;
+  /** Where this server of a standard cluster can be configured, if anywhere. */
+  admin_api_url?: string;
   enabled: boolean;
   disabled_at: string | null;
   created_at: string | null;
@@ -80,6 +90,8 @@ export type NodeStatusCache = {
     state: PluginSyncState;
     schema_fingerprint?: string;
   };
+  /** Absent until it is first checked. */
+  admin_api_state?: AdminApiState;
   disabled_reminder: boolean;
 };
 
@@ -92,6 +104,7 @@ export type CreateNodeRequest = {
   description?: string;
   control_api_url: string;
   gateway_url?: string;
+  admin_api_url?: string;
   enabled?: boolean;
 };
 
@@ -110,6 +123,7 @@ export type NodeConflict = {
   code?: string;
   error?: string;
   conflicting_node?: string;
+  conflicting_instance?: string;
 };
 
 /** Machine-readable codes the backend puts on its 409 responses. */
@@ -119,6 +133,8 @@ export const NODE_CONFLICT = {
   nodeNotFound: 'node_not_found',
   limitReached: 'node_limit_reached',
   nodeDisabled: 'node_disabled',
+  adminApiInUse: 'admin_api_in_use',
+  differentConfiguration: 'different_configuration',
 } as const;
 
 /**

@@ -40,11 +40,12 @@ import { useAtomValue } from 'jotai';
 import { type FC, Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type InstanceHealth, isCluster } from '@/apis/instances';
+import type { InstanceHealth } from '@/apis/instances';
 import { overviewApi,type OverviewData } from '@/apis/overview';
 import { ClusterHealthBadge } from '@/components/ClusterHealthBadge';
 import { ClusterNodesTable } from '@/components/ClusterNodesTable';
 import { ClusterPanel } from '@/components/ClusterPanel';
+import { deploymentLabel } from '@/config/deployment-label';
 import { healthReason } from '@/config/health-reason';
 import { useClusterQuery } from '@/hooks/useClusterQuery';
 import { usePermission } from '@/hooks/usePermission';
@@ -113,20 +114,6 @@ const Overview = () => {
       }
       return next;
     });
-  };
-
-  // Friendly name of the deployment type (spec v3.0 §3.7): "Standard" for a
-  // single/traditional gateway, "Standard cluster" from two nodes on,
-  // "Multi-Node" for a decoupled instance whose
-  // Control Plane manages several Data Plane nodes. An instance an older
-  // backend sends no type for reads as a dash.
-  const instanceTypeLabel = (inst: InstanceHealth): string => {
-    switch (inst.type) {
-      case 'standard':
-        return isCluster(inst) ? t('overview.typeStandardCluster') : t('overview.typeStandard');
-      case 'decoupled': return t('overview.typeMultiNode');
-      default: return '—';
-    }
   };
 
   const fetchOverview = useCallback(async (forceRefresh = false) => {
@@ -350,7 +337,7 @@ const Overview = () => {
                       </Group>
                     </Table.Td>
                     <Table.Td>
-                      <Text size="sm">{instanceTypeLabel(inst)}</Text>
+                      <Text size="sm">{deploymentLabel(t, inst)}</Text>
                     </Table.Td>
                     <Table.Td>
                       {/* Three states, not two: a gateway the refresh did not
