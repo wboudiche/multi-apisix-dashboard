@@ -14,18 +14,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Container, Paper, Stack, Text, Title } from '@mantine/core';
+import { Container, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
 import { ClusterPanel } from '@/components/ClusterPanel';
+import { ManageNodesLink } from '@/components/ManageNodesLink';
 import { currentInstanceIdAtom } from '@/stores/instance';
 
 /**
  * The nodes of the current instance, for every role on it (spec v3.1 §6):
  * states only, from /cluster. Where nodes are declared, with their addresses,
- * stays the super admin's Nodes tab under Instances.
+ * stays the super admin's Nodes tab under Instances, which this links to.
  */
 const NodesPage = () => {
   const { t } = useTranslation();
@@ -33,12 +34,15 @@ const NodesPage = () => {
   return (
     <Container size="xl" py="md">
       <Stack gap="md">
-        <div>
-          <Title order={2}>{t('nodes.title')}</Title>
-          <Text size="sm" c="dimmed">
-            {t('nodes.cluster.subtitle')}
-          </Text>
-        </div>
+        <Group justify="space-between" align="flex-end">
+          <div>
+            <Title order={2}>{t('nodes.title')}</Title>
+            <Text size="sm" c="dimmed">
+              {t('nodes.cluster.subtitle')}
+            </Text>
+          </div>
+          <ManageNodesLink instanceId={instanceId} />
+        </Group>
         <Paper className="Card-root" p="lg">
           <ClusterPanel instanceId={instanceId} />
         </Paper>

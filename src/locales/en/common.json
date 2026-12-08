@@ -1829,7 +1829,6 @@
       "loadFailed": "Could not read the nodes of this instance.",
       "noNodes": "No nodes",
       "noNodesBody": "This instance has no node to show.",
-      "manage": "Manage nodes",
       "card": "Cluster"
     },
     "standardHelp": "Standard cluster: declare every server that shares this instance's etcd cluster and prefix, the registered one included. The registered server's Admin API is the reference for configuration sync.",

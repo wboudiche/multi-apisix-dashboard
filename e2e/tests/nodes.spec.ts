@@ -355,6 +355,9 @@ test('a viewer reads the state of the nodes and no address', async ({ browser })
     await uiGoto(page, '/nodes');
     await expect(nodesPom.getNodeRow(page, 'watched')).toBeVisible();
     await expect(page.locator('main')).not.toContainText(NOWHERE);
+    await expect(
+      page.locator('main').getByRole('link', { name: i18n.t('nodes.instance.manageNodes') })
+    ).toHaveCount(0);
 
     // Where nodes are declared, with their addresses, is the super admin's.
     await nodesPom.toNodes(page, instance.id);
