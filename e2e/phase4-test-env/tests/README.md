@@ -23,7 +23,7 @@ cd ../../api
 
 # 3. Démarrer le frontend Dashboard
 cd ..
-pnpm dev
+DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev
 ```
 
 Le frontend sera accessible à: `http://127.0.0.1:5173/ui`
@@ -140,7 +140,7 @@ Le backend ou frontend n'est pas démarré:
 cd api && ./start-backend.sh
 
 # Frontend  
-pnpm dev
+DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev
 ```
 
 ### "etcd connection failed"

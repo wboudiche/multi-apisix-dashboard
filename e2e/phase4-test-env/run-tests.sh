@@ -46,7 +46,7 @@ fi
 if ! curl -s http://127.0.0.1:5173/ui > /dev/null 2>&1; then
     echo -e "${YELLOW}⚠️  Frontend is not running${NC}"
     echo "Please start the frontend:"
-    echo "  cd ../.. && pnpm dev"
+    echo "  cd ../.. && DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev"
     exit 1
 fi
 

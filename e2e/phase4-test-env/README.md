@@ -75,7 +75,7 @@ Backend will start on `http://localhost:9000`.
 ```bash
 cd ../web
 pnpm install  # First time only
-pnpm dev
+DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev
 ```
 
 Frontend will start on `http://localhost:3000`.
@@ -185,7 +185,7 @@ go run cmd/main.go
 ```bash
 cd ../web
 pnpm install
-pnpm dev
+DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev
 # Check browser console for errors
 ```
 

@@ -71,7 +71,7 @@ Server listening on :9000
 
 ```bash
 cd /home/usertn5/github_repo/kiro_ws/apisix/apisix-dashboard/multi-apisix-dashboard/web
-pnpm dev
+DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev
 ```
 
 **Résultat attendu** :
@@ -294,7 +294,7 @@ rm -rf test-results/ playwright-report/ trace.zip
 |-----------|--------|-------------|
 | Infrastructure Docker | ⬜ Non testé | À lancer avec `./setup.sh` |
 | Backend API | ⬜ Non testé | À lancer avec `go run cmd/main.go` |
-| Frontend UI | ⬜ Non testé | À lancer avec `pnpm dev` |
+| Frontend UI | ⬜ Non testé | À lancer avec `DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev` |
 | Tests E2E | ⬜ Non testé | À lancer avec `npx playwright test` |
 
 ---

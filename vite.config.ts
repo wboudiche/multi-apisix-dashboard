@@ -29,6 +29,10 @@ import i18nProgress from './vite-plugin-i18n-progress';
 
 const inDevContainer = process.env.REMOTE_CONTAINERS === 'true';
 
+// The Go backend the dev server proxies to: :8086, where CI and the docs start
+// it, unless DEV_BACKEND_URL says otherwise.
+const backendUrl = process.env.DEV_BACKEND_URL ?? 'http://127.0.0.1:8086';
+
 if (inDevContainer) {
   // eslint-disable-next-line no-console
   console.info('Running in dev container');
@@ -43,12 +47,12 @@ export default defineConfig({
     proxy: {
       // Proxy APISIX Admin requests to our Go backend (which handles multi-instance routing)
       [API_PREFIX]: {
-        target: 'http://127.0.0.1:9000',
+        target: backendUrl,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/apisix\/admin/, '/api/v1/apisix/admin'),
       },
       '/api': {
-        target: 'http://127.0.0.1:9000',
+        target: backendUrl,
         changeOrigin: true,
       },
     },

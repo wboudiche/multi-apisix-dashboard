@@ -66,7 +66,7 @@ go run cmd/main.go
 # 3. Démarrer le frontend Dashboard (terminal 2)
 cd ../web
 pnpm install
-pnpm dev
+DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev
 
 # 4. Installer Playwright (terminal 3)
 cd ../e2e/phase4-test-env/tests

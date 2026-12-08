@@ -65,7 +65,7 @@ Environment variables read by the backend (see `api/internal/config/config.go`):
 
 | Variable | Default | Notes |
 |---|---|---|
-| `PORT` | `8080` | **The frontend proxy expects `8086`** — set it explicitly. |
+| `PORT` | `8080` | **The frontend proxy expects `8086`** — set it explicitly, or point the proxy elsewhere with `DEV_BACKEND_URL` (below). |
 | `HOST` | `0.0.0.0` | |
 | `UI_DIR` | unset | Directory of the built frontend to serve under `/ui`. Unset in dev (vite serves it); the docker image sets `/app/ui`. |
 | `ETCD_ENDPOINTS` | `http://localhost:2379` | Comma-separated for HA (each entry trimmed). |
@@ -101,6 +101,8 @@ Open <http://127.0.0.1:5173/ui>. The Vite dev server proxies:
 
 - `/apisix/admin/*` → `http://127.0.0.1:8086/api/v1/apisix/admin/*`
 - `/api/*` → `http://127.0.0.1:8086/api/*`
+
+For a backend on another port, start it with `DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev`.
 
 To run the whole dashboard as one container instead, see the root `Dockerfile` and [`deploy/`](../../deploy/README.md).
 
