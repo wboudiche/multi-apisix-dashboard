@@ -25,6 +25,11 @@ import (
 const (
 	InstanceTypeStandard  = "standard"
 	InstanceTypeDecoupled = "decoupled"
+
+	// NodeSourceNone: a gateway on its own.
+	NodeSourceNone = "none"
+	// NodeSourceStatic: a cluster whose nodes are entered by hand.
+	NodeSourceStatic = "static"
 )
 
 // Instance represents an APISIX instance configuration
@@ -41,18 +46,40 @@ type Instance struct {
 	// deliberate act. Health is read from it (#281), and a gateway without one
 	// is a gateway whose health this dashboard cannot know - which is a
 	// different thing from a gateway that is unwell.
-	ControlAPIURL string   `json:"control_api_url"`
-	IsActive      bool     `json:"is_active"`
-	Type          string   `json:"type"` // standard or decoupled
-	CreatedAt     NullTime `json:"created_at"`
-	UpdatedAt     NullTime `json:"updated_at"`
+	ControlAPIURL string `json:"control_api_url"`
+	IsActive      bool   `json:"is_active"`
+	Type          string `json:"type"` // standard or decoupled
+	// NodeSource is where the instance's nodes come from: one of the
+	// NodeSource* constants. Empty on a record written before it existed; read
+	// it through Source.
+	NodeSource string   `json:"node_source,omitempty"`
+	CreatedAt  NullTime `json:"created_at"`
+	UpdatedAt  NullTime `json:"updated_at"`
+}
+
+// Source is where the instance's nodes come from. A record that does not say
+// is a cluster when it can only be one, or when it already has nodes, which
+// would otherwise go from the pages (clusters spec §7.1).
+func (i *Instance) Source(hasNodes bool) string {
+	switch {
+	case i.NodeSource != "":
+		return i.NodeSource
+	case i.IsControlPlaneOnly() || hasNodes:
+		return NodeSourceStatic
+	}
+	return NodeSourceNone
+}
+
+// IsCluster says the instance is several gateways: a decoupled one always is,
+// a standard one when it is declared so.
+func (i *Instance) IsCluster(hasNodes bool) bool {
+	return i.Source(hasNodes) != NodeSourceNone
 }
 
 // IsControlPlaneOnly says the instance serves no traffic of its own: it is the
 // control plane of a decoupled deployment, and the data planes are its nodes.
-// Nodes themselves are open to every instance: a standard one that carries
-// them is a standard cluster, several full gateways sharing one etcd prefix,
-// the registered one included (spec v3.1 change 7).
+// The nodes of a standard cluster are full gateways sharing one etcd prefix,
+// the registered one included.
 func (i *Instance) IsControlPlaneOnly() bool {
 	return i != nil && i.Type == InstanceTypeDecoupled
 }
@@ -552,6 +579,9 @@ type InstanceHealth struct {
 	// Error is the probe's own error, for a super_admin only: it quotes the
 	// Admin API address (#309). Everyone else reads Code.
 	Error string `json:"error,omitempty"`
+	// NodeSource is the instance's, resolved: with Type, what kind of
+	// deployment it is.
+	NodeSource string `json:"node_source"`
 	// Cluster health fields (added for decoupled instances)
 	NodesActiveCount  int           `json:"nodes_active_count,omitempty"`
 	NodeDisabledCount int           `json:"node_disabled_count,omitempty"`
@@ -616,6 +646,11 @@ type InstanceNodeHealth struct {
 	PluginsState     string    `json:"plugins_state,omitempty"`
 	DisabledAt       *NullTime `json:"disabled_at"`
 	DisabledReminder bool      `json:"disabled_reminder"`
+	// The Admin API of a server of a standard cluster and how it is. Only in
+	// the instance list's answer to the super admin (clusters spec §7.2):
+	// nowhere else may an address be read.
+	AdminAPIURL   string        `json:"admin_api_url,omitempty"`
+	AdminAPIState AdminAPIState `json:"admin_api_state,omitempty"`
 }
 
 // ClusterSummary is the cluster line of an instance with supervised nodes:
@@ -769,18 +804,43 @@ func DefaultPasswordPolicy() PasswordPolicy {
 
 // Node represents a data plane node in a decoupled APISIX instance
 type Node struct {
-	ID            string    `json:"id"`
-	InstanceID    string    `json:"instance_id"`
-	Name          string    `json:"name"`
-	Description   string    `json:"description"`
-	GatewayURL    string    `json:"gateway_url"`
-	ControlAPIURL string    `json:"control_api_url"`
-	Tags          []string  `json:"tags"`
-	Enabled       bool      `json:"enabled"` // spec v3.0 §4: disabled nodes are not probed nor counted
-	DisabledAt    *NullTime `json:"disabled_at"`
-	CreatedAt     NullTime  `json:"created_at"`
-	UpdatedAt     NullTime  `json:"updated_at"`
+	ID            string `json:"id"`
+	InstanceID    string `json:"instance_id"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	GatewayURL    string `json:"gateway_url"`
+	ControlAPIURL string `json:"control_api_url"`
+	// AdminAPIURL is where this server of a standard cluster can be
+	// configured, for when the cluster's own Admin API is down. Optional.
+	AdminAPIURL string `json:"admin_api_url,omitempty"`
+	// VerifiedAdminAPIURL is the AdminAPIURL found to hold the cluster's
+	// configuration, written by the dashboard alone; see AdminAPIVerified.
+	VerifiedAdminAPIURL string    `json:"verified_admin_api_url,omitempty"`
+	Tags                []string  `json:"tags"`
+	Enabled             bool      `json:"enabled"` // spec v3.0 §4: disabled nodes are not probed nor counted
+	DisabledAt          *NullTime `json:"disabled_at"`
+	CreatedAt           NullTime  `json:"created_at"`
+	UpdatedAt           NullTime  `json:"updated_at"`
 }
+
+// AdminAPIVerified says the cluster may be configured through this server: it
+// was seen holding the cluster's configuration, at the address it has now.
+func (n *Node) AdminAPIVerified() bool {
+	return n.AdminAPIURL != "" && n.VerifiedAdminAPIURL == n.AdminAPIURL
+}
+
+// AdminAPIState is how the Admin API of a server of a standard cluster is
+// (clusters spec §4.1). Empty until it is first checked.
+type AdminAPIState string
+
+const (
+	AdminAPIStateUp            AdminAPIState = "up"
+	AdminAPIStateDown          AdminAPIState = "down"
+	AdminAPIStateKeyRefused    AdminAPIState = "key_refused"
+	AdminAPIStateNotVerified   AdminAPIState = "not_verified"
+	AdminAPIStateDifferent     AdminAPIState = "different"
+	AdminAPIStateNotConfigured AdminAPIState = "not_configured"
+)
 
 // NodeState represents the overall state of a node
 type NodeState string
@@ -906,7 +966,8 @@ type NodeStatusCache struct {
 		State             PluginSyncState `json:"state"`
 		SchemaFingerprint string          `json:"schema_fingerprint,omitempty"`
 	} `json:"plugins"`
-	DisabledReminder bool `json:"disabled_reminder"`
+	AdminAPIState    AdminAPIState `json:"admin_api_state,omitempty"`
+	DisabledReminder bool          `json:"disabled_reminder"`
 }
 
 // RouteTestTarget specifies where to send the test request

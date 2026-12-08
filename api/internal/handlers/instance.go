@@ -16,6 +16,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,6 +89,9 @@ type CreateInstanceRequest struct {
 	// Deployment type, spec v3.0 §3.7: standard (default) or decoupled. The
 	// dashboard cannot detect the architecture, so it is declared.
 	Type string `json:"type"`
+	// NodeSource is none (default) or static for a standard instance, which
+	// static makes a cluster; a decoupled one is always a cluster.
+	NodeSource string `json:"node_source"`
 	// A pointer so that an omitted is_active can be defaulted rather than read
 	// as false. An inactive instance cannot be proxied to at all (see
 	// ProxyRequest), so registering one without saying otherwise used to
@@ -116,6 +120,31 @@ type UpdateInstanceRequest struct {
 	// the stored type alone. Moving decoupled → standard is refused while
 	// nodes are attached (spec v3.0 §4).
 	Type *string `json:"type"`
+	// NodeSource, as in CreateInstanceRequest; nil leaves it alone. A cluster
+	// that has nodes is made a single instance only with DropStaticNodes,
+	// which deletes them.
+	NodeSource      *string `json:"node_source"`
+	DropStaticNodes bool    `json:"drop_static_nodes"`
+}
+
+// nodeSourceFor is the node source an instance of this type is given, from the
+// one asked for ("" when none was). An error is the caller's mistake.
+func nodeSourceFor(instanceType, asked string) (string, error) {
+	switch asked {
+	case "":
+		if instanceType == models.InstanceTypeDecoupled {
+			return models.NodeSourceStatic, nil
+		}
+		return models.NodeSourceNone, nil
+	case models.NodeSourceNone:
+		if instanceType == models.InstanceTypeDecoupled {
+			return "", errors.New("a decoupled instance is always a cluster: node_source cannot be none")
+		}
+		return asked, nil
+	case models.NodeSourceStatic:
+		return asked, nil
+	}
+	return "", errors.New("node_source must be none or static")
 }
 
 // applyControlAPIURL writes an update's control API address onto an instance:
@@ -254,6 +283,12 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 		return
 	}
 
+	// The Admin API of a server of a cluster is refused outright, unlike
+	// another instance's: the rights on one would not hold on the other.
+	if h.refusesServerAdminAPI(c, req.AdminAPIURL, "") {
+		return
+	}
+
 	// Two instances may legitimately address one gateway with different admin
 	// keys, so a shared Admin API URL is a warning the caller confirms, not an error.
 	if !isForced(c) {
@@ -283,6 +318,12 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 		return
 	}
 
+	nodeSource, err := nodeSourceFor(instanceType, req.NodeSource)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
 	instance := &models.Instance{
 		Name:          req.Name,
 		Description:   req.Description,
@@ -291,6 +332,7 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 		AdminKey:      req.AdminKey,
 		GatewayURL:    req.GatewayURL,
 		Type:          instanceType,
+		NodeSource:    nodeSource,
 		// A newly registered instance is active unless the caller says not to.
 		IsActive: req.IsActive == nil || *req.IsActive,
 	}
@@ -326,6 +368,7 @@ func (h *InstanceHandler) ListInstances(c *gin.Context) {
 	if role == models.RoleSuperAdmin {
 		// Super admin sees all
 		for _, i := range instances {
+			h.resolveNodeSource(c.Request.Context(), i)
 			i.AdminKey = ""
 		}
 		c.JSON(http.StatusOK, instances)
@@ -347,6 +390,7 @@ func (h *InstanceHandler) ListInstances(c *gin.Context) {
 	filtered := make([]*models.Instance, 0)
 	for _, i := range instances {
 		if allowedIDs[i.ID] {
+			h.resolveNodeSource(c.Request.Context(), i)
 			i.AdminKey = ""
 			filtered = append(filtered, i)
 		}
@@ -375,6 +419,7 @@ func (h *InstanceHandler) GetInstance(c *gin.Context) {
 		return
 	}
 
+	h.resolveNodeSource(c.Request.Context(), instance)
 	instance.AdminKey = ""
 	c.JSON(http.StatusOK, instance)
 }
@@ -443,6 +488,9 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 	urlChanged := req.AdminAPIURL != "" &&
 		services.NormalizeAdminAPIURL(req.AdminAPIURL) != services.NormalizeAdminAPIURL(instance.AdminAPIURL)
 
+	if urlChanged && h.refusesServerAdminAPI(c, req.AdminAPIURL, instanceID) {
+		return
+	}
 	if urlChanged && !isForced(c) {
 		conflict, err := h.instanceService.FindAdminAPIURLConflict(c.Request.Context(), req.AdminAPIURL, instanceID)
 		if err != nil {
@@ -478,28 +526,9 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 	if req.IsActive != nil {
 		instance.IsActive = *req.IsActive
 	}
-	if req.Type != nil {
-		// Spec v3.0 §3.7/§4: the type is declarative, but moving
-		// decoupled → standard is refused while nodes are still attached.
-		if *req.Type != models.InstanceTypeStandard && *req.Type != models.InstanceTypeDecoupled {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "type must be standard or decoupled"})
-			return
-		}
-		if *req.Type == models.InstanceTypeStandard && instance.Type == models.InstanceTypeDecoupled {
-			nodes, err := h.nodeService.ListNodes(c.Request.Context(), instanceID)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-				return
-			}
-			if len(nodes) > 0 {
-				c.JSON(http.StatusConflict, gin.H{
-					"error": "instance still has nodes attached; remove them before switching to standard",
-					"code":  instanceHasNodesCode,
-				})
-				return
-			}
-		}
-		instance.Type = *req.Type
+	dropNodes, dropAdminAPIs, ok := h.applyDeployment(c, instance, &req)
+	if !ok {
+		return
 	}
 
 	if err := h.instanceService.UpdateInstance(c.Request.Context(), instance); err != nil {
@@ -511,10 +540,105 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		return
 	}
 
+	if err := h.settleNodes(c.Request.Context(), instanceID, dropNodes, dropAdminAPIs, urlChanged); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Instance saved, but not its nodes: " + err.Error()})
+		return
+	}
+
 	warning := h.connectionWarning(c, instance)
 
+	h.resolveNodeSource(c.Request.Context(), instance)
 	instance.AdminKey = ""
 	c.JSON(http.StatusOK, InstanceResponse{Instance: instance, ConnectionWarning: warning})
+}
+
+// refusesServerAdminAPI refuses an instance the Admin API of a server of
+// another instance's cluster, and reports whether it answered.
+func (h *InstanceHandler) refusesServerAdminAPI(c *gin.Context, adminURL, instanceID string) bool {
+	err := h.nodeService.CheckInstanceAdminAPIFree(c.Request.Context(), adminURL, instanceID)
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, services.ErrAdminAPIInUse):
+		c.JSON(http.StatusConflict, adminAPIInUseBody(err))
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
+	return true
+}
+
+// applyDeployment writes an update's type and node source onto an instance
+// (clusters spec §3.3), and says what is to be done of its nodes once it is
+// saved: deleted, or left without an Admin API. Not ok: the refusal was
+// answered.
+func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Instance, req *UpdateInstanceRequest) (dropNodes, dropAdminAPIs, ok bool) {
+	if req.Type == nil && req.NodeSource == nil {
+		return false, false, true
+	}
+	wasDecoupled := instance.IsControlPlaneOnly()
+	instanceType := instanceTypeOf(instance)
+	if req.Type != nil {
+		instanceType = *req.Type
+	}
+	if instanceType != models.InstanceTypeStandard && instanceType != models.InstanceTypeDecoupled {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "type must be standard or decoupled"})
+		return false, false, false
+	}
+
+	nodes, err := h.nodeService.ListNodes(c.Request.Context(), instance.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return false, false, false
+	}
+	hasNodes := len(nodes) > 0
+
+	// What is not asked for stays, as long as it fits the type.
+	asked := ""
+	if req.NodeSource != nil {
+		asked = *req.NodeSource
+	} else if instanceType == instanceTypeOf(instance) {
+		asked = instance.Source(hasNodes)
+	}
+	source, err := nodeSourceFor(instanceType, asked)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return false, false, false
+	}
+
+	becomesStandard := wasDecoupled && instanceType == models.InstanceTypeStandard
+	leavesCluster := source == models.NodeSourceNone && instance.IsCluster(hasNodes)
+	if hasNodes && (becomesStandard || (leavesCluster && !req.DropStaticNodes)) {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "instance still has nodes attached; remove them before switching to standard",
+			"code":  instanceHasNodesCode,
+		})
+		return false, false, false
+	}
+
+	instance.Type, instance.NodeSource = instanceType, source
+	return hasNodes && leavesCluster, !wasDecoupled && instance.IsControlPlaneOnly(), true
+}
+
+// settleNodes does what a saved instance asks of its nodes. Those of an
+// instance given another Admin API were verified against the last one.
+func (h *InstanceHandler) settleNodes(ctx context.Context, instanceID string, drop, dropAdminAPIs, urlChanged bool) error {
+	switch {
+	case drop:
+		return h.nodeService.CascadeDeleteNodes(ctx, instanceID)
+	case dropAdminAPIs || urlChanged:
+		return h.nodeService.ForgetVerifiedAdminAPIs(ctx, instanceID, dropAdminAPIs)
+	}
+	return nil
+}
+
+// resolveNodeSource has an instance say where its nodes come from when its
+// record does not: one written before records did.
+func (h *InstanceHandler) resolveNodeSource(ctx context.Context, instance *models.Instance) {
+	if instance.NodeSource != "" {
+		return
+	}
+	nodes, _ := h.nodeService.ListNodes(ctx, instance.ID)
+	instance.NodeSource = instance.Source(len(nodes) > 0)
 }
 
 // GetInstanceDependencies reports what still references an instance, so the UI
@@ -944,7 +1068,9 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 			LastCheck:  time.Now(),
 		}
 
-		if err := h.instanceService.TestConnection(c.Request.Context(), inst); err != nil {
+		// Connected while it can be configured, be it through another server
+		// of its cluster than its own.
+		if err := h.instanceService.CheckConnected(c.Request.Context(), inst); err != nil {
 			health.Status = "Disconnected"
 			health.Code = models.HealthCodeUnreachable
 			health.Error = healthErrorDetail(err, isSuperAdmin)
@@ -955,6 +1081,7 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 		// Cluster health: always for a decoupled instance, and for a standard
 		// one once it carries nodes (a standard cluster).
 		nodes, err := h.nodeService.ListNodes(c.Request.Context(), inst.ID)
+		health.NodeSource = inst.Source(len(nodes) > 0)
 		if err == nil && (len(nodes) > 0 || inst.IsControlPlaneOnly()) {
 			summary := services.SummarizeCluster(nodes, h.nodeStatusCache, inst.ID)
 			health.NodesActiveCount = summary.NodesActiveCount
@@ -968,6 +1095,9 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 			// Per-node states for the overview's expandable CP row
 			// (spec v3.0 §6.9): read-only, no URLs, no actions.
 			health.Nodes = services.BuildInstanceNodeHealths(nodes, h.nodeStatusCache, inst.ID)
+			if isSuperAdmin && !inst.IsControlPlaneOnly() {
+				services.AddAdminAPIs(health.Nodes, nodes, h.nodeStatusCache, inst.ID)
+			}
 		}
 
 		healthResults = append(healthResults, health)

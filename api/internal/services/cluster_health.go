@@ -132,6 +132,20 @@ func BuildInstanceNodeHealths(nodes []*models.Node, statusCache *cache.NodeStatu
 	return out
 }
 
+// AddAdminAPIs adds to the nodes of a standard cluster, as
+// BuildInstanceNodeHealths gives them, their Admin APIs: for the super admin
+// alone, as they are addresses.
+func AddAdminAPIs(healths []models.InstanceNodeHealth, nodes []*models.Node, statusCache *cache.NodeStatusCache, instanceID string) {
+	for i, n := range nodes {
+		healths[i].AdminAPIURL = n.AdminAPIURL
+		if n.AdminAPIURL == "" {
+			healths[i].AdminAPIState = models.AdminAPIStateNotConfigured
+		} else if status, ok := NodeStatusOf(n, statusCache, instanceID); ok {
+			healths[i].AdminAPIState = status.AdminAPIState
+		}
+	}
+}
+
 // SummarizeCluster counts an instance's nodes by state and computes the
 // cluster state with its reason. Every reader of the cluster line (instance
 // list, overview, GET /instances/:id/cluster) goes through it, so they agree.

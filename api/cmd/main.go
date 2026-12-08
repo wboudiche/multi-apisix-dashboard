@@ -98,7 +98,11 @@ func main() {
 	if pollInterval, err := time.ParseDuration(cfg.Node.PollInterval); err == nil {
 		nodeStatusCache.SetStaleAfter(3 * pollInterval)
 	}
-	nodePoller := services.NewNodePoller(etcdClient, cfg, nodeStatusCache)
+	// The servers of a standard cluster, through which it is configured when
+	// its own Admin API does not answer.
+	clusterAdmin := services.NewClusterAdmin(etcdClient, cfg)
+	services.UseClusterAdmin(clusterAdmin)
+	nodePoller := services.NewNodePoller(etcdClient, cfg, nodeStatusCache).WithClusterAdmin(clusterAdmin, nodeService)
 
 	// The overview reads the poller's cache for the decoupled instances'
 	// cluster fields (spec v3.0 §6.9) — wired here, where both sides exist.
@@ -111,7 +115,7 @@ func main() {
 
 	// Initialize handlers
 	authHandler := handlers.NewAuthHandler(authService, teamService, policyService)
-	nodeHandler := handlers.NewNodeHandler(nodeService, instanceService, cfg, nodeStatusCache, nodePoller)
+	nodeHandler := handlers.NewNodeHandler(nodeService, instanceService, cfg, nodeStatusCache, nodePoller).WithClusterAdmin(clusterAdmin)
 	teamHandler := handlers.NewTeamHandler(teamService, ownershipService, authService)
 	overviewHandler := handlers.NewOverviewHandler(overviewService)
 	upstreamHandler := handlers.NewUpstreamHandler()
