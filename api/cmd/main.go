@@ -102,7 +102,7 @@ func main() {
 	// its own Admin API does not answer.
 	clusterAdmin := services.NewClusterAdmin(etcdClient, cfg)
 	services.UseClusterAdmin(clusterAdmin)
-	nodePoller := services.NewNodePoller(etcdClient, cfg, nodeStatusCache).WithClusterAdmin(clusterAdmin, nodeService)
+	nodePoller := services.NewNodePoller(etcdClient, cfg, nodeStatusCache).WithClusterAdmin(clusterAdmin, nodeService).WithDNS(nodeService.DNS())
 
 	// The overview reads the poller's cache for the decoupled instances'
 	// cluster fields (spec v3.0 §6.9) — wired here, where both sides exist.
@@ -326,6 +326,7 @@ func setupRouter(authService *services.AuthService, instanceService *services.In
 				admin.PUT("/instances/:id/nodes/:nodeId", nodeHandler.UpdateNode)
 				admin.DELETE("/instances/:id/nodes/:nodeId", nodeHandler.DeleteNode)
 				admin.POST("/instances/:id/nodes/:nodeId/test", nodeHandler.TestNodeConnection)
+				admin.POST("/nodes/resolve", nodeHandler.ResolveNodes)
 
 				// Identity provider connections (each handler checks super_admin)
 				admin.GET("/idps", idpHandler.ListIdPs)

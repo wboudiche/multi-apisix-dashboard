@@ -64,7 +64,7 @@ type OverviewService struct {
 
 // nodeClusterLister is the slice of *NodeService the overview reads.
 type nodeClusterLister interface {
-	ListNodes(ctx context.Context, instanceID string) ([]*models.Node, error)
+	NodesOf(ctx context.Context, instance *models.Instance) (NodeList, error)
 }
 
 // WithNodeSupervision wires the node records and the poller's status cache
@@ -230,19 +230,11 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 			if s.nodeLister != nil && s.statusCache != nil {
 				nodeCtx, nodeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				defer nodeCancel()
-				if nodes, err := s.nodeLister.ListNodes(nodeCtx, instance.ID); err == nil && (len(nodes) > 0 || instance.IsControlPlaneOnly()) {
-					summary := SummarizeCluster(nodes, s.statusCache, instance.ID)
+				if list, err := s.nodeLister.NodesOf(nodeCtx, instance); err == nil && list.IsCluster(instance) {
 					mu.Lock()
-					health.NodeSource = instance.Source(len(nodes) > 0)
-					health.NodesActiveCount = summary.NodesActiveCount
-					health.NodeDisabledCount = summary.NodeDisabledCount
-					health.NodesHealthy = summary.NodesHealthy
-					health.NodesDegraded = summary.NodesDegraded
-					health.NodesUnreachable = summary.NodesUnreachable
-					health.NodesUnknown = summary.NodesUnknown
-					health.ClusterHealth = summary.ClusterHealth
-					health.ClusterReason = summary.ClusterReason
-					health.Nodes = BuildInstanceNodeHealths(nodes, s.statusCache, instance.ID)
+					health.NodeSource = instance.Source(len(list.Nodes) > 0)
+					health.SetCluster(list.Summarize(s.statusCache, instance.ID))
+					health.Nodes = BuildInstanceNodeHealths(list.Nodes, s.statusCache, instance.ID)
 					newCache[instance.ID] = health
 					mu.Unlock()
 				}

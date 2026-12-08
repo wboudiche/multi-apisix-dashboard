@@ -47,7 +47,7 @@ func (h *NodeHandler) GetCluster(c *gin.Context) {
 		return
 	}
 
-	nodes, err := h.nodeService.ListNodes(c.Request.Context(), instance.ID)
+	list, err := h.nodeService.NodesOf(c.Request.Context(), instance)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read the nodes of this instance"})
 		return
@@ -61,7 +61,7 @@ func (h *NodeHandler) GetCluster(c *gin.Context) {
 	c.JSON(http.StatusOK, models.InstanceCluster{
 		InstanceID:     instance.ID,
 		Type:           instanceTypeOf(instance),
-		ClusterSummary: services.SummarizeCluster(nodes, statusCache, instance.ID),
-		Nodes:          services.BuildClusterNodes(nodes, statusCache, instance.ID),
+		ClusterSummary: list.Summarize(statusCache, instance.ID),
+		Nodes:          services.BuildClusterNodes(list.Nodes, statusCache, instance.ID),
 	})
 }

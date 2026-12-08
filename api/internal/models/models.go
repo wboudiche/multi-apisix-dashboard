@@ -30,6 +30,11 @@ const (
 	NodeSourceNone = "none"
 	// NodeSourceStatic: a cluster whose nodes are entered by hand.
 	NodeSourceStatic = "static"
+	// NodeSourceDNS: a cluster whose nodes are found by DNS.
+	NodeSourceDNS = "dns"
+
+	NodeDNSSchemeHTTP  = "http"
+	NodeDNSSchemeHTTPS = "https"
 )
 
 // Instance represents an APISIX instance configuration
@@ -52,9 +57,27 @@ type Instance struct {
 	// NodeSource is where the instance's nodes come from: one of the
 	// NodeSource* constants. Empty on a record written before it existed; read
 	// it through Source.
-	NodeSource string   `json:"node_source,omitempty"`
-	CreatedAt  NullTime `json:"created_at"`
-	UpdatedAt  NullTime `json:"updated_at"`
+	NodeSource string `json:"node_source,omitempty"`
+	// NodeDNS is the name and port, host:port, whose addresses are the Control
+	// APIs of the nodes, with NodeSourceDNS alone; NodeDNSScheme one of the
+	// NodeDNSScheme* constants; NodeDNSGatewayPort the port each node serves
+	// traffic on, 0 when it is not given.
+	NodeDNS            string   `json:"node_dns,omitempty"`
+	NodeDNSScheme      string   `json:"node_dns_scheme,omitempty"`
+	NodeDNSGatewayPort int      `json:"node_dns_gateway_port,omitempty"`
+	CreatedAt          NullTime `json:"created_at"`
+	UpdatedAt          NullTime `json:"updated_at"`
+}
+
+// NodesFromDNS says the instance's nodes are found by DNS.
+func (i *Instance) NodesFromDNS() bool {
+	return i != nil && i.NodeSource == NodeSourceDNS
+}
+
+// HideNodeDNS takes away where the instance's nodes are found, which is their
+// addresses to whoever can ask: they are the super admin's to read.
+func (i *Instance) HideNodeDNS() {
+	i.NodeDNS, i.NodeDNSScheme, i.NodeDNSGatewayPort = "", "", 0
 }
 
 // Source is where the instance's nodes come from. A record that does not say
@@ -589,6 +612,7 @@ type InstanceHealth struct {
 	NodesDegraded     int           `json:"nodes_degraded,omitempty"`
 	NodesUnreachable  int           `json:"nodes_unreachable,omitempty"`
 	NodesUnknown      int           `json:"nodes_unknown,omitempty"`
+	NodesLeftOut      int           `json:"nodes_left_out,omitempty"`
 	ClusterHealth     ClusterHealth `json:"cluster_health,omitempty"`
 	ClusterReason     ClusterReason `json:"cluster_reason,omitempty"`
 	// Nodes lists each supervised node with its current state, for the
@@ -609,8 +633,22 @@ func (h InstanceHealth) WithoutNodes() InstanceHealth {
 	h.NodesUnknown = 0
 	h.ClusterHealth = ""
 	h.ClusterReason = ""
+	h.NodesLeftOut = 0
 	h.Nodes = nil
 	return h
+}
+
+// SetCluster gives h the cluster fields of its instance.
+func (h *InstanceHealth) SetCluster(s ClusterSummary) {
+	h.NodesActiveCount = s.NodesActiveCount
+	h.NodeDisabledCount = s.NodeDisabledCount
+	h.NodesHealthy = s.NodesHealthy
+	h.NodesDegraded = s.NodesDegraded
+	h.NodesUnreachable = s.NodesUnreachable
+	h.NodesUnknown = s.NodesUnknown
+	h.NodesLeftOut = s.NodesLeftOut
+	h.ClusterHealth = s.ClusterHealth
+	h.ClusterReason = s.ClusterReason
 }
 
 // WithoutNodes returns a copy of d whose instances carry no cluster fields
@@ -665,6 +703,8 @@ type ClusterSummary struct {
 	NodesDegraded     int           `json:"nodes_degraded"`
 	NodesUnreachable  int           `json:"nodes_unreachable"`
 	NodesUnknown      int           `json:"nodes_unknown"`
+	// NodesLeftOut is how many more nodes DNS found than an instance may have.
+	NodesLeftOut int `json:"nodes_left_out,omitempty"`
 }
 
 // ClusterNode is one node as GET /instances/:id/cluster shows it to every
@@ -821,6 +861,9 @@ type Node struct {
 	DisabledAt          *NullTime `json:"disabled_at"`
 	CreatedAt           NullTime  `json:"created_at"`
 	UpdatedAt           NullTime  `json:"updated_at"`
+	// TLSName is the name the certificate of a node found by DNS is for: its
+	// address has none. Never stored, like the node.
+	TLSName string `json:"-"`
 }
 
 // AdminAPIVerified says the cluster may be configured through this server: it
@@ -921,6 +964,11 @@ const (
 	ClusterReasonNodeDown ClusterReason = "node_down"
 	// ClusterReasonDrift: every node is up, but one holds a confirmed drift.
 	ClusterReasonDrift ClusterReason = "drift"
+	// ClusterReasonDNSFailed: the name the nodes are found from does not
+	// exist, or DNS does not answer.
+	ClusterReasonDNSFailed ClusterReason = "dns_failed"
+	// ClusterReasonDNSEmpty: that name exists, and has no address.
+	ClusterReasonDNSEmpty ClusterReason = "dns_empty"
 )
 
 // ConfigDiff is how one resource type of a node differs from the reference:
