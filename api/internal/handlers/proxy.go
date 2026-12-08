@@ -24,6 +24,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -123,6 +124,209 @@ func stripDashboardFields(body []byte) []byte {
 	return cleaned
 }
 
+// stripRouteTimestamps removes the top-level create_time and update_time from
+// a route write. APISIX keeps a create_time the body carries, and the client
+// registry binds to it (route_create_time), so the caller must not set it: left
+// out, APISIX sets it on a create and keeps the previous one on an update.
+//
+// It fails closed: a non-empty body must be exactly one JSON object Go can
+// read, with nothing after it, and what is returned is that object
+// re-marshalled, never the caller's bytes, so APISIX's parser cannot read
+// something this one did not check. Numbers stay exact. An empty body is
+// returned as it is, for APISIX to answer.
+func stripRouteTimestamps(body []byte) ([]byte, error) {
+	return canonicalObject(body, func(route map[string]any) {
+		delete(route, "create_time")
+		delete(route, "update_time")
+	})
+}
+
+// canonicalObject reads a non-empty body as exactly one JSON object, with
+// nothing after it, lets edit change it, and returns it re-marshalled: never
+// the caller's bytes, so APISIX's parser cannot read something this one did
+// not check. Numbers stay exact. An empty body is returned as it is, for
+// APISIX to answer.
+func canonicalObject(body []byte, edit func(map[string]any)) ([]byte, error) {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return body, nil
+	}
+	invalid := errors.New("invalid JSON body")
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var obj map[string]any
+	if err := decoder.Decode(&obj); err != nil || obj == nil {
+		return nil, invalid
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, invalid
+	}
+	if edit != nil {
+		edit(obj)
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(obj); err != nil {
+		return nil, invalid
+	}
+	return bytes.TrimSpace(out.Bytes()), nil
+}
+
+// stripsRouteTimestampsFor reports whether a request is a write to the routes
+// collection or to one route, not to something beneath a route. Only POST and
+// PUT: cmd/main.go routes no PATCH to the proxy.
+func stripsRouteTimestampsFor(method, resourceType, path string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut:
+		return resourceType == "routes" && !beneathResource(path)
+	}
+	return false
+}
+
+// pluginClientTypes are the types whose plugins act on a route's traffic: the
+// route's own, its service's, its plugin config's, its consumer's and its
+// consumer's group's. Not stream_routes: they run no HTTP-layer plugin such as
+// openid-connect or authz-keycloak.
+var pluginClientTypes = map[string]bool{
+	"routes": true, "services": true, "plugin_configs": true, "consumer_groups": true, "consumers": true,
+}
+
+// checksPluginClients reports whether a write is one whose body is checked
+// for the clients its plugins name: a POST or PUT of one of the
+// pluginClientTypes, or of a consumer's credential, which carries plugins of
+// its own and belongs to the consumer's team. Nothing else beneath a resource.
+func checksPluginClients(method, resourceType, path string) bool {
+	if method != http.MethodPost && method != http.MethodPut || !pluginClientTypes[resourceType] {
+		return false
+	}
+	if !beneathResource(path) {
+		return true
+	}
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	return parts[0] == "consumers" && len(parts) >= 3 && parts[2] == "credentials"
+}
+
+// pluginClientAliases are the other names a plugin's schema takes its client
+// id under. authz-keycloak's audience was a deprecated alias of client_id;
+// APISIX 3.16's schema no longer lists it (and nothing reads it), but a
+// gateway that still honours it would act on it, so it is read too. No other
+// plugin of 3.16 names its client id otherwise.
+var pluginClientAliases = map[string][]string{
+	"authz-keycloak": {"audience"},
+}
+
+// pluginClientIDs reads the client_id of every plugin a resource's body
+// configures (openid-connect, authz-keycloak, any other), and its aliases
+// (pluginClientAliases), each once. Keys are
+// matched exactly, as APISIX does: given a body canonicalObject re-marshalled,
+// it reads what the gateway will.
+func pluginClientIDs(body []byte) []string {
+	var resource map[string]json.RawMessage
+	if json.Unmarshal(body, &resource) != nil {
+		return nil
+	}
+	var plugins map[string]json.RawMessage
+	if json.Unmarshal(resource["plugins"], &plugins) != nil {
+		return nil
+	}
+	var ids []string
+	for name, raw := range plugins {
+		var conf map[string]any
+		if json.Unmarshal(raw, &conf) != nil {
+			continue
+		}
+		for _, field := range append([]string{"client_id"}, pluginClientAliases[name]...) {
+			if id, ok := conf[field].(string); ok && id != "" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+// storedClientIDs reads the resource at path from the gateway and answers the
+// client ids its plugins name: none when it does not exist. An answer it
+// cannot read is an error: the caller fails closed.
+func (h *ProxyHandler) storedClientIDs(ctx context.Context, instance *models.Instance, path string) ([]string, error) {
+	req, err := newAdminRequest(ctx, instance, path)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := proxyClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("admin API returned status %d", resp.StatusCode)
+	}
+	var stored struct {
+		Value json.RawMessage `json:"value"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&stored); err != nil {
+		return nil, err
+	}
+	return pluginClientIDs(stored.Value), nil
+}
+
+// oidcClientRefused reports whether a non-admin's write, into a resource of
+// ownerTeam, attaches a client the dashboard created for another team: the
+// client's secret would sit in a resource every member of ownerTeam reads, and
+// mint tokens the client's own route accepts (#464). A client's team is the
+// live owner of the route it was made for, on the instance it was made on;
+// one detached from its deleted route has none, and is an admin's to place. A
+// client id the registry does not hold (typed by hand) is not checked.
+func (h *ProxyHandler) oidcClientRefused(ctx context.Context, clientIDs []string, ownerTeam string) (bool, error) {
+	if h.idpService == nil || len(clientIDs) == 0 {
+		return false, nil
+	}
+	entries, err := h.idpService.ListClients(ctx, "")
+	if err != nil {
+		return false, err
+	}
+	for _, e := range entries {
+		if !slices.Contains(clientIDs, e.ClientID) {
+			continue
+		}
+		team := ""
+		if e.RouteID != "" && e.RouteCreateTime != 0 {
+			if team, err = h.ownershipService.GetOwner(ctx, e.InstanceID, "routes", e.RouteID); err != nil {
+				return false, err
+			}
+		}
+		if team == "" || team != ownerTeam {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// newClientIDs answers the client ids a non-admin's write attaches: those its
+// body names that the resource it replaces did not. A client already there
+// stays whatever became of it since - detached, or its route reassigned - so
+// that the resource can still be edited.
+func (h *ProxyHandler) newClientIDs(ctx context.Context, instance *models.Instance, method, resourceID, path string, body []byte) ([]string, error) {
+	ids := pluginClientIDs(body)
+	if len(ids) == 0 || method != http.MethodPut || resourceID == "" {
+		return ids, nil
+	}
+	stored, err := h.storedClientIDs(ctx, instance, path)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return slices.Contains(stored, id) }), nil
+}
+
+// detachesRoute reports whether a finished request deleted a route, so the
+// clients made for it must be detached from it.
+func detachesRoute(method, resourceType, resourceID, path string, status int) bool {
+	return method == http.MethodDelete && status == http.StatusOK &&
+		resourceType == "routes" && resourceID != "" && namesResourceItself(path)
+}
+
 // injectTeamID adds the owning team to a single-resource Admin API response,
 // under the same field the list path uses.
 //
@@ -180,6 +384,10 @@ const teamNotAssignedCode = "team_not_assigned"
 // team that owns the resource, or in the team they named for a create
 // (#394).
 const teamReadOnlyCode = "team_read_only"
+
+// oidcClientOtherTeamCode marks a route write refused because the
+// openid-connect client it names was made for another team's route (#464).
+const oidcClientOtherTeamCode = "oidc_client_other_team"
 
 // maxListRows is the point past which a full list fetch is worth a log line.
 // Nothing is truncated - dropping rows would hide resources - but an operator
@@ -303,6 +511,29 @@ func invalidProxyPath(path string) bool {
 	return false
 }
 
+// pathOutsideAdminCharset reports whether a segment of a path holds anything
+// beyond what the Admin API keys by: letters, digits, "-", "_" and ".".
+//
+// The checks read the path the router decoded once; the string is forwarded
+// as it is, and the gateway reads it again. Any other character can make the
+// two readings differ. An escape left after decoding is decoded once more, so
+// /routes/%2e%2e%2fprotos%2fp1 - an id under routes, to the checks - was
+// written as /protos/p1 by anyone allowed to write a route. A "?" or "#"
+// ends the path the gateway sees, and the resource it acts on is not the one
+// whose ownership was read. Held to an allowlist rather than refusing those
+// characters one by one: every type, id, username and plugin name fits it.
+//
+// Kept apart from invalidProxyPath, which the route test also runs on gateway
+// paths, where a route's own path may hold any of these.
+func pathOutsideAdminCharset(path string) bool {
+	for _, seg := range strings.Split(strings.Trim(path, "/"), "/") {
+		if seg != "" && !apisixIDChars(seg, true) {
+			return true
+		}
+	}
+	return false
+}
+
 // namesResourceItself reports whether path is <type>/<id>, the only shape in
 // which the id getResourceMetadata reads is the resource's own. A consumer's
 // credential, /consumers/<username>/credentials/<id>, reads as the consumer.
@@ -357,14 +588,15 @@ func deepWriteRefused(method, path string) bool {
 
 // Messages for the proxy's authorization refusals.
 const (
-	unassignedResourceMsg = "This resource is not assigned to a team. Ask an admin to assign it before editing."
-	alreadyExistsMsg      = "A resource with this name or ID already exists. Choose a different one, or edit the existing resource."
-	couldNotVerifyMsg     = "Could not verify the resource before writing to it"
-	otherTeamMsg          = "Resource owned by another team"
-	accessDeniedMsg       = "Access denied to this resource"
-	teamRequiredMsg       = "Choose which of your teams this is for before creating it."
-	teamNotAssignedMsg    = "You are not assigned to this team on this instance"
-	teamReadOnlyMsg       = "You are a viewer in that team on this instance: you can read its resources, not change them or create one in it."
+	unassignedResourceMsg  = "This resource is not assigned to a team. Ask an admin to assign it before editing."
+	alreadyExistsMsg       = "A resource with this name or ID already exists. Choose a different one, or edit the existing resource."
+	couldNotVerifyMsg      = "Could not verify the resource before writing to it"
+	otherTeamMsg           = "Resource owned by another team"
+	accessDeniedMsg        = "Access denied to this resource"
+	teamRequiredMsg        = "Choose which of your teams this is for before creating it."
+	teamNotAssignedMsg     = "You are not assigned to this team on this instance"
+	oidcClientOtherTeamMsg = "A client this resource's plugins name belongs to another team. Use a client of the resource's own team."
+	teamReadOnlyMsg        = "You are a viewer in that team on this instance: you can read its resources, not change them or create one in it."
 )
 
 // refuse answers a request the team rules turn down. error_msg as well as
@@ -413,6 +645,14 @@ func unownedWriteDenied(resourceExists bool) bool {
 type ProxyHandler struct {
 	instanceService  *services.InstanceService
 	ownershipService *services.OwnershipService
+	idpService       *services.IdPService
+	// getInstance is instanceService.GetInstance, a field so a test can serve
+	// an instance without etcd.
+	getInstance func(ctx context.Context, id string) (*models.Instance, error)
+	// getOwner and listOwners are ownershipService's GetOwner and
+	// ListOwnersByResourceType, fields for the same reason.
+	getOwner   func(ctx context.Context, instanceID, resourceType, resourceID string) (string, error)
+	listOwners func(ctx context.Context, instanceID, resourceType string) (map[string]string, error)
 	// Held per handler rather than per request: paging through an
 	// upstream-filtered list is several requests, and re-reading the whole
 	// service table on each was the cost this exists to remove.
@@ -427,8 +667,12 @@ type ProxyHandler struct {
 	upstreamHealth *upstreamHealthCache
 }
 
-func NewProxyHandler(instanceService *services.InstanceService, ownershipService *services.OwnershipService) *ProxyHandler {
+func NewProxyHandler(instanceService *services.InstanceService, ownershipService *services.OwnershipService, idpService *services.IdPService) *ProxyHandler {
 	return &ProxyHandler{
+		getInstance:        instanceService.GetInstance,
+		getOwner:           ownershipService.GetOwner,
+		listOwners:         ownershipService.ListOwnersByResourceType,
+		idpService:         idpService,
 		instanceService:    instanceService,
 		ownershipService:   ownershipService,
 		serviceUpstreams:   newServiceUpstreamCache(time.Now),
@@ -543,7 +787,7 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		return
 	}
 
-	instance, err := h.instanceService.GetInstance(c.Request.Context(), instanceID)
+	instance, err := h.getInstance(c.Request.Context(), instanceID)
 	if err != nil || instance == nil || !instance.IsActive {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Instance not found or inactive"})
 		return
@@ -561,7 +805,8 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 	// "/routes/../ssls/<id>" — passing the routes permission check while the
 	// request actually lands on the forbidden ssls resource.
 	// An empty segment is refused for the same reason (see invalidProxyPath).
-	if invalidProxyPath(path) || deepWriteRefused(c.Request.Method, path) {
+	// And any character the Admin API does not key by: see pathOutsideAdminCharset.
+	if invalidProxyPath(path) || pathOutsideAdminCharset(path) || deepWriteRefused(c.Request.Method, path) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid path"})
 		c.Abort()
 		return
@@ -577,6 +822,17 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Role not permitted for this resource"})
 		c.Abort()
 		return
+	}
+
+	// A caller who may read this type but not write it - a viewer, or a
+	// developer on a type only an admin writes - reads it with its credentials
+	// replaced (#463): reading a route must not be enough to act as its
+	// client. On the team-owned types, a non-admin who may write the type is
+	// still a viewer in some of their teams (#394), so their rows are decided
+	// one owner at a time below.
+	readsOnly := !isAdmin && redactedTypes[resourceType] && !models.HasResourcePermission(effRole, resourceType, "write")
+	hidesCredentialsOf := func(ownerTeamID string) bool {
+		return !isAdmin && redactedTypes[resourceType] && (readsOnly || !scope.mayWrite(ownerTeamID))
 	}
 
 	// Read before the checks below: a PUT addressed to a collection names its
@@ -652,9 +908,15 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		return
 	}
 
+	// The team the resource written belongs to, or will once written: its
+	// recorded owner, else the team the ownership step below records.
+	writeTeam := effectiveTeamID
 	if !isAdmin {
 		if ownershipChecked(c.Request.Method, resourceID) {
-			ownerTeamID, _ := h.ownershipService.GetOwner(c.Request.Context(), instanceID, resourceType, resourceID)
+			ownerTeamID, _ := h.getOwner(c.Request.Context(), instanceID, resourceType, resourceID)
+			if ownerTeamID != "" {
+				writeTeam = ownerTeamID
+			}
 
 			if ownerTeamID == "" {
 				// No ownership record. Either this creates something new - a
@@ -760,12 +1022,45 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		c.Request.Method == http.MethodPatch {
 		bodyBytes = stripDashboardFields(bodyBytes)
 	}
+	if stripsRouteTimestampsFor(c.Request.Method, resourceType, path) {
+		var err error
+		if bodyBytes, err = stripRouteTimestamps(bodyBytes); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+			return
+		}
+	}
+	// The clients a non-admin's write attaches must be of the team the
+	// resource belongs to. Read from the body as re-marshalled, which is what
+	// APISIX gets.
+	if !isAdmin && checksPluginClients(c.Request.Method, resourceType, path) {
+		var err error
+		if bodyBytes, err = canonicalObject(bodyBytes, nil); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body", "error_msg": "invalid JSON body"})
+			return
+		}
+		ids, err := h.newClientIDs(c.Request.Context(), instance, c.Request.Method, resourceID, checkPath, bodyBytes)
+		refused := false
+		if err == nil {
+			refused, err = h.oidcClientRefused(c.Request.Context(), ids, writeTeam)
+		}
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": couldNotVerifyMsg, "error_msg": couldNotVerifyMsg})
+			return
+		}
+		if refused {
+			refuse(c, http.StatusForbidden, oidcClientOtherTeamMsg, oidcClientOtherTeamCode)
+			return
+		}
+	}
 
 	proxyReq, _ := http.NewRequest(c.Request.Method, targetURL, bytes.NewReader(bodyBytes))
 	for key, values := range c.Request.Header {
 		// If-None-Match is a contract between the dashboard and this proxy
 		// (see createOnlyRequested); APISIX has no business acting on it.
-		if key != "Host" && key != "Authorization" && key != "If-None-Match" {
+		// Accept-Encoding is the browser's: the answer is read here - filtered,
+		// redacted - so it is asked for in an encoding this proxy reads, which
+		// the transport negotiates and decodes on its own.
+		if key != "Host" && key != "Authorization" && key != "If-None-Match" && key != "Accept-Encoding" {
 			for _, v := range values {
 				proxyReq.Header.Add(key, v)
 			}
@@ -894,11 +1189,24 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		}
 	}
 
+	// Clients made for a deleted route are detached from it, so a route
+	// created later under the same id inherits none, whatever its create_time.
+	// As above, the route is already gone: a failure is logged, not returned.
+	if h.idpService != nil && detachesRoute(c.Request.Method, resourceType, resourceID, path, resp.StatusCode) {
+		ctx, cancel := ownershipWriteContext(c.Request.Context())
+		_, err := h.idpService.DetachRoute(ctx, instanceID, resourceID)
+		cancel()
+		if err != nil {
+			log.Printf("[instance %s] routes %s was deleted, but its OIDC clients could not be detached: %v",
+				instanceID, resourceID, err)
+		}
+	}
+
 	// An SSL's expiry is not a field APISIX stores - it is what the certificate
-	// says - and ssls are not team-scoped, so this sits outside the block
-	// below rather than inside it (#145).
-	// resourceID == "" rather than isListGET: that flag also means "a list this
-	// proxy filters by team", which ssls are not.
+	// says (#145). Annotated here, before the team filter below, so the rows a
+	// viewer is left with carry it as an admin's do; ssls are team-owned since
+	// #455. resourceID == "" rather than isListGET, so the annotation does not
+	// depend on whether the list is one this proxy filters.
 	if c.Request.Method == http.MethodGet && resp.StatusCode == http.StatusOK &&
 		resourceType == "ssls" && resourceID == "" {
 		respBody = annotateCertificateList(respBody)
@@ -908,7 +1216,10 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 	// Applies to every team-owned resource type — not just routes/services/
 	// upstreams — so a non-admin cannot read another team's consumers,
 	// consumer_groups or stream_routes.
-	if c.Request.Method == http.MethodGet && resp.StatusCode == http.StatusOK && teamScopedResources[resourceType] {
+	// Every success, not only a 200: the team filter and the credentials it
+	// hides are what this caller may read, whatever the status says.
+	if c.Request.Method == http.MethodGet && resp.StatusCode >= http.StatusOK &&
+		resp.StatusCode < http.StatusMultipleChoices && teamScopedResources[resourceType] {
 		if isListGET {
 			// __warning uses the same "__" prefix as __team_id: a field the
 			// dashboard injects, not something APISIX sent. It carries a caveat
@@ -918,11 +1229,18 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 			// pass for complete. During an incident that is the difference
 			// between "no route reaches this upstream" and "I could not check".
 			var resources struct {
-				List    []map[string]interface{} `json:"list"`
-				Total   int                      `json:"total"`
-				Warning string                   `json:"__warning,omitempty"`
+				List    rowList `json:"list"`
+				Total   int     `json:"total"`
+				Warning string  `json:"__warning,omitempty"`
 			}
-			if err := json.Unmarshal(respBody, &resources); err == nil {
+			err := json.Unmarshal(respBody, &resources)
+			// A list that cannot be read cannot be narrowed to a non-admin's
+			// teams, nor their credentials taken out: not for them.
+			if err != nil && !isAdmin {
+				refuseUnreadable(c, instanceID, resourceType)
+				return
+			}
+			if err == nil {
 				if len(resources.List) > maxListRows {
 					// The whole list is fetched so filtering can precede
 					// pagination. Say so rather than quietly working through an
@@ -932,7 +1250,7 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 				}
 
 				// Batch fetch all ownerships for this resource type
-				ownerMap, _ := h.ownershipService.ListOwnersByResourceType(c.Request.Context(), instanceID, resourceType)
+				ownerMap, _ := h.listOwners(c.Request.Context(), instanceID, resourceType)
 
 				// A route reaches its upstream directly or through a service,
 				// so the upstream filter needs the service table to answer for
@@ -1070,6 +1388,11 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 				filtered := make([]map[string]interface{}, 0, len(resources.List))
 				for _, r := range resources.List {
 					val, ok := r["value"].(map[string]interface{})
+					// A row that is not {key, value} names no team and is
+					// not read as a resource: a non-admin does not get it.
+					if !ok && !isAdmin {
+						continue
+					}
 					if ok {
 						// Consumers are keyed by username; everything else by id.
 						id, _ := val["id"].(string)
@@ -1113,6 +1436,10 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 						if !matchesListFilters(val, filters) {
 							continue
 						}
+
+						if hidesCredentialsOf(ownerTeamID) {
+							redactRow(resourceType, r)
+						}
 					}
 					filtered = append(filtered, r)
 				}
@@ -1152,7 +1479,7 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 				respBody, _ = json.Marshal(resources)
 			}
 		} else {
-			ownerTeamID, _ := h.ownershipService.GetOwner(c.Request.Context(), instanceID, resourceType, resourceID)
+			ownerTeamID, _ := h.getOwner(c.Request.Context(), instanceID, resourceType, resourceID)
 			// Any of the caller's teams, whichever one they named: the team
 			// named narrows a list, not what they may open.
 			if !isAdmin && !scope.mayAccess(ownerTeamID) {
@@ -1167,16 +1494,61 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 			// only this response to go on, and without it the reassign dialog
 			// cannot name the current team — nor tell a route that is already
 			// unowned from one the operator is about to detach.
+			// Redacted first: injectTeamID reads the first JSON value and
+			// drops whatever follows it, which is no answer to pass on to this
+			// caller either.
+			if hidesCredentialsOf(ownerTeamID) {
+				if respBody, err = redactCredentials(resourceType, respBody); err != nil {
+					refuseUnreadable(c, instanceID, resourceType)
+					return
+				}
+			}
 			respBody = injectTeamID(respBody, ownerTeamID)
 		}
 	}
 
+	// Every other answer of a type the caller may not write: the types no team
+	// owns (global rules, plugin metadata, secrets), and whatever the team
+	// filter above did not decode. Redacting twice changes nothing.
+	if c.Request.Method == http.MethodGet && resp.StatusCode < http.StatusMultipleChoices && readsOnly {
+		if respBody, err = redactCredentials(resourceType, respBody); err != nil {
+			refuseUnreadable(c, instanceID, resourceType)
+			return
+		}
+	}
+
 	for k, v := range resp.Header {
+		// The body above may not be the one APISIX sent: its length is
+		// counted again for the one sent here.
+		if http.CanonicalHeaderKey(k) == "Content-Length" {
+			continue
+		}
 		for _, vv := range v {
 			c.Header(k, vv)
 		}
 	}
 	c.Data(resp.StatusCode, resp.Header.Get("Content-Type"), respBody)
+}
+
+// rowList is a list's rows. APISIX answers an empty collection with an empty
+// object rather than an array (see parseServiceUpstreams), which is a list
+// of nothing, not an answer to refuse.
+type rowList []map[string]interface{}
+
+func (l *rowList) UnmarshalJSON(data []byte) error {
+	if t := bytes.TrimSpace(data); bytes.Equal(t, []byte("{}")) || bytes.Equal(t, []byte("null")) {
+		*l = rowList{}
+		return nil
+	}
+	return json.Unmarshal(data, (*[]map[string]interface{})(l))
+}
+
+// refuseUnreadable answers, in place of an answer of the gateway this proxy
+// could not read, an error that carries nothing of it: for a caller who may
+// not read every credential it might hold, a failure is closed (#463).
+func refuseUnreadable(c *gin.Context, instanceID, resourceType string) {
+	log.Printf("[instance %s] a %s answer could not be read, and was not passed on", instanceID, resourceType)
+	c.JSON(http.StatusBadGateway, gin.H{"error": "The gateway's answer could not be read"})
 }
 
 func (h *ProxyHandler) ListRoutes(c *gin.Context)    { h.ProxyRequest(c) }
@@ -1213,6 +1585,13 @@ func ownershipActionFor(teamID *string) ownershipAction {
 	}
 }
 
+// reassignableType reports whether a resource type is one a team can be given.
+// A record for any other type is read by nothing - no filter, no write check -
+// but CountByTeam counts it, and a team it names can then not be deleted.
+func reassignableType(resourceType string) bool {
+	return teamScopedResources[resourceType]
+}
+
 // ReassignOwnership changes the team owner of a resource (admin only)
 func (h *ProxyHandler) ReassignOwnership(c *gin.Context) {
 	jwtRole := middleware.GetRole(c)
@@ -1232,6 +1611,10 @@ func (h *ProxyHandler) ReassignOwnership(c *gin.Context) {
 
 	resourceType := c.Param("resource_type")
 	resourceID := c.Param("resource_id")
+	if !reassignableType(resourceType) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "This resource type is not owned by a team"})
+		return
+	}
 
 	// A pointer, so that an omitted team_id (nil) stays an error while an
 	// explicitly empty one means "detach this resource from its team". A plain

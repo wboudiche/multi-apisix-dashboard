@@ -11,6 +11,15 @@
   --brand-hover: #E53532;
   --brand-active: #D32F2F;
   --brand-subtle: rgba(248, 66, 63, 0.1);
+  --table-head-bg: linear-gradient(180deg, #FAFBFC 0%, #F0F2F5 100%);
+  /* A surface a step off the card's: a modal's header and footer. */
+  --surface-muted: #FAFBFC;
+  /* Where the page's background fades to, at its foot. */
+  --bg-fade: #F0F2F5;
+  /* The brand red as text on a brand-tinted fill, at 4.5:1 or more. */
+  --brand-ink: #b32626;
+  --scroll-thumb: linear-gradient(180deg, #BCC1C6 0%, #8B9399 100%);
+  --scroll-thumb-hover: linear-gradient(180deg, #A8AFB5 0%, #7A8389 100%);
 
   /* Premium color palette */
   --bg-primary: #F8F9FA;
@@ -111,7 +120,7 @@ body::before {
 /* ===== App Shell ===== */
 
 [class*="AppShell-main"] {
-  background: linear-gradient(180deg, var(--bg-primary) 0%, #F0F2F5 100%) !important;
+  background: linear-gradient(180deg, var(--bg-primary) 0%, var(--bg-fade) 100%) !important;
 }
 
 /* ===== Header ===== */
@@ -140,12 +149,24 @@ body::before {
   width: 100% !important;
 }
 
+/* The router marks the current page aria-current; nothing sets
+   data-active, so the bar and the fill keyed on it alone never showed. */
+[class*="NavLink-root"][aria-current="page"],
 [class*="NavLink-root"][data-active="true"] {
   background: linear-gradient(135deg, var(--brand-subtle) 0%, rgba(248, 66, 63, 0.05) 100%) !important;
   box-shadow: inset 3px 0 0 var(--brand) !important;
+  /* The brand red on its pink was 3.15:1, under the 4.5:1 text needs; the
+     darker red reads at about 6:1, the bar beside it keeps the brand's. */
+  color: var(--brand-ink) !important;
 }
 
-[class*="NavLink-root"]:hover:not([data-active="true"]) {
+[class*="NavLink-root"][aria-current="page"] [class*="NavLink-label"],
+[class*="NavLink-root"][data-active="true"] [class*="NavLink-label"],
+[class*="NavLink-root"][data-active="true"] [class*="NavLink-section"] {
+  color: var(--brand-ink) !important;
+}
+
+[class*="NavLink-root"]:hover:not([data-active="true"]):not([aria-current="page"]) {
   background: linear-gradient(135deg, rgba(248, 66, 63, 0.06) 0%, rgba(248, 66, 63, 0.02) 100%) !important;
 }
 
@@ -158,12 +179,20 @@ button[type="submit"] {
   font-weight: 600 !important;
   font-family: 'DM Sans', sans-serif !important;
   letter-spacing: 0.02em;
-  padding: 8px 16px;
+  padding: 0 16px;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
   transition: all var(--transition-base);
   position: relative;
   overflow: hidden;
+}
+
+/* A Mantine button is as tall as its size draws it, so it takes no padding
+   above or below: 8px of each left a 26px compact-sm button 10px for a 15px
+   label, and a 30px xs one 14px, and cut the tops off. A submit button that
+   is not Mantine's has no height of its own and keeps them. */
+button[type="submit"]:not(.mantine-Button-root) {
+  padding: 8px 16px;
 }
 
 .mantine-Button-root:not(.mantine-PasswordInput-visibilityToggle):not([aria-label*="toggle"]):not([class*="ActionIcon"])::before,
@@ -272,28 +301,78 @@ table {
 }
 
 table thead tr {
-  background: linear-gradient(180deg, #FAFBFC 0%, #F0F2F5 100%) !important;
+  background: var(--table-head-bg) !important;
 }
 
 table th {
   font-family: 'Sora', sans-serif !important;
   font-weight: 600 !important;
-  font-size: 0.7rem !important;
+  font-size: 0.75rem !important;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--text-secondary) !important;
   border-bottom: 2px solid var(--brand) !important;
-  padding: 16px 20px !important;
+  padding: 14px 12px !important;
   background: transparent !important;
   white-space: nowrap;
 }
 
+/* A badge in a cell is a value - a status, a path, a role, a plugin - and a
+   Mantine badge shrinks to an ellipsis when its column is narrow, which left
+   "PU..." for Published and "U..." for User. In a table that scrolls the
+   table grows instead; in one that does not, the card would clip it. */
+[class*="TableScrollContainer"] td [class*="Badge-root"] {
+  min-width: max-content;
+}
+
+/* The row actions, kept in view at the end of a table that scrolls. A sticky
+   cell sticks within the nearest box that clips, and the table clips its own
+   corners: such a table hands its border and its corners to the container
+   that scrolls it, which clips them in its place. */
+[class*="TableScrollContainer-scrollContainer"]:has(.sticky-actions) {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+}
+
+table:has(.sticky-actions) {
+  overflow: visible;
+  border: none !important;
+  border-radius: 0 !important;
+}
+
+table th.sticky-actions,
+table td.sticky-actions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--bg-card) !important;
+}
+
+/* Marked off from what scrolls under it, when something does: a column that
+   stays put, not one that cut the table short. A table that fits shows none,
+   which read as a panel set apart from its own rows. */
+[data-overflowing="true"] table th.sticky-actions,
+[data-overflowing="true"] table td.sticky-actions {
+  border-left: 1px solid var(--border-light) !important;
+  box-shadow: -10px 0 12px -10px rgba(0, 0, 0, 0.25);
+}
+
+table th.sticky-actions {
+  background: var(--table-head-bg) !important;
+}
+
+/* Opaque, as the cells it covers scroll under it, and tinted with the row
+   when the row is hovered: the hover's gradient ends at this tint. */
+table tbody tr:hover td.sticky-actions {
+  background: linear-gradient(rgba(248, 66, 63, 0.03), rgba(248, 66, 63, 0.03)), var(--bg-card) !important;
+}
+
 table td {
-  padding: 16px 20px !important;
+  padding: 14px 12px !important;
   border-bottom: 1px solid var(--border-light) !important;
   color: var(--text-primary) !important;
   font-family: 'DM Sans', sans-serif !important;
-  font-size: 0.9rem;
+  font-size: 0.9375rem;
 }
 
 table tbody tr {
@@ -326,6 +405,15 @@ table tbody tr:last-child td {
   font-family: 'DM Sans', sans-serif !important;
   padding: 8px 12px !important;
   min-height: 40px !important;
+}
+
+/* A field that is a button - one that opens a list, as the clients' does -
+   took Mantine's line height of a whole field on top of the padding above,
+   and sat its text 16px from the top and 4px from the bottom. */
+button[class*="Input-input"] {
+  display: flex !important;
+  align-items: center;
+  line-height: normal !important;
 }
 
 /* Reset internal inputs for complex components (TagsInput, MultiSelect) that cause double borders */
@@ -383,7 +471,7 @@ select:focus,
 [class*="FormLabel-root"] {
   font-family: 'Sora', sans-serif !important;
   font-weight: 600 !important;
-  font-size: 0.8rem !important;
+  font-size: 0.875rem !important;
   color: var(--text-secondary) !important;
   margin-bottom: 6px !important;
   letter-spacing: 0.03em;
@@ -395,11 +483,13 @@ select:focus,
   border: none !important;
   border-radius: var(--radius-xl) !important;
   box-shadow: var(--shadow-xl) !important;
-  overflow: hidden;
+  /* Sideways only: Mantine scrolls a dialog taller than the screen inside
+     its content box, and `overflow: hidden` cut that dialog off instead. */
+  overflow-x: hidden;
 }
 
 [class*="Modal-header"] {
-  background: linear-gradient(180deg, #FAFBFC 0%, var(--bg-card) 100%) !important;
+  background: linear-gradient(180deg, var(--surface-muted) 0%, var(--bg-card) 100%) !important;
   border-bottom: 1px solid var(--border-light) !important;
   padding: 24px 28px !important;
 }
@@ -418,7 +508,7 @@ select:focus,
 [class*="Modal-footer"] {
   padding: 20px 28px !important;
   border-top: 1px solid var(--border-light) !important;
-  background: #FAFBFC !important;
+  background: var(--surface-muted) !important;
 }
 
 /* ===== Badge ===== */
@@ -426,7 +516,7 @@ select:focus,
 [class*="Badge-root"] {
   font-family: 'Sora', sans-serif !important;
   font-weight: 600 !important;
-  font-size: 0.7rem !important;
+  font-size: 0.75rem !important;
   letter-spacing: 0.05em;
   padding: 4px 10px !important;
   border-radius: var(--radius-full) !important;
@@ -487,7 +577,7 @@ select:focus,
 [class*="Tabs-tab"] {
   font-family: 'Sora', sans-serif !important;
   font-weight: 600 !important;
-  font-size: 0.85rem !important;
+  font-size: 0.9375rem !important;
   letter-spacing: 0.03em;
   padding: 12px 20px !important;
   border-radius: var(--radius-md) var(--radius-md) 0 0 !important;
@@ -506,20 +596,115 @@ select:focus,
   background: var(--border-medium) !important;
 }
 
-[class*="Switch-track"][data-checked="true"] {
+/* Checked, by the input's own state: Mantine sets no data-checked on the
+   track, so a rule keyed on it never matched, and a switch that was on
+   showed the grey of one that is off. */
+.mantine-Switch-input:checked:not(:disabled) + .mantine-Switch-track {
   background: var(--brand) !important;
+  border-color: var(--brand) !important;
+}
+
+/* ===== Dimmed text ===== */
+
+/* Mantine's dimmed - descriptions, hints, secondary text - is its gray 6,
+   3.3:1 on white, under the 4.5:1 text needs. */
+:root[data-mantine-color-scheme="light"] {
+  --mantine-color-dimmed: #5f6670;
+}
+
+/* ===== A record's ID ===== */
+
+/* Shown as a line of text, not a field: the input rule above gives every
+   input a border, a background and a height, and an ID read off a detail
+   page needs none of them - nor the background of a disabled one, which a
+   detail page's section is. Disabled, as a record's ID is not to be edited:
+   the copy button beside it is how it is taken whole. */
+.id-line .mantine-Input-input,
+.id-line .mantine-Input-input:disabled,
+.id-line .mantine-Input-input[data-disabled] {
+  border: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  font-family: var(--mantine-font-family-monospace) !important;
+  font-size: 0.8125rem !important;
+  color: var(--text-secondary) !important;
+}
+
+/* A record whose ID is its name: read as a name, not as a key. */
+.id-line.id-line--name .mantine-Input-input {
+  font-family: inherit !important;
+  font-size: 0.875rem !important;
+  color: var(--text-primary) !important;
+}
+
+/* ===== Fields shown, not edited ===== */
+
+/* A detail page shows its record in disabled fields: their value is there to
+   be read, not greyed out of the way. Mantine dims one twice - its dimmed
+   colour, then 0.6 opacity - which left 1.8:1 on the dark surface, and under
+   4.5:1 on the light one too. Its value is now read in full, and the field
+   is set apart by a background of its own instead: the input rule above
+   gives every field the card's, disabled or not, so the fade was all that
+   told a locked field from one to type in. The placeholder of an empty one
+   stays faint, so that it does not pass for a value. */
+.mantine-Input-input:disabled,
+.mantine-Input-input[data-disabled] {
+  background: var(--bg-secondary) !important;
+  color: var(--text-secondary) !important;
+  /* WebKit colours a disabled field's text by this, over color. */
+  -webkit-text-fill-color: var(--text-secondary) !important;
+  opacity: 1 !important;
+}
+
+.mantine-Input-input:disabled::placeholder,
+.mantine-Input-input[data-disabled] ::placeholder,
+.mantine-Input-input[data-disabled]::placeholder {
+  color: var(--text-muted) !important;
+  -webkit-text-fill-color: var(--text-muted) !important;
+}
+
+/* The pills of a field shown, not edited - a route's labels - keep the
+   card's background, or they melt into the field's own. */
+.mantine-Input-input[data-disabled] .mantine-Pill-root {
+  background: var(--bg-card) !important;
+}
+
+/* ===== SegmentedControl ===== */
+
+/* The options not chosen: Mantine's grey on the control's own grey was 3.9:1,
+   under the 4.5:1 text needs. */
+[data-mantine-color-scheme="light"] .mantine-SegmentedControl-label:not([data-active]):not([data-disabled]) {
+  color: #565b61 !important;
+}
+
+/* The services list puts its Table/Cards control in the pro table's toolbar
+   menu, which fades an item it takes for unselected to 0.75 - over the
+   control's own state, and its text under 4.5:1. */
+.ant-pro-table-list-toolbar-inline-menu-item {
+  opacity: 1 !important;
 }
 
 /* ===== Tooltip ===== */
 
 [class*="Tooltip-tooltip"] {
   font-family: 'DM Sans', sans-serif !important;
-  font-size: 0.75rem !important;
+  font-size: 0.8125rem !important;
   font-weight: 500 !important;
   padding: 8px 14px !important;
   border-radius: var(--radius-md) !important;
   background: linear-gradient(180deg, #2D3136 0%, #1A1D21 100%) !important;
+  /* Light on this dark background whatever the scheme: Mantine's dark
+     scheme draws a light tooltip with black text, and that black stayed on
+     the dark background above - all but unreadable. */
+  color: #F0F2F5 !important;
   box-shadow: var(--shadow-md) !important;
+}
+
+/* On a dark page the tooltip's own dark needs an edge to stand apart. */
+[data-mantine-color-scheme="dark"] [class*="Tooltip-tooltip"] {
+  border: 1px solid var(--border-medium) !important;
 }
 
 /* ===== Scrollbar ===== */
@@ -535,13 +720,13 @@ select:focus,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, #BCC1C6 0%, #8B9399 100%);
+  background: var(--scroll-thumb);
   border-radius: var(--radius-full);
   border: 2px solid var(--bg-secondary);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #A8AFB5 0%, #7A8389 100%);
+  background: var(--scroll-thumb-hover);
 }
 
 /* ===== Title/Heading ===== */
@@ -598,15 +783,13 @@ select:focus,
 }
 
 /* ===== Stepper - Timeline Styling (APISIX Style) ===== */
-
-.mantine-Stepper-root {
-  justify-content: center;
-}
+/* One line per step: the number, then the name beside it. */
 
 .mantine-Stepper-step {
-  flex-direction: column !important;
+  flex-direction: row !important;
   align-items: center !important;
   gap: var(--space-2) !important;
+  min-width: 0 !important;
   transition: all var(--transition-base) !important;
 }
 
@@ -614,56 +797,36 @@ select:focus,
   margin-right: 0 !important;
   width: 32px !important;
   height: 32px !important;
+  /* Mantine's own minimum is the md size's: the number in an oval. */
+  min-width: 32px !important;
+  min-height: 32px !important;
   font-weight: 700 !important;
   font-family: 'Outfit', sans-serif !important;
-  font-size: 0.9rem !important;
+  font-size: 0.875rem !important;
   transition: all var(--transition-base) !important;
   border-width: 2px !important;
 }
 
-.mantine-Stepper-step {
-  flex-direction: column !important;
-  align-items: center !important;
-  justify-content: flex-start !important;
-  gap: 0 !important;
-  min-width: 120px !important;
-}
-
 .mantine-Stepper-stepBody {
-  text-align: center !important;
-  margin-top: var(--space-2) !important;
-  margin-left: 0 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
+  margin: 0 !important;
 }
 
 .mantine-Stepper-stepLabel {
-  font-size: 0.75rem !important;
+  font-size: 0.875rem !important;
   text-transform: uppercase !important;
   letter-spacing: 0.05em !important;
-  margin-bottom: 2px !important;
-  text-align: center !important;
-}
-
-.mantine-Stepper-stepDescription {
-  font-size: 10px !important;
-  max-width: 140px !important;
-  text-align: center !important;
-  white-space: normal !important;
+  margin: 0 !important;
+  white-space: nowrap !important;
 }
 
 .mantine-Stepper-separator {
-  margin: 0 -20px !important;
-  /* Pull separators inward towards icons slightly */
-  margin-top: 16px !important;
+  margin: 0 var(--space-3) !important;
   flex: 1 !important;
-  z-index: 1 !important;
 }
 
 /* Active and Completed States */
 .mantine-Stepper-step[data-active="true"] .mantine-Stepper-stepIcon {
-  background: white !important;
+  background: var(--bg-card) !important;
   color: var(--brand) !important;
   border-color: var(--brand) !important;
   box-shadow: 0 0 0 4px var(--brand-glow) !important;
@@ -778,7 +941,20 @@ select:focus,
 [data-mantine-color-scheme="dark"] {
   --bg-primary: #0F1113;
   --bg-secondary: #1A1D21;
+  /* These two are antd's colorBgContainer and colorBgElevated too, in
+     src/config/antdConfigProvider.tsx: change them together. */
   --bg-card: #252830;
+  --bg-elevated: #2C3039;
+  --text-inverse: #0F1113;
+  --table-head-bg: linear-gradient(180deg, #2C3039 0%, #262931 100%);
+  --surface-muted: #2A2D35;
+  --bg-fade: #15171A;
+  --brand-ink: #FF8A87;
+  --scroll-thumb: linear-gradient(180deg, #4A505A 0%, #3A3F48 100%);
+  --scroll-thumb-hover: linear-gradient(180deg, #5A616C 0%, #4A505A 100%);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.3);
   --text-primary: #F0F2F5;
   --text-secondary: #A0A4AB;
   --text-muted: #6C7280;

@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 import {
+  Alert,
   Badge,
   Button,
   Code,
@@ -36,11 +37,25 @@ import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 
 import { FormItemEditor } from '@/components/form/Editor';
+import {
+  AUTH_PRIMARY_FIELDS,
+  isAuthClientPlugin,
+  readRestriction,
+  type Restriction,
+  RESTRICTION_DEFAULT_PRIORITY,
+  runsAfterRestriction,
+  sameRestriction,
+  writeRestriction,
+} from '@/utils/auth-clients';
+import type { OidcRouteContext } from '@/utils/keycloak-client';
+import { finishOidc, OIDC_PLUGIN, OIDC_PRIMARY_FIELDS, oidcMode } from '@/utils/oidc';
 import type { PluginConfigValue } from '@/utils/plugin-priority';
 import { withPriority } from '@/utils/plugin-priority';
 import IconChevronRight from '~icons/material-symbols/chevron-right';
 import IconExpandMore from '~icons/material-symbols/expand-more';
 
+import { AuthClientsSection } from './AuthClientsSection';
+import { OidcSection } from './OidcSection';
 import type { PluginCardListProps } from './PluginCardList';
 import {
   CATEGORY_COLORS,
@@ -50,8 +65,19 @@ import {
 import { PluginSchemaForm } from './PluginSchemaForm';
 import { PLUGIN_TEMPLATES } from './pluginTemplates';
 
-export type PluginConfig = { name: string; config: object };
+export type PluginConfig = {
+  name: string;
+  config: object;
+  /**
+   * The route's consumer-restriction, when the clients section changed who
+   * may call: an object to set, null to take it away. Absent, it is left as
+   * it is.
+   */
+  restriction?: Record<string, unknown> | null;
+};
 export type PluginEditorDrawerProps = Pick<PluginCardListProps, 'mode'> & {
+  /** The route being edited, when it is one: lets openid-connect make a client for it. */
+  route?: OidcRouteContext;
   opened: boolean;
   onClose: () => void;
   onSave: (props: PluginConfig) => void;
@@ -73,6 +99,31 @@ export type PluginEditorDrawerProps = Pick<PluginCardListProps, 'mode'> & {
    * rather than offering a number nobody here knows.
    */
   defaultPriority?: number;
+  /**
+   * Whether this form edits what callers must get through - on a route, a
+   * service, a plugin config, a global rule - rather than a consumer's own
+   * credential. An authentication plugin whose callers the gateway holds then
+   * lists them, and makes a new one.
+   */
+  showClients?: boolean;
+  /**
+   * The plugin is edited by another schema than the route's - an auth
+   * plugin on a consumer, by its consumer_schema - so the route-side
+   * example it would start from does not apply.
+   */
+  noTemplate?: boolean;
+  /**
+   * The consumer-restriction the route holds now, beside this plugin: the
+   * clients section reads who it lets through from it, and changes it.
+   */
+  restriction?: unknown;
+  /** Where the gateway runs consumer-restriction when the route says nothing. */
+  restrictionDefaultPriority?: number;
+  /**
+   * The route's other authentication plugins. Each must pass on its own, so
+   * a client gets through only holding a credential of every one of them.
+   */
+  otherAuthPlugins?: string[];
 };
 
 const isEmptyConfig = (p: object): boolean => isEmpty(p) || isNil(p);
@@ -81,18 +132,30 @@ const toConfigStr = (p: object): string => {
   return !isEmptyConfig(p) ? JSON.stringify(p, null, 2) : '{}';
 };
 
-const getDefaultConfig = (name: string, config: object): string => {
+/**
+ * The example a plugin starts from: none when it is edited by another schema
+ * than the route's its template was written for - key-auth on a consumer
+ * takes a key, not the header a route reads one from.
+ */
+const templateOf = (name: string, noTemplate?: boolean) =>
+  noTemplate ? undefined : PLUGIN_TEMPLATES.find((tpl) => tpl.plugin === name);
+
+const getDefaultConfig = (name: string, config: object, noTemplate?: boolean): string => {
   if (!isEmptyConfig(config)) return toConfigStr(config);
-  const template = PLUGIN_TEMPLATES.find((tpl) => tpl.plugin === name);
+  const template = templateOf(name, noTemplate);
   if (template && !isEmpty(template.config)) {
     return JSON.stringify(template.config, null, 2);
   }
   return '{}';
 };
 
-const getDefaultConfigObj = (name: string, config: object): Record<string, unknown> => {
+const getDefaultConfigObj = (
+  name: string,
+  config: object,
+  noTemplate?: boolean
+): Record<string, unknown> => {
   if (!isEmptyConfig(config)) return config as Record<string, unknown>;
-  const template = PLUGIN_TEMPLATES.find((tpl) => tpl.plugin === name);
+  const template = templateOf(name, noTemplate);
   if (template && !isEmpty(template.config)) {
     return template.config as Record<string, unknown>;
   }
@@ -113,11 +176,19 @@ const hasFormableProperties = (schema: SchemaObj | undefined): schema is SchemaO
   return Object.keys(schema.properties).some((k) => k !== '_meta');
 };
 
-const SchemaHints = ({ schema, name }: { schema: SchemaObj; name: string }) => {
+const SchemaHints = ({
+  schema,
+  name,
+  noTemplate,
+}: {
+  schema: SchemaObj;
+  name: string;
+  noTemplate?: boolean;
+}) => {
   const { t } = useTranslation();
   const [exampleOpened, { toggle: toggleExample }] = useDisclosure(false);
 
-  const template = PLUGIN_TEMPLATES.find((tpl) => tpl.plugin === name);
+  const template = templateOf(name, noTemplate);
 
   const requiredFields = useMemo(() => {
     const req = schema?.required || [];
@@ -198,6 +269,12 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
     schema,
     showPriority,
     defaultPriority,
+    showClients,
+    restriction,
+    restrictionDefaultPriority,
+    otherAuthPlugins,
+    noTemplate,
+    route,
   } = props;
   const { name, config } = plugin;
   const { t } = useTranslation();
@@ -206,33 +283,67 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
 
   const [editorMode, setEditorMode] = useState<string>(canShowForm ? 'form' : 'json');
   const [formValue, setFormValue] = useState<Record<string, unknown>>(() =>
-    getDefaultConfigObj(name, config)
+    getDefaultConfigObj(name, config, noTemplate)
   );
 
   const methods = useForm<{ config: string }>({
     criteriaMode: 'all',
     disabled: mode === 'view',
-    defaultValues: { config: getDefaultConfig(name, config) },
+    defaultValues: { config: getDefaultConfig(name, config, noTemplate) },
   });
+
+  // Who may call, as the clients section shows it: read from the route's
+  // consumer-restriction, and written back to it on save once changed.
+  const [access, setAccess] = useState<Restriction>(() => readRestriction(restriction));
 
   // Reset when the drawer is handed another plugin. Its own state follows
   // while rendering, compared with the plugin it last reset for; the JSON
   // field lives in react-hook-form, outside React state, and is still set from
-  // an effect.
-  const [lastPlugin, setLastPlugin] = useState({ name, config, canShowForm });
+  // an effect. The restriction is compared by value: the parent hands a fresh
+  // copy of it on each render, and a choice made here is not to be reset by
+  // a render that changed nothing.
+  const restrictionKey = JSON.stringify(restriction ?? null);
+  const [lastPlugin, setLastPlugin] = useState({ name, config, canShowForm, restrictionKey, noTemplate });
   if (
     lastPlugin.name !== name ||
     lastPlugin.config !== config ||
-    lastPlugin.canShowForm !== canShowForm
+    lastPlugin.canShowForm !== canShowForm ||
+    lastPlugin.restrictionKey !== restrictionKey ||
+    // Followed as the JSON field's effect follows it: the form and the JSON
+    // start from the same config.
+    lastPlugin.noTemplate !== noTemplate
   ) {
-    setLastPlugin({ name, config, canShowForm });
-    setFormValue(getDefaultConfigObj(name, config));
+    setLastPlugin({ name, config, canShowForm, restrictionKey, noTemplate });
+    setFormValue(getDefaultConfigObj(name, config, noTemplate));
     setEditorMode(canShowForm ? 'form' : 'json');
+    setAccess(readRestriction(restriction));
   }
 
+  const clientsShown = !!showClients && isAuthClientPlugin(name);
+  const stored = readRestriction(restriction);
+  // What the route held, offered again when "only" is picked back.
+  const storedNames = stored.mode === 'only' ? stored.names : [];
+  // Changed is what differs from the route, not what was clicked: picked
+  // away and back, the choice is the stored one, and nothing is rewritten.
+  const accessChanged = !sameRestriction(access, stored);
+  // A list with nobody on it would let no client through, and the gateway
+  // refuses an empty one: the save waits for a name.
+  const accessIncomplete =
+    clientsShown && access.mode === 'only' && access.names.length === 0;
+
+  const restrictionToSave = useCallback((): Pick<PluginConfig, 'restriction'> => {
+    if (!clientsShown || !accessChanged || access.mode === 'custom') return {};
+    return {
+      restriction: writeRestriction(
+        restriction,
+        access.mode === 'only' ? access.names : null
+      ),
+    };
+  }, [clientsShown, accessChanged, access, restriction]);
+
   useEffect(() => {
-    methods.setValue('config', getDefaultConfig(name, config));
-  }, [config, name, methods, canShowForm]);
+    methods.setValue('config', getDefaultConfig(name, config, noTemplate));
+  }, [config, name, methods, canShowForm, noTemplate]);
 
   const handleClose = useCallback(() => {
     onClose();
@@ -282,6 +393,21 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
 
   const priority = editedConfig?._meta?.priority;
 
+  // The restriction looks at the consumer the plugin found, so the plugin
+  // must run first - the higher priority runs first. Run after it, the
+  // restriction finds no consumer and turns every request away.
+  const storedMeta = (restriction as { _meta?: { priority?: unknown } } | undefined)?._meta;
+  const restrictionPriority =
+    typeof storedMeta?.priority === 'number'
+      ? storedMeta.priority
+      : (restrictionDefaultPriority ?? RESTRICTION_DEFAULT_PRIORITY);
+  const ownPriority = Number.isFinite(priority) ? (priority as number) : defaultPriority;
+  // Any restriction in force, the custom ones too: each looks at the consumer.
+  const runsLate =
+    clientsShown &&
+    access.mode !== 'any' &&
+    runsAfterRestriction(ownPriority, restrictionPriority);
+
   const setPriority = useCallback(
     (next: number | undefined) => {
       if (!editedConfig) return;
@@ -295,15 +421,23 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
     [editedConfig, editorMode, methods]
   );
 
+  // openid-connect on a route: a login keeps people signed in with a cookie,
+  // which the gateway refuses to set up without a secret.
+  const oidcShown = !!showClients && name === OIDC_PLUGIN;
+  const finish = useCallback(
+    (c: Record<string, unknown>) => (oidcShown ? finishOidc(c) : c),
+    [oidcShown]
+  );
+
   const handleSave = useCallback(() => {
     if (editorMode === 'form') {
-      onSave({ name, config: formValue });
+      onSave({ name, config: finish(formValue), ...restrictionToSave() });
     } else {
       const configStr = methods.getValues('config');
-      onSave({ name, config: JSON.parse(configStr) });
+      onSave({ name, config: finish(JSON.parse(configStr)), ...restrictionToSave() });
     }
     handleClose();
-  }, [editorMode, formValue, methods, name, onSave, handleClose]);
+  }, [editorMode, formValue, methods, name, onSave, handleClose, restrictionToSave, finish]);
 
   const category = name ? getPluginCategory(name) : 'other';
   const categoryColor = CATEGORY_COLORS[category];
@@ -387,21 +521,85 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
       )}
 
       {editorMode === 'json' && schemaObj && name && (
-        <SchemaHints schema={schemaObj} name={name} />
+        <SchemaHints schema={schemaObj} name={name} noTemplate={noTemplate} />
       )}
 
       {editorMode === 'form' && canShowForm ? (
         <>
-          <ScrollArea.Autosize mah="65vh" type="scroll">
+          {/* Its scrollbar in sight whenever the fields overflow, as in the
+              picker: shown only while scrolling, nothing said there were
+              more fields below. */}
+          <ScrollArea.Autosize mah="65vh" type="auto" offsetScrollbars="y">
             <PluginSchemaForm
               schema={schemaObj}
               value={formValue}
               onChange={setFormValue}
               disabled={mode === 'view'}
+              // The fields a route's form sets: a consumer's credential is
+              // another schema, whose own fields are all to be seen.
+              primaryKeys={
+                clientsShown && isAuthClientPlugin(name)
+                  ? AUTH_PRIMARY_FIELDS[name]
+                  : oidcShown
+                    ? OIDC_PRIMARY_FIELDS
+                    : undefined
+              }
+              // bearer_only is the section's question, redirect_uri its
+              // field. A session holding only the secret generated for it
+              // is no reason to unfold the rest; one with settings of its own is.
+              hiddenKeys={
+                oidcShown
+                  ? // redirect_uri is the section's field for a login; for a
+                    // token, one left from before stays in More options.
+                    oidcMode(formValue) === 'login'
+                    ? ['bearer_only', 'redirect_uri']
+                    : ['bearer_only']
+                  : undefined
+              }
+              quietKeys={
+                oidcShown &&
+                formValue.session &&
+                typeof formValue.session === 'object' &&
+                Object.keys(formValue.session).every((k) => k === 'secret')
+                  ? ['session']
+                  : undefined
+              }
+              afterPrimary={
+                oidcShown ? (
+                  <OidcSection
+                    config={formValue}
+                    onChange={setFormValue}
+                    readOnly={mode === 'view'}
+                    route={route}
+                  />
+                ) : undefined
+              }
             />
+            {clientsShown && (
+              <AuthClientsSection
+                plugin={name}
+                config={formValue}
+                readOnly={mode === 'view'}
+                access={access}
+                onAccessChange={setAccess}
+                storedNames={storedNames}
+                otherPlugins={otherAuthPlugins ?? []}
+              />
+            )}
+            {runsLate && (
+              <Alert color="yellow" variant="light" mt="sm">
+                {t('form.plugins.clients.accessOrder')}
+              </Alert>
+            )}
           </ScrollArea.Autosize>
           {mode !== 'view' && (
-            <Button fullWidth mt="md" size="md" onClick={handleSave}>
+            <Button
+              fullWidth
+              mt="md"
+              size="md"
+              onClick={handleSave}
+              disabled={accessIncomplete}
+            >
               {mode === 'add' && t('form.btn.add')}
               {mode === 'edit' && t('form.btn.save')}
             </Button>
@@ -409,6 +607,18 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
         </>
       ) : (
         <FormProvider {...methods}>
+          {clientsShown && accessChanged && access.mode !== 'custom' && (
+            <Text size="sm" c={accessIncomplete ? 'red' : 'dimmed'} mb="xs">
+              {accessIncomplete
+                ? t('form.plugins.clients.accessEmptyJson')
+                : t('form.plugins.clients.accessPending')}
+            </Text>
+          )}
+          {runsLate && (
+            <Alert color="yellow" variant="light" mb="xs">
+              {t('form.plugins.clients.accessOrder')}
+            </Alert>
+          )}
           <form>
             <FormItemEditor
               name="config"
@@ -424,8 +634,9 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
               fullWidth
               mt="md"
               size="md"
+              disabled={accessIncomplete}
               onClick={methods.handleSubmit(({ config: configStr }) => {
-                onSave({ name, config: JSON.parse(configStr) });
+                onSave({ name, config: finish(JSON.parse(configStr)), ...restrictionToSave() });
                 handleClose();
               })}
             >

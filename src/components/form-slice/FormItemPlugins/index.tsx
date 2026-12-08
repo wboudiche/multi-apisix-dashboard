@@ -42,7 +42,9 @@ import {
 import { genControllerProps } from '@/components/form/util';
 import { currentInstanceIdAtom } from '@/stores/instance';
 import type { APISIXType } from '@/types/schema/apisix';
+import { RESTRICTION_PLUGIN } from '@/utils/auth-clients';
 import { errorText } from '@/utils/error-text';
+import type { OidcRouteContext } from '@/utils/keycloak-client';
 import type { PluginConfigValue } from '@/utils/plugin-priority';
 import { effectivePriority, inExecutionOrder } from '@/utils/plugin-priority';
 
@@ -58,12 +60,14 @@ export type FormItemPluginsProps<T extends FieldValues> = InputWrapperProps &
   UseControllerProps<T> & {
     onChange?: (value: Record<string, unknown>) => void;
     context?: PluginContext;
+    /** The route these plugins belong to; lets openid-connect make a client for it. */
+    route?: OidcRouteContext;
   } & Partial<NeedPluginSchema>;
 
 export const FormItemPlugins = <T extends FieldValues>(
   props: FormItemPluginsProps<T>
 ) => {
-  const { context, ...propsWithoutContext } = props;
+  const { context, route, ...propsWithoutContext } = props;
   const {
     controllerProps,
     restProps: { schema = 'schema', ...restProps },
@@ -93,9 +97,12 @@ export const FormItemPlugins = <T extends FieldValues>(
       originObj: Record<string, Record<string, unknown>>;
     }) {
       const { names, originObj } = props;
-      this.allPluginNames = context === 'consumer'
-        ? names.filter((n) => getPluginCategory(n) === 'authentication')
-        : names;
+      // What the gateway serves, as it serves it. A consumer takes any plugin
+      // - a quota per client is the usual one - and a credential's list is
+      // already the plugins with a consumer_schema, the ones APISIX takes in
+      // a credential. The dashboard's own category table hid the first and
+      // drifted with each release (#411).
+      this.allPluginNames = names;
       this.pluginSchemaObj = new Map(Object.entries(originObj));
     },
     // In the order the gateway will run them, not the order they were added:
@@ -168,8 +175,12 @@ export const FormItemPlugins = <T extends FieldValues>(
       fOnChange(obj);
     },
     update(config: PluginConfig) {
-      const { name, config: pluginConfig } = config;
+      const { name, config: pluginConfig, restriction } = config;
       this.__map.set(name, pluginConfig);
+      // Who may call is the route's consumer-restriction, set from the form
+      // of the authentication plugin it narrows.
+      if (restriction === null) this.__map.delete(RESTRICTION_PLUGIN);
+      else if (restriction) this.__map.set(RESTRICTION_PLUGIN, restriction);
       this.save();
       this.setSelectPluginsOpened(false);
     },
@@ -184,6 +195,9 @@ export const FormItemPlugins = <T extends FieldValues>(
     get curPluginSchema() {
       const d = this.pluginSchemaObj.get(this.curPlugin.name);
       if (!d) return {};
+      // On a consumer the gateway checks an auth plugin against its
+      // consumer_schema: key-auth wants the key there, not a header to read.
+      if (context === 'consumer' && d.consumer_schema) return d.consumer_schema;
       return d[schema as keyof typeof d];
     },
     editorOpened: false,
@@ -266,7 +280,22 @@ export const FormItemPlugins = <T extends FieldValues>(
           onEdit={(name) => pluginsOb.on('edit', name)}
         />
         <PluginEditorDrawer
+          route={route}
           showPriority
+          showClients={context !== 'consumer' && schema === 'schema'}
+          // Edited by its consumer_schema on a consumer: not from the
+          // route-side example of its template.
+          noTemplate={
+            context === 'consumer' &&
+            !!pluginsOb.pluginSchemaObj.get(pluginsOb.curPlugin.name)?.consumer_schema
+          }
+          restriction={toJS(pluginsOb.__map.get(RESTRICTION_PLUGIN))}
+          restrictionDefaultPriority={pluginsOb.priorityDefaults[RESTRICTION_PLUGIN]}
+          otherAuthPlugins={pluginsOb.selected.filter(
+            (n) =>
+              n !== pluginsOb.curPlugin.name &&
+              getPluginCategory(n) === 'authentication'
+          )}
           defaultPriority={pluginsOb.priorityDefaults[pluginsOb.curPlugin.name]}
           mode={isView ? 'view' : pluginsOb.mode}
           schema={toJS(pluginsOb.curPluginSchema)}

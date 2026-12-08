@@ -88,12 +88,12 @@ export const ClusterNodesTable = ({ nodes }: { nodes: InstanceNodeHealth[] }) =>
                 {node.name}
               </Text>
               {!node.enabled && node.disabled_at && (
-                <Text size="10px" c="dimmed">
+                <Text size="xs" c="dimmed">
                   {t('nodes.disabledSince', { date: new Date(node.disabled_at).toLocaleDateString() })}
                 </Text>
               )}
               {node.disabled_reminder && (
-                <Text size="10px" c="orange">
+                <Text size="xs" c="orange">
                   ⚠ {t('nodes.drawer.disabledReminder', {
                     days: node.disabled_at ? dayjs().diff(dayjs(node.disabled_at), 'day') : 0,
                   })}

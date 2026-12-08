@@ -15,7 +15,6 @@
  * limitations under the License.
  */
 import {
-  Box,
   Button,
   Grid,
   Group,
@@ -223,7 +222,7 @@ export const RoutesFilterBar: FC<RoutesFilterBarProps> = ({
       <Button variant="default" size="sm" onClick={reset}>
         {t('routes.list.filterReset')}
       </Button>
-      <Button color="blue" variant="filled" size="sm" onClick={search}>
+      <Button variant="filled" size="sm" onClick={search}>
         {t('routes.list.filterSearch')}
       </Button>
       <Button
@@ -237,7 +236,7 @@ export const RoutesFilterBar: FC<RoutesFilterBarProps> = ({
             <IconArrowDropDown width="14" height="14" />
           )
         }
-        style={{ color: '#1890ff', fontWeight: 400 }}
+        style={{ fontWeight: 400 }}
       >
         {expanded ? t('routes.list.filterCollapse') : t('routes.list.filterExpand')}
       </Button>
@@ -245,7 +244,7 @@ export const RoutesFilterBar: FC<RoutesFilterBarProps> = ({
   );
 
   return (
-    <Paper p="md" mb="md" radius="sm" shadow="sm" w="100%" style={{ border: '1px solid #eee' }}>
+    <Paper p="md" mb="md" radius="sm" shadow="sm" w="100%" style={{ border: '1px solid var(--border-light)' }}>
       <Stack gap="md">
         {!expanded ? (
           <Group justify="space-between" align="center">
@@ -263,32 +262,24 @@ export const RoutesFilterBar: FC<RoutesFilterBarProps> = ({
             <Grid.Col span={4}>{statusFilter}</Grid.Col>
 
             <Grid.Col span={4}>
-              {/* Given its own frame because it is the one an operator reaches
-                  for during an incident: the question is which routes touch the
-                  gateway that is failing. */}
-              <Box
-                p="xs"
-                style={{
-                  border: '1px solid var(--mantine-color-blue-4)',
-                  background: 'var(--mantine-color-blue-0)',
-                  borderRadius: 'var(--mantine-radius-sm)',
-                }}
-              >
-                <Group gap={6} mb={6} wrap="nowrap">
-                  <Text size="sm" fw={600}>{t('routes.list.filterUpstream')}</Text>
-                  <Text size="xs" c="dimmed">{t('routes.list.filterMultiHint')}</Text>
-                </Group>
-                <MultiSelect
-                  data={upstreamOptions}
-                  placeholder={t('routes.list.filterUpstreamPlaceholder')}
-                  size="sm"
-                  searchable
-                  clearable
-                  nothingFoundMessage={t('routes.list.filterUpstreamEmpty')}
-                  value={asList(draft.upstream_id)}
-                  onChange={(v) => set('upstream_id', v.length > 0 ? v : undefined)}
-                />
-              </Box>
+              {/* First of the second row: the one an operator reaches for during
+                  an incident - which routes touch the gateway that is failing.
+                  A blue frame of its own set it lower than the filters beside
+                  it, and read as a misalignment. */}
+              <Group gap={6} mb={6} wrap="nowrap">
+                <Text size="sm" fw={500}>{t('routes.list.filterUpstream')}</Text>
+                <Text size="xs" c="dimmed">{t('routes.list.filterMultiHint')}</Text>
+              </Group>
+              <MultiSelect
+                data={upstreamOptions}
+                placeholder={t('routes.list.filterUpstreamPlaceholder')}
+                size="sm"
+                searchable
+                clearable
+                nothingFoundMessage={t('routes.list.filterUpstreamEmpty')}
+                value={asList(draft.upstream_id)}
+                onChange={(v) => set('upstream_id', v.length > 0 ? v : undefined)}
+              />
             </Grid.Col>
 
             {isAdmin && (

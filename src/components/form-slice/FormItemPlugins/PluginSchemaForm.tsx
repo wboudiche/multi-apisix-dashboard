@@ -16,6 +16,8 @@
  */
 import {
   ActionIcon,
+  Button,
+  Collapse,
   Group,
   NumberInput,
   Select,
@@ -26,11 +28,13 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import IconAdd from '~icons/material-symbols/add';
+import IconChevronRight from '~icons/material-symbols/chevron-right';
 import IconDelete from '~icons/material-symbols/delete-outline';
+import IconExpandMore from '~icons/material-symbols/expand-more';
 import IconHelp from '~icons/material-symbols/help-outline';
 
 type JSONSchema = {
@@ -54,6 +58,21 @@ type PluginSchemaFormProps = {
   value: Record<string, unknown>;
   onChange: (value: Record<string, unknown>) => void;
   disabled?: boolean;
+  /**
+   * The fields most configurations set, shown first and in this order. The
+   * others fold away under More options, with the required ones kept in
+   * view. Absent, every field shows, as before.
+   */
+  primaryKeys?: string[];
+  /** Fields another control of the form sets in their place: not shown. */
+  hiddenKeys?: string[];
+  /**
+   * Fields the form fills in itself, such as a generated secret: a value in
+   * one is no reason to open More options.
+   */
+  quietKeys?: string[];
+  /** Shown after the primary fields, before More options. */
+  afterPrimary?: ReactNode;
 };
 
 const FieldLabel = ({ name, required, description }: { name: string; required?: boolean; description?: string }) => (
@@ -350,7 +369,33 @@ const SchemaField = ({
 };
 
 export const PluginSchemaForm = (props: PluginSchemaFormProps) => {
-  const { schema, value: externalValue, onChange, disabled } = props;
+  const {
+    schema,
+    value: externalValue,
+    onChange,
+    disabled,
+    primaryKeys,
+    hiddenKeys = [],
+    quietKeys = [],
+    afterPrimary,
+  } = props;
+  const { t } = useTranslation();
+  // Open from the start when a folded field holds something of its own - a
+  // setting someone made, such as an anonymous_consumer letting callers in
+  // without a key, is not one to hide - but not for a value the schema would
+  // have put there anyway.
+  const [moreOpened, setMoreOpened] = useState(() =>
+    Object.entries(externalValue).some(
+      ([k, v]) =>
+        !!primaryKeys &&
+        !primaryKeys.includes(k) &&
+        k !== '_meta' &&
+        !hiddenKeys.includes(k) &&
+        !quietKeys.includes(k) &&
+        v !== undefined &&
+        JSON.stringify(v) !== JSON.stringify(schema.properties?.[k]?.default)
+    )
+  );
   const [localValue, setLocalValue] = useState<Record<string, unknown>>(externalValue);
 
   // Follow the value handed in whenever it changes, while rendering rather
@@ -361,18 +406,27 @@ export const PluginSchemaForm = (props: PluginSchemaFormProps) => {
     setLocalValue(externalValue);
   }
 
+  // The parent hears of the change here, in the event, and not from inside a
+  // state updater: React runs updaters while rendering this form, and a
+  // parent's setState from there is an update to another component during
+  // render, which React warns about and may run twice.
+  // Two changes in one event must build on each other, not both on the last
+  // render's value: the latest is kept here, and caught up after each render.
+  const latest = useRef(localValue);
+  useEffect(() => {
+    latest.current = localValue;
+  }, [localValue]);
   const handleFieldChange = useCallback(
     (fieldName: string, fieldValue: unknown) => {
-      setLocalValue((prev) => {
-        const next = { ...prev };
-        if (fieldValue === undefined || fieldValue === '' || fieldValue === null) {
-          delete next[fieldName];
-        } else {
-          next[fieldName] = fieldValue;
-        }
-        onChange(next);
-        return next;
-      });
+      const next = { ...latest.current };
+      if (fieldValue === undefined || fieldValue === '' || fieldValue === null) {
+        delete next[fieldName];
+      } else {
+        next[fieldName] = fieldValue;
+      }
+      latest.current = next;
+      setLocalValue(next);
+      onChange(next);
     },
     [onChange]
   );
@@ -381,26 +435,65 @@ export const PluginSchemaForm = (props: PluginSchemaFormProps) => {
   const requiredSet = new Set(schema.required || []);
 
   // Sort: required fields first, then alphabetical
-  const sortedKeys = Object.keys(properties).sort((a, b) => {
+  const sortedKeys = Object.keys(properties).filter((k) => !hiddenKeys.includes(k)).sort((a, b) => {
     const aReq = requiredSet.has(a) ? 0 : 1;
     const bReq = requiredSet.has(b) ? 0 : 1;
     if (aReq !== bReq) return aReq - bReq;
     return a.localeCompare(b);
   });
 
+  const renderField = (key: string) => (
+    <SchemaField
+      key={key}
+      name={key}
+      schema={properties[key]}
+      value={localValue[key]}
+      onChange={(v) => handleFieldChange(key, v)}
+      required={requiredSet.has(key)}
+      disabled={disabled}
+    />
+  );
+
+  if (!primaryKeys) {
+    return <Stack gap="sm">{sortedKeys.map(renderField)}</Stack>;
+  }
+
+  const primary = [
+    ...sortedKeys.filter((k) => requiredSet.has(k) && !primaryKeys.includes(k)),
+    ...primaryKeys.filter((k) => k in properties),
+  ];
+  const rest = sortedKeys.filter((k) => !primary.includes(k));
+
   return (
     <Stack gap="sm">
-      {sortedKeys.map((key) => (
-        <SchemaField
-          key={key}
-          name={key}
-          schema={properties[key]}
-          value={localValue[key]}
-          onChange={(v) => handleFieldChange(key, v)}
-          required={requiredSet.has(key)}
-          disabled={disabled}
-        />
-      ))}
+      {primary.map(renderField)}
+      {afterPrimary}
+      {rest.length > 0 && (
+        <>
+          <Button
+            variant="subtle"
+            size="compact-sm"
+            color="gray"
+            justify="flex-start"
+            w="fit-content"
+            px={0}
+            leftSection={
+              moreOpened ? (
+                <IconExpandMore width="16" height="16" />
+              ) : (
+                <IconChevronRight width="16" height="16" />
+              )
+            }
+            aria-expanded={moreOpened}
+            onClick={() => setMoreOpened((o) => !o)}
+          >
+            {t('form.plugins.moreOptions')}
+          </Button>
+          <Collapse in={moreOpened}>
+            <Stack gap="sm">{rest.map(renderField)}</Stack>
+          </Collapse>
+        </>
+      )}
     </Stack>
   );
 };

@@ -20,7 +20,7 @@ import './styles/global.css';
 // zod's own "Required", as a key the forms translate: see the file.
 import './config/zod-errors';
 
-import { createTheme, MantineProvider } from '@mantine/core';
+import { createTheme } from '@mantine/core';
 import { ModalsProvider } from '@mantine/modals';
 import { Notifications } from '@mantine/notifications';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -29,6 +29,7 @@ import { StrictMode } from 'react';
 import ReactDOM from 'react-dom/client';
 
 import { followOtherTabs } from './apis/session';
+import { LocalizedMantineProvider } from './components/LocalizedMantineProvider';
 import { queryClient, router } from './config/global';
 
 // APISIX Brand Colors
@@ -52,6 +53,16 @@ const theme = createTheme({
     ],
   },
   fontFamily: '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  // One step up from Mantine's 12/14/16/18/20px: most of the dashboard is
+  // written in xs and sm, which left table cells, hints and assignments at
+  // 12px. md stays 16px, so a body text and the inputs do not move.
+  fontSizes: {
+    xs: '0.8125rem',
+    sm: '0.9375rem',
+    md: '1rem',
+    lg: '1.125rem',
+    xl: '1.25rem',
+  },
   headings: {
     fontFamily: '"Outfit", "Sora", sans-serif',
     fontWeight: '700',
@@ -171,14 +182,14 @@ if (!rootElement.innerHTML) {
   const root = ReactDOM.createRoot(rootElement);
   root.render(
     <StrictMode>
-      <MantineProvider theme={theme}>
+      <LocalizedMantineProvider theme={theme}>
         <Notifications position="top-right" autoClose={5000} limit={5} />
         <QueryClientProvider client={queryClient}>
           <ModalsProvider>
             <RouterProvider router={router} />
           </ModalsProvider>
         </QueryClientProvider>
-      </MantineProvider>
+      </LocalizedMantineProvider>
     </StrictMode>
   );
 }

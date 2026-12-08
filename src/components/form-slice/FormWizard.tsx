@@ -35,11 +35,8 @@ import IconAlertTriangle from '~icons/material-symbols/warning-outline';
 
 export type WizardStep = {
   label: ReactNode;
-  description?: string;
   content: ReactNode;
   fields?: string[]; // Field names to validate for this step
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  getSummary?: (values: Record<string, any>) => string | null;
 };
 
 export type FormWizardProps = {
@@ -52,9 +49,15 @@ export type FormWizardProps = {
   readOnly?: boolean;
   allowFreeSelect?: boolean;
   error?: string | null;
+  /**
+   * Offer Submit on every step, not only the last: the later steps are
+   * optional where this is set, and walking through them only to submit is
+   * the cost of a wizard without the reason for one.
+   */
+  submitFromAnyStep?: boolean;
 };
 
-export const FormWizard = ({ steps, onComplete, loading, onCancel, onBackToList, readOnly = false, allowFreeSelect = false, error }: FormWizardProps) => {
+export const FormWizard = ({ steps, onComplete, loading, onCancel, onBackToList, readOnly = false, allowFreeSelect = false, error, submitFromAnyStep = false }: FormWizardProps) => {
   const { t } = useTranslation();
   const [active, setActive] = useState(0);
   const { trigger, formState, getValues, reset } = useFormContext();
@@ -121,6 +124,26 @@ export const FormWizard = ({ steps, onComplete, loading, onCancel, onBackToList,
   };
 
   const prevStep = () => setActive((current) => (current > 0 ? current - 1 : current));
+
+  // Submit from where the operator is. A step not visited yet can hold what
+  // is refused, and its fields would show no error unmounted: the wizard goes
+  // to the first such step instead of submitting.
+  const submitNow = async () => {
+    for (let i = 0; i < steps.length; i++) {
+      const fields = steps[i].fields;
+      if (fields && fields.length > 0 && !(await trigger(fields))) {
+        setActive(i);
+        return;
+      }
+    }
+    // What no step lists can still be refused: rather than a Submit that
+    // does nothing on screen, back to the first step to see it.
+    if (!(await trigger())) {
+      setActive(0);
+      return;
+    }
+    handleComplete();
+  };
 
   const isLastStep = active === steps.length - 1;
 
@@ -258,7 +281,7 @@ export const FormWizard = ({ steps, onComplete, loading, onCancel, onBackToList,
                   borderBottom: active === index ? '2px solid var(--brand)' : '2px solid transparent',
                   color: active === index ? 'var(--brand)' : 'var(--text-secondary)',
                   transition: 'all 0.15s ease',
-                  background: active === index ? 'var(--mantine-color-red-0, #fff5f5)' : 'transparent',
+                  background: active === index ? 'var(--mantine-color-red-light)' : 'transparent',
                 }}
               >
                 {step.label}
@@ -267,53 +290,29 @@ export const FormWizard = ({ steps, onComplete, loading, onCancel, onBackToList,
           })}
         </Group>
       ) : (
-        <Box p="xs" mb="0" style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-light)', boxShadow: 'var(--shadow-sm)' }}>
+        <Box px="xs" py="sm" mb="0" style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-light)', boxShadow: 'var(--shadow-sm)' }}>
+          {/* One line per step, its number beside its name: a description
+              under each, and a summary in its place once done, made the bar
+              three lines tall over a form that needs the room. */}
           <Stepper
             active={active}
             onStepClick={handleStepClick}
             color="var(--brand)"
             allowNextStepsSelect={allowFreeSelect}
-            size="md"
-            px="lg"
+            size="sm"
+            px="md"
             styles={{
               steps: {
-                alignItems: 'flex-start',
-              },
-              step: {
-                flexDirection: 'column',
                 alignItems: 'center',
-                gap: 8,
-                minWidth: 0,
-                flex: 1,
-              },
-              stepWrapper: {
-                margin: 0,
               },
               stepIcon: {
                 borderWidth: '2px',
-                backgroundColor: 'white',
+                backgroundColor: 'var(--bg-card)',
                 transition: 'all var(--transition-base)',
-                '&[data-completed]': {
-                  backgroundColor: 'var(--brand)',
-                  borderColor: 'var(--brand)',
-                },
-                '&[data-active]': {
-                  borderColor: 'var(--brand)',
-                  color: 'var(--brand)',
-                  boxShadow: 'var(--shadow-glow)',
-                }
               },
               separator: {
                 height: '2px',
                 backgroundColor: 'var(--border-light)',
-                marginTop: 20,
-                alignSelf: 'flex-start',
-                marginLeft: -8,
-                marginRight: -8,
-              },
-              stepBody: {
-                marginLeft: 0,
-                textAlign: 'center',
               },
               stepLabel: {
                 fontFamily: 'Outfit, sans-serif',
@@ -322,30 +321,17 @@ export const FormWizard = ({ steps, onComplete, loading, onCancel, onBackToList,
                 color: 'var(--text-secondary)',
                 textTransform: 'uppercase',
                 letterSpacing: '0.03em',
-                '&[data-active]': {
-                  color: 'var(--text-primary)',
-                }
-              },
-              stepDescription: {
-                fontFamily: 'DM Sans, sans-serif',
-                fontSize: '0.72rem',
-                color: 'var(--text-muted)',
               },
             }}
           >
-            {steps.map((step, index) => {
-              // [Feature 4] Step summary indicators
-              const summary = index < active && step.getSummary ? step.getSummary(getValues()) : null;
-              return (
-                <Stepper.Step
-                  key={index}
-                  label={step.label}
-                  description={summary || step.description}
-                  icon={index + 1}
-                  completedIcon={<IconCheck width="16" height="16" />}
-                />
-              );
-            })}
+            {steps.map((step, index) => (
+              <Stepper.Step
+                key={index}
+                label={step.label}
+                icon={index + 1}
+                completedIcon={<IconCheck width="14" height="14" />}
+              />
+            ))}
           </Stepper>
         </Box>
       )}
@@ -357,7 +343,9 @@ export const FormWizard = ({ steps, onComplete, loading, onCancel, onBackToList,
       </Box>
 
       {/* [Feature 8] Error feedback on submit failure */}
-      {error && isLastStep && (
+      {/* Where the submit came from: with Submit on every step, a refusal
+          shown on the last step only went unseen. */}
+      {error && (isLastStep || submitFromAnyStep) && (
         <Alert
           variant="light"
           color="red"
@@ -400,6 +388,16 @@ export const FormWizard = ({ steps, onComplete, loading, onCancel, onBackToList,
             </Button>
           )}
 
+          {!isLastStep && submitFromAnyStep && !readOnly && (
+            <Button
+              variant="light"
+              onClick={submitNow}
+              loading={loading}
+              leftSection={<IconCheck width="18" height="18" />}
+            >
+              {t('form.btn.submit')}
+            </Button>
+          )}
           {!isLastStep ? (
             <Button
               onClick={nextStep}

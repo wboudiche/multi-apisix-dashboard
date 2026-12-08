@@ -139,7 +139,7 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
                     block
                     style={{
                       maxWidth: 300,
-                      fontSize: 11,
+                      fontSize: 'var(--mantine-font-size-xs)',
                       whiteSpace: 'pre-wrap',
                       overflow: 'hidden',
                     }}

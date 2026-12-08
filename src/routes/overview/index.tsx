@@ -343,7 +343,7 @@ const Overview = () => {
                         )}
                         <Box>
                           <Text fw={600} size="sm">{inst.name}</Text>
-                          <Text size="10px" ff="monospace" c="dimmed">{inst.instance_id}</Text>
+                          <Text size="xs" ff="monospace" c="dimmed">{inst.instance_id}</Text>
                         </Box>
                       </Group>
                     </Table.Td>
@@ -357,7 +357,7 @@ const Overview = () => {
                       {/* With nodes, this status is the Admin API's: the
                           cluster has its own column (spec v3.1 §6). */}
                       {inst.cluster_health && inst.cluster_health !== 'absent' && (
-                        <Text size="10px" c="dimmed" tt="uppercase">
+                        <Text size="xs" c="dimmed" tt="uppercase">
                           {t('overview.adminApi')}
                         </Text>
                       )}
@@ -422,7 +422,7 @@ const Overview = () => {
                   </Table.Tr>
                   {isOpen && inst.nodes && (
                     <Table.Tr key={`${inst.instance_id}-nodes`}>
-                      <Table.Td colSpan={6} p={0} style={{ backgroundColor: 'var(--mantine-color-gray-0)' }}>
+                      <Table.Td colSpan={6} p={0} style={{ backgroundColor: 'var(--bg-primary)' }}>
                         <Box px="md" py="sm">
                           <Text size="xs" fw={600} c="dimmed" tt="uppercase" mb={4}>
                             {t('nodes.overview.clusterNodes')}

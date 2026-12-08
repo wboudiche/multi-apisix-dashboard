@@ -25,12 +25,13 @@ import { useTranslation } from 'react-i18next';
 
 import { getRouteListReq, postRouteReq } from '@/apis/routes';
 import {
-  FormPartBasicWithPriority,
+  FormPartRouteBasic,
   FormSectionMatchRules,
   FormSectionPlugins,
   FormSectionRequestOverride,
 } from '@/components/form-slice/FormPartRoute';
 import { MatchPreview } from '@/components/form-slice/FormPartRoute/MatchPreview';
+import { ROUTE_ADD_DEFAULTS, ROUTE_DRAFT_KEY } from '@/components/form-slice/FormPartRoute/quick-create';
 import { RoutePreviewSummary } from '@/components/form-slice/FormPartRoute/RoutePreviewSummary';
 import {
   RoutePostSchema,
@@ -39,7 +40,6 @@ import {
 import { UpstreamModeSelector } from '@/components/form-slice/FormPartRoute/UpstreamModeSelector';
 import { useDuplicateRouteCheck } from '@/components/form-slice/FormPartRoute/useDuplicateRouteCheck';
 import { produceRoute } from '@/components/form-slice/FormPartRoute/util';
-import { parseToNodes } from '@/components/form-slice/FormPartUpstream/node-rows';
 import { FormWizard } from '@/components/form-slice/FormWizard';
 import PageHeader from '@/components/page/PageHeader';
 import { PAGE_SIZE_MAX } from '@/config/constant';
@@ -53,8 +53,6 @@ import {
 } from '@/utils/route-duplicates';
 import { proxyFailureText } from '@/utils/team-refusal';
 import IconWarning from '~icons/material-symbols/warning-outline';
-
-const DRAFT_KEY = 'apisix-route-draft';
 
 type Props = {
   navigate: (res: APISIXType['RespRouteDetail']) => Promise<void>;
@@ -78,13 +76,13 @@ const DuplicateRouteWarning = () => {
 };
 
 // [Feature 12] Plugin count badge step label
-const PluginStepLabel = () => {
+const OptionsStepLabel = () => {
   const { t } = useTranslation();
   const plugins = useWatch({ name: 'plugins' });
   const count = plugins ? Object.keys(plugins).length : 0;
   return (
     <Group gap={6}>
-      <span>{t('form.plugins.label')}</span>
+      <span>{t('form.routes.steps.options')}</span>
       {count > 0 && (
         <Badge size="sm" circle color="var(--brand)">
           {count}
@@ -100,8 +98,8 @@ const RouteAddFormBody = (props: Props & { onDraftDiscarded: () => void }) => {
   // passes its service_id as a default and keeps a draft of its own, so no
   // draft carries one service's id to another page, or away from it (#228).
   const draftKey = defaultValues?.service_id
-    ? `${DRAFT_KEY}:service:${defaultValues.service_id}`
-    : DRAFT_KEY;
+    ? `${ROUTE_DRAFT_KEY}:service:${defaultValues.service_id}`
+    : ROUTE_DRAFT_KEY;
   const { t } = useTranslation();
   const nav = useNavigate();
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -203,69 +201,40 @@ const RouteAddFormBody = (props: Props & { onDraftDiscarded: () => void }) => {
   const steps = [
     {
       label: t('form.routes.steps.apiInfo'),
-      description: t('form.routes.steps.apiInfoDesc'),
       content: (
         <>
           {/* [Feature 7] Live URI/Methods preview */}
           <MatchPreview />
           {/* [Feature 9] Duplicate route detection */}
           <DuplicateRouteWarning />
-          <FormPartBasicWithPriority />
+          <FormPartRouteBasic />
           <FormSectionMatchRules />
         </>
       ),
-      fields: ['name', 'uri', 'uris', 'methods', 'priority', 'vars'],
-      // [Feature 4] Step summary
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      getSummary: (values: Record<string, any>) => {
-        const methods = values.methods?.length ? values.methods.join(', ') : 'ALL';
-        const uri = values.uri || values.uris?.[0] || '';
-        return uri ? `${methods} ${uri}` : null;
-      },
+      // Every field the step holds: one left out is one a Submit from a later
+      // step would find refused with nothing on screen to say so.
+      fields: ['name', 'desc', 'labels', 'status', 'methods', 'uri', 'host', 'enable_websocket', 'uris', 'hosts', 'remote_addr', 'remote_addrs', 'vars', 'filter_func', 'priority'],
     },
     {
       label: t('form.routes.steps.upstream'),
-      description: t('form.routes.steps.upstreamDesc'),
       content: <UpstreamModeSelector />,
       fields: ['upstream', 'upstream_id', 'service_id'],
-      // [Feature 4] Step summary
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      getSummary: (values: Record<string, any>) => {
-        if (values.service_id && values.service_id !== 'none') return t('form.routes.steps.summaryBoundToService');
-        if (values.upstream_id === 'custom') {
-          const nodes = parseToNodes(values.upstream?.nodes);
-          return nodes.length
-            ? t('form.routes.steps.summaryCustomNodes', { count: nodes.length })
-            : t('form.routes.steps.summaryCustom');
-        }
-        if (values.upstream_id) return t('form.routes.steps.summaryExisting');
-        return null;
-      },
     },
     {
-      label: t('form.requestOverride.title'),
-      description: t('form.requestOverride.description'),
-      content: <FormSectionRequestOverride />,
-      fields: [],
-    },
-    {
+      // Request rewrite and plugins, one step: both optional, and two steps
+      // of them made a route that needs neither five screens long.
       // [Feature 12] Plugin count badge
-      label: <PluginStepLabel />,
-      description: t('form.routes.steps.pluginsDesc'),
-      content: <FormSectionPlugins />,
+      label: <OptionsStepLabel />,
+      content: (
+        <>
+          <FormSectionRequestOverride />
+          <FormSectionPlugins keycloakClients />
+        </>
+      ),
       fields: ['plugins', 'plugin_config_id'],
-      // [Feature 4] Step summary
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      getSummary: (values: Record<string, any>) => {
-        const count = values.plugins ? Object.keys(values.plugins).length : 0;
-        if (values.plugin_config_id)
-          return t('form.routes.steps.summaryPluginConfig', { id: values.plugin_config_id });
-        return count > 0 ? t('form.upstreamMode.pluginsCount', { count }) : null;
-      },
     },
     {
       label: t('form.routes.steps.preview'),
-      description: t('form.routes.steps.previewDesc'),
       // [Feature 1] Structured preview
       content: <RoutePreviewSummary />,
     },
@@ -292,6 +261,7 @@ const RouteAddFormBody = (props: Props & { onDraftDiscarded: () => void }) => {
       )}
       <FormWizard
         steps={steps}
+        submitFromAnyStep
         onComplete={form.handleSubmit(async (d) => {
           setSubmitError(null);
           setSubmitting(true);
@@ -373,19 +343,7 @@ function RouteComponent() {
     <>
       <PageHeader title={t('info.add.title', { name: t('routes.singular') })} />
       <RouteAddForm
-        defaultValues={{
-          uri: '/*',
-          status: 1,
-          methods: ['GET', 'POST', 'PUT', 'DELETE'],
-          upstream_id: 'custom',
-          upstream: {
-            type: 'roundrobin',
-            scheme: 'http',
-            nodes: [],
-            timeout: { connect: 6, send: 6, read: 6 },
-          },
-          plugins: {},
-        }}
+        defaultValues={ROUTE_ADD_DEFAULTS}
         navigate={() =>
           navigate({
             to: '/routes',

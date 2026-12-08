@@ -30,7 +30,10 @@ import { expect } from '@playwright/test';
 
 
 const routeName = randomId('test-route');
-const routeUri = '/test-route';
+// A path of its own: on a path another run holds - this spec in another
+// worker, another route CRUD spec, or one left behind by a run that failed -
+// submit stops on the duplicate confirmation, and the route is never created.
+const routeUri = `/${routeName}`;
 
 test.beforeAll(async () => {
 });
@@ -45,7 +48,7 @@ test('should CRUD route with required fields', async ({ page }) => {
   await routesPom.toIndex(page);
   await routesPom.isIndexPage(page);
 
-  await routesPom.getAddRouteBtn(page).click();
+  await routesPom.openAddWizard(page);
   await routesPom.isAddPage(page);
 
   await test.step('cannot advance past upstream step without a node', async () => {
@@ -70,7 +73,7 @@ test('should CRUD route with required fields', async ({ page }) => {
     // Restart from a clean add page to use the shared create helper.
     await routesPom.toIndex(page);
     await page.evaluate(() => localStorage.removeItem('apisix-route-draft'));
-    await routesPom.getAddRouteBtn(page).click();
+    await routesPom.openAddWizard(page);
     await routesPom.isAddPage(page);
 
     await uiCreateRouteWithCustomUpstream(page, {
@@ -127,9 +130,8 @@ test('should CRUD route with required fields', async ({ page }) => {
     await page.getByLabel('Description').first().fill('Updated description for testing');
     await page.getByLabel('URI', { exact: true }).fill(`${routeUri}-updated`);
 
-    // Walk to the Preview step (4 hops: Upstream, Request Override,
-    // Plugins, Preview) and submit the edit.
-    await uiRouteWizardNext(page);
+    // Walk to the Preview step (3 hops: Upstream, Options, Preview) and
+    // submit the edit.
     await uiRouteWizardNext(page);
     await uiRouteWizardNext(page);
     await uiRouteWizardNext(page);

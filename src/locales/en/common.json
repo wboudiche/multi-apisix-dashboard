@@ -125,7 +125,8 @@
       "unreachable": "The dashboard could not reach this gateway's Admin API",
       "notRead": "Not read: the dashboard ran out of time for this refresh",
       "unreadable": "Could not read the Admin API"
-    }
+    },
+    "activeManagerFor": "Active manager: {{name}}"
   },
   "proxyError": {
     "title": "Cannot reach {{name}}",
@@ -175,10 +176,11 @@
       "submit": "Submit",
       "upload": "Upload",
       "view": "View",
-      "saveChanges": "Save Changes"
+      "saveChanges": "Save Changes",
+      "close": "Close"
     },
     "consumers": {
-      "groupId": "Group ID",
+      "groupId": "Consumer Group",
       "username": "Username"
     },
     "disabled": "Disabled, click switch to enable",
@@ -188,7 +190,10 @@
     "info": {
       "create_time": "Created At",
       "id": "ID",
-      "update_time": "Updated At"
+      "update_time": "Updated At",
+      "idAdvanced": "Set the ID yourself",
+      "idAsNameHint": "Letters, digits and - _ . only. It cannot be changed later.",
+      "copyId": "Copy the {{label}}"
     },
     "json": {
       "parseError": "JSON format is not valid",
@@ -343,7 +348,7 @@
     },
     "plugins": {
       "addPlugin": "Add Plugin",
-      "configId": "Plugin Config ID",
+      "configId": "Plugin Config",
       "editPlugin": "Edit Plugin",
       "exampleConfig": "Example Configuration",
       "label": "Plugins",
@@ -482,7 +487,113 @@
         "brokers": "Brokers: {{number}}",
         "endpoints": "Endpoints: {{number}}",
         "fieldsConfigured": "Fields configured: {{number}}"
-      }
+      },
+      "moreOptions": "More options",
+      "clients": {
+        "title": "Who can call it",
+        "descKey": "Clients holding a key: each sends its key with every request. Only the clients you can see are listed.",
+        "descBasic": "Clients holding a username and a password, sent as HTTP Basic authentication. Only the clients you can see are listed.",
+        "loadFailed": "The clients of this gateway could not be read.",
+        "none": "None of the clients you can see holds a credential for this plugin yet. Create one below.",
+        "createdKey": "Client {{name}} created. Copy its key now: it is not shown again here.",
+        "createdPassword": "Client {{name}} created. Copy its password now: it is not shown again here.",
+        "tryIt": "Once saved, a request gets through like this:",
+        "newClient": "New client",
+        "name": "Client name",
+        "nameHelp": "Who will call it: an application, a partner, a team.",
+        "nameInvalid": "Letters, digits, - and _ only.",
+        "nameTaken": "This client already holds a credential for this plugin.",
+        "key": "Key",
+        "password": "Password",
+        "secretHelp": "Generated at random. Keep it, or type your own.",
+        "regenerate": "Generate another",
+        "createFailed": "The client could not be created.",
+        "createdAtOnce": "The client is created on this gateway at once, whether or not you save this form.",
+        "create": "Create client",
+        "nameHeldElsewhere": "This name is already taken on this gateway, by a client you cannot see. Choose another.",
+        "accessAny": "Every client holding a credential",
+        "accessAnyHelp": "A credential opens every route that asks for this kind of authentication.",
+        "accessOnly": "Only the clients picked",
+        "accessOnlyHelp": "The others get a 403, even with a valid credential.",
+        "accessEmpty": "Pick at least one client.",
+        "accessCustom": "This route already limits its callers with its consumer-restriction plugin, in a way this list cannot show. Change it from that plugin.",
+        "noCredential": "Holds no credential for this plugin",
+        "notVisible": "Not among the clients you can see: another team's, or one since deleted",
+        "accessOrder": "This plugin runs after the consumer-restriction, which then finds no client and refuses every request. Give it a priority above the restriction's.",
+        "accessPending": "Who can call it was changed in the Form tab, and is saved with this plugin.",
+        "accessEmptyJson": "Who can call it: pick at least one client in the Form tab.",
+        "notFound": "No such client on this gateway",
+        "alsoAsks": "This route also asks for {{plugins}}: a client gets through only with a credential of each.",
+        "descJwt": "Clients holding a secret: each signs a JSON Web Token with it and sends it with every request. Only the clients you can see are listed.",
+        "descHmac": "Clients holding a secret key: each signs every request with it (HMAC). Only the clients you can see are listed.",
+        "secret": "Secret",
+        "createdSecret": "Client {{name}} created. Copy its secret now: it is not shown again here.",
+        "jwtHow": "The application signs its tokens with this secret, HS256, carrying the claims \"{{claim}}\": \"{{identifier}}\" and \"exp\", the time it expires.",
+        "jwtTry": "Once saved, this token gets through until {{time}}:",
+        "hmacTry": "Once saved, a request signed like this gets through (a shell script: set the gateway, the method, the path and any value left as 'value' first):",
+        "jwtNoSign": "This page cannot sign a token to try it with: signing needs the page served over HTTPS.",
+        "identifierBasic": "Its username:",
+        "identifierJwt": "Its key, the claim its tokens carry:",
+        "identifierHmac": "Its keyId, named in each signature:",
+        "jwtSignFailed": "No token could be signed here to try it with.",
+        "jwtClaimChanged": "The claim was changed since: create another client to get a token that carries it.",
+        "pick": "Clients allowed",
+        "noMatch": "No client by that name",
+        "clearPicked": "Clear",
+        "reading": "Reading the clients…",
+        "holders": "Clients holding a credential",
+        "search": "Search the clients",
+        "searchPlaceholder": "Type part of a name",
+        "countPicked": "{{picked}} of {{total}} picked",
+        "countHolders": "{{total}} in all",
+        "listCut": "{{shown}} of {{total}} listed: type part of a name to find the others.",
+        "allFound": "All ({{count}})"
+      },
+      "oidc": {
+        "test": "Test the address",
+        "unreachable": "The address could not be read from this browser: it may be wrong, or the provider may not let a browser read it. The gateway reads it itself, on the first request.",
+        "notDiscovery": "The address answered, but not with an OpenID configuration. It usually ends in /.well-known/openid-configuration.",
+        "found": "Provider found: {{issuer}}",
+        "noAuthorization": "It offers no login page (authorization_endpoint).",
+        "noToken": "It offers no token endpoint (token_endpoint).",
+        "noVerification": "It offers no way to check a token (introspection_endpoint). Turn on use_jwks under More options to check its signature with the provider's keys instead.",
+        "modeTitle": "How do callers sign in?",
+        "login": "Login page",
+        "loginHelp": "People in a browser: the gateway sends them to the provider to sign in, then keeps them signed in with a cookie.",
+        "token": "Token already provided",
+        "tokenHelp": "Applications that already hold a token from the provider: they send it with each request, and the gateway checks it.",
+        "tokenHow": "Each request carries it as",
+        "notAbsolute": "This is not a full address: a full one starts with https:// (or http://).",
+        "noKeys": "It publishes no keys (jwks_uri) to check the tokens it signs.",
+        "redirectHelp": "Where the provider sends people back after they sign in: a full address on a path this route matches. Register the same one with the provider.",
+        "redirectMissing": "Without it, the gateway sends people back to each page's own address followed by /.apisix/redirect, which changes from page to page: most providers refuse that.",
+        "redirectNotAbsolute": "The provider needs a full address here, starting with https:// (or http://), not a path alone.",
+        "kc": {
+          "title": "Client",
+          "create": "Create in Keycloak",
+          "reuse": "Use a client created by the dashboard",
+          "hand": "Enter an existing client",
+          "provider": "Provider",
+          "clientId": "Client ID",
+          "clientIdHelp": "Proposed from the route's name. The connection adds its own prefix in front.",
+          "pkce": "Use PKCE",
+          "validation": "How is a token checked?",
+          "introspection": "Ask the provider (introspection)",
+          "jwks": "Check its signature (JWKS)",
+          "clientCredentials": "Let applications also sign in with their own credentials (client credentials)",
+          "redirectHelp": "Registered with the provider as the only address people may return to. Confirm or edit it.",
+          "createBtn": "Create client",
+          "saveFirst": "Save the route once first: the client is tied to it.",
+          "pick": "Client",
+          "pickPlaceholder": "Pick a client",
+          "useBtn": "Use this client",
+          "filled": "Client {{id}} is filled in: discovery, client ID and secret.",
+          "gone": "This client no longer exists in Keycloak.",
+          "createFailed": "The client could not be created.",
+          "useFailed": "The client could not be read."
+        }
+      },
+      "configIdTyped": "Plugin Config ID"
     },
     "protos": {
       "content": "Content",
@@ -532,19 +643,11 @@
       "duplicateConfirmAction": "Create anyway",
       "steps": {
         "apiInfo": "Define API Information",
-        "apiInfoDesc": "Protocol, Host, Path, etc.",
         "upstream": "Define Upstream",
-        "upstreamDesc": "Target gateway configuration",
-        "plugins": "Plugins Config",
-        "pluginsDesc": "Add and configure plugins",
         "preview": "Preview",
-        "previewDesc": "Review and finish",
-        "summaryBoundToService": "Bound to service",
-        "summaryCustomNodes": "Custom: {{count}} node(s)",
-        "summaryCustom": "Custom upstream",
-        "summaryExisting": "Existing upstream",
-        "summaryPluginConfig": "Plugin config: {{- id}}"
-      }
+        "options": "Options"
+      },
+      "advancedMatching": "Advanced matching"
     },
     "reassignTeam": {
       "title": "Reassign Team",
@@ -554,15 +657,13 @@
       "success": "Team reassigned successfully",
       "error": "Failed to reassign team",
       "noTeam": "No team",
-      "unassignWarning": "Removing the team leaves this route owned by no team. It disappears from every non-admin list until an admin assigns it again.",
+      "unassignWarning": "Removing the team leaves this resource owned by no team. It disappears from every non-admin list until an admin assigns it again.",
       "unassignConfirm": "Remove team",
       "unassignSuccess": "Team removed successfully",
       "unassignError": "Failed to remove team"
     },
     "requestOverride": {
       "title": "Request Override",
-      "description": "Rewrite request properties before proxying",
-      "scheme": "Scheme",
       "keepOriginal": "Keep Original",
       "uri": "URI Override",
       "uriStatic": "Static",
@@ -615,13 +716,9 @@
       "hostsDescription": "Domain names this service will handle",
       "steps": {
         "basic": "Basic",
-        "basicDesc": "Name and hosts",
         "upstream": "Upstream",
-        "upstreamDesc": "Backend targets",
         "plugin": "Plugins",
-        "pluginDesc": "Extensions",
-        "preview": "Preview",
-        "previewDesc": "Review and submit"
+        "preview": "Preview"
       },
       "namePlaceholder": "e.g. my-api-service",
       "descPlaceholder": "Optional description of this service",
@@ -808,13 +905,9 @@
       "schemeDesc": "Protocol used to communicate with the upstream server",
       "steps": {
         "basic": "Basic",
-        "basicDesc": "Name and labels",
         "nodes": "Nodes",
-        "nodesDesc": "Backend targets",
         "connection": "Connection",
-        "connectionDesc": "Protocol and settings",
-        "preview": "Preview",
-        "previewDesc": "Review and submit"
+        "preview": "Preview"
       },
       "serviceDiscovery": {
         "title": "Service Discovery"
@@ -903,7 +996,101 @@
       "tooManyItems_one": "Must have at most {{count}} item",
       "tooManyItems_other": "Must have at most {{count}} items",
       "itemsExactly_one": "Must have exactly {{count}} item",
-      "itemsExactly_other": "Must have exactly {{count}} items"
+      "itemsExactly_other": "Must have exactly {{count}} items",
+      "destinationRequired": "Enter the backend's address",
+      "destinationUrl": "An address starting with http:// or https://",
+      "upstreamRequired": "Choose an upstream",
+      "serviceRequired": "Choose a service",
+      "destinationUrlPlain": "Only a scheme, host, port and path: no credentials, query, fragment or $",
+      "pathSlash": "A path starts with /",
+      "destinationPathRewritten": "This route already rewrites its path: give the address without a path",
+      "rateLimitCount": "A whole number, 1 or more",
+      "headerName": "A header name has no space, colon or other separator.",
+      "overrideHost": "A host name or address, with a port if needed: no scheme, no path.",
+      "headerValueDollar": "No $ in a header value: the gateway reads it as one of its variables and sends the value changed.",
+      "headerTwice": "Each header once: not set twice in different case, not both set and removed (here or by the service), and no Host header beside a Host Override.",
+      "idAsName": "Letters, digits and - _ . only, 64 at most.",
+      "keycloakConnectionRequired": "Pick a Keycloak connection.",
+      "keycloakClientIdRequired": "Give the client an id.",
+      "keycloakClientRequired": "Pick a client to reuse.",
+      "keycloakClientIdInvalid": "A client id starts with a letter or a digit, then letters, digits, '.', '_' or '-', at most 64 in all."
+    },
+    "quickRoute": {
+      "title": "New route",
+      "path": "Path",
+      "pathHint": "End it with * to match everything under it.",
+      "methods": "Methods",
+      "methodsHint": "None selected: every method.",
+      "destination": "Destination",
+      "destUrl": "Address",
+      "destUpstream": "Existing upstream",
+      "destService": "Service",
+      "urlHint": "The backend's address. A path after the host is put in front of every request.",
+      "host": "Host",
+      "hostHint": "Optional: only requests for this host name.",
+      "name": "Name",
+      "nameHint": "Proposed from the path until you change it.",
+      "continueAdvanced": "Continue in the advanced form",
+      "create": "Create",
+      "createOffline": "Create offline",
+      "replaceDraftTitle": "Replace your draft?",
+      "replaceDraftBody": "The advanced form holds a route you started earlier. Opening it with these answers replaces that draft.",
+      "replaceDraftConfirm": "Replace",
+      "duplicateTitle": "Duplicate “{{name}}”",
+      "duplicateIntro": "Everything in “{{name}}” is copied - plugins, vars, priority, labels. Only what you change here is different.",
+      "destSame": "Same as the original",
+      "nameCopy": "{{name}} (copy)",
+      "hostsHint": "Copied: {{hosts}}. A host typed here replaces them.",
+      "urisHint": "Copied: {{uris}}. A path typed here replaces them.",
+      "rewriteKept": "“{{name}}” rewrites each request's path ({{rewrite}}). The copy keeps that rewrite: check it fits the new destination.",
+      "nameCopyHint": "Proposed from the original's name.",
+      "access": "Access",
+      "accessAnyone": "Anyone",
+      "accessKey": "Clients with a key",
+      "accessBasic": "Username and password",
+      "accessHint": "Other authentications - JWT, HMAC, a login in the browser with OpenID Connect - are in the advanced form.",
+      "accessBasicHint": "The password travels with every request: call this route over HTTPS only.",
+      "accessService": "The service already limits who can call: the choice below starts from it, and replaces it for this route.",
+      "accessServiceCustom": "The service limits who can call in a way this list cannot show. It is kept for this route: change it on the service.",
+      "rateLimit": "Limit the number of calls",
+      "rateLimitCount": "Requests",
+      "rateLimitPer": "Each",
+      "rateLimitByClient": "Counted for each client: beyond it, the gateway answers 429. Each gateway node counts on its own, so two nodes let up to twice as many through.",
+      "rateLimitByIp": "Counted for each IP address: beyond it, the gateway answers 429. Each gateway node counts on its own, so two nodes let up to twice as many through.",
+      "rateLimitService": "The service already limits its calls: a limit here replaces the service's for this route.",
+      "per": {
+        "second": "second",
+        "minute": "minute",
+        "hour": "hour",
+        "day": "day"
+      },
+      "override": "Change the request sent to the backend",
+      "keycloak": {
+        "failed": {
+          "clientRouteDeleted": "The Keycloak client could not be created, so the route {{name}} was deleted.",
+          "attachRouteDeleted": "The client {{clientId}} could not be set on the route {{name}}: both were deleted.",
+          "attachClientLeft": "The client {{clientId}} could not be set on the route {{name}}: the route was deleted, but the client was kept. It is listed under Settings > OIDC clients as \"No route\", for an administrator to delete.",
+          "routeKeptDisabled": "The route {{name}} could not be finished nor deleted: it was kept, disabled, and takes no traffic. Delete it or complete it from its page.",
+          "reuse": "The client could not be used: nothing was created.",
+          "routeKeptDisabledClientLeft": "The route {{name}} could not be finished nor deleted: it was kept, disabled, and takes no traffic. Delete it or complete it from its page. The client {{clientId}} was kept too: it is listed under Settings > OIDC clients."
+        },
+        "create": "Create a new client",
+        "reuse": "Reuse a client",
+        "connection": "Keycloak connection",
+        "clientId": "Client ID",
+        "validation": "How is a token checked?",
+        "jwks": "Check its signature (JWKS): no call to Keycloak per request",
+        "introspection": "Ask Keycloak (introspection): a revoked token is refused at once",
+        "client": "Client to reuse",
+        "loginHint": "A login in the browser is set up in the advanced form.",
+        "secretTitle": "Keycloak client created",
+        "secretOnce": "Copy the secret now: the dashboard does not show it again. It stays in Keycloak and in the route's plugin settings.",
+        "tokenEndpoint": "Token endpoint",
+        "clientSecret": "Client secret",
+        "tokenEndpointHint": "The address the gateways reach Keycloak at. A caller outside their network may need Keycloak's public address.",
+        "notOffered": "Keycloak tokens are not available on this instance any more. Pick another access."
+      },
+      "accessKeycloak": "Keycloak token"
     }
   },
   "globalRules": {
@@ -1012,10 +1199,11 @@
       "upstreamInline": "inline",
       "upstreamNone": "—",
       "headerId": "ID",
-      "duplicateFailed": "Failed to duplicate",
       "updateFailed": "Failed to update",
       "headerTeam": "Team",
-      "refresh": "Refresh"
+      "refresh": "Refresh",
+      "quickRoute": "Quick route",
+      "advancedRoute": "Advanced route"
     },
     "createFailed": "Failed to create route",
     "updateFailed": "Failed to update route"
@@ -1049,12 +1237,81 @@
     "save": "Save policy",
     "saved": "Password policy saved",
     "saveError": "Failed to save policy",
-    "accessDenied": "Only Super Admins can edit settings.",
+    "accessDenied": "Settings are for administrators.",
     "invalid": {
       "minLengthTooLow": "The minimum length must be at least {{limit}}.",
       "maxLengthTooHigh": "The maximum length can be at most {{limit}}: bcrypt ignores anything longer.",
       "maxLengthBelowMin": "The maximum length cannot be less than the minimum length.",
       "negativeValue": "Counts and durations cannot be negative."
+    },
+    "idp": {
+      "title": "Identity providers",
+      "add": "Add identity provider",
+      "addTitle": "New identity provider",
+      "editTitle": "Edit identity provider",
+      "empty": "No identity provider yet.",
+      "serviceAccountHelp": "The admin client is a service account. It needs the manage-clients role of realm-management in the realm.",
+      "column": {
+        "name": "Name",
+        "urlRealm": "URL / realm"
+      },
+      "field": {
+        "baseUrl": "Base URL",
+        "baseUrlHint": "The server root, without /realms/<realm>.",
+        "realm": "Realm",
+        "adminClientId": "Admin client ID",
+        "adminClientSecret": "Admin client secret",
+        "secretUnchanged": "Unchanged",
+        "secretHint": "Never shown again. Enter it again whenever the URL, realm or admin client changes.",
+        "prefix": "Client ID prefix",
+        "prefixHint": "Every client created through this connection starts with it.",
+        "instances": "Instances that may use it",
+        "developersCanCreate": "Developers can create clients",
+        "redirectDomains": "Redirect domains",
+        "redirectDomainsHint": "Developers can create login clients only for these domains. With none, they cannot create login clients.",
+        "gatewayBaseUrl": "Gateway address",
+        "gatewayBaseUrlHint": "Where the gateways reach Keycloak, when not at the base URL. It is written into the routes, so Keycloak must give the same issuer at both addresses. Routes already saved keep their address."
+      },
+      "test": {
+        "button": "Test connection",
+        "ok": "The connection works.",
+        "auth": "Keycloak refused the admin client ID or secret.",
+        "forbidden": "The admin client signed in but may not manage clients in this realm. Give it the manage-clients role.",
+        "unavailable": "Keycloak could not be reached. Check the base URL and the realm.",
+        "failed": "The test could not be run."
+      },
+      "created": "Identity provider created",
+      "updated": "Identity provider saved",
+      "deleted": "Identity provider deleted",
+      "loadFailed": "Failed to load identity providers",
+      "saveFailed": "Failed to save the identity provider",
+      "deleteFailed": "Failed to delete the identity provider",
+      "deleteTitle": "Delete identity provider",
+      "deleteConfirm": "Delete {{name}}? Its clients in Keycloak are not touched.",
+      "deleteAnyway": "Delete anyway"
+    },
+    "oidcClients": {
+      "title": "OIDC clients",
+      "help": "The clients created from the dashboard for this instance, and the routes that use them. Deleting one removes it from Keycloak too.",
+      "empty": "No OIDC client created from the dashboard yet.",
+      "loadFailed": "The OIDC clients could not be loaded.",
+      "column": {
+        "clientId": "Client ID",
+        "provider": "Provider"
+      },
+      "status": {
+        "ok": "In use",
+        "noRoute": "No route",
+        "missing": "Missing in Keycloak",
+        "changed": "Changed in Keycloak",
+        "unknown": "Unknown",
+        "unknownHelp": "Keycloak could not be read, so the state of this client is not known."
+      },
+      "deleteTitle": "Delete OIDC client",
+      "deleteConfirm": "Delete the client {{name}}? It is removed from Keycloak and from the dashboard.",
+      "deleteConfirmRoutes": "Delete the client {{name}}? It is removed from Keycloak and from the dashboard, and these routes will no longer be able to sign anyone in: {{routes}}.",
+      "deleted": "OIDC client deleted",
+      "deleteFailed": "Failed to delete the OIDC client"
     }
   },
   "sources": {
@@ -1094,7 +1351,12 @@
     "enabled": "Enabled",
     "selectAll": "Select all",
     "selectRow": "Select {{name}}",
-    "nameWithId": "{{name}} ({{id}})"
+    "nameWithId": "{{name}} ({{id}})",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "firstPage": "First page",
+    "lastPage": "Last page",
+    "filterByTeam": "Filter by team"
   },
   "upstreams": {
     "health": "Health",
@@ -1208,7 +1470,11 @@
     "expandNavigation": "Expand navigation",
     "clusterHealth": "Nodes: {{state}}, {{healthy}}/{{total}} healthy",
     "clusterHealthWhy": "Nodes: {{state}}, {{healthy}}/{{total}} healthy ({{reason}})",
-    "adminApiState": "Admin API: {{state}}"
+    "adminApiState": "Admin API: {{state}}",
+    "theme": "Theme",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "themeSystem": "System"
   },
   "teams": {
     "title": "Teams",
