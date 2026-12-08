@@ -18,7 +18,8 @@
 
 
 # Registers the local demo gateways in a running dashboard: the two standard
-# gateways of e2e/server/docker-compose.yml, and the decoupled cluster of
+# gateways of e2e/server/docker-compose.yml (the first as a standard cluster with
+# the gw1b of docker-compose.multinode.yml), and the decoupled cluster of
 # docker-compose.multinode.yml with its two data planes and a demo route.
 # Safe to run again: what is already registered by name is left alone.
 #
@@ -65,7 +66,18 @@ add_node() { # instance-id name control-url gateway-url
   fi
 }
 
-add_instance apisix-1 "{\"name\":\"apisix-1\",\"description\":\"Gateway 1 (e2e stack)\",\"admin_api_url\":\"http://127.0.0.1:9180\",\"admin_key\":\"$KEY\",\"gateway_url\":\"http://127.0.0.1:9080\",\"control_api_url\":\"http://127.0.0.1:9090\",\"type\":\"standard\"}"
+add_instance cluster-standard "{\"name\":\"cluster-standard\",\"description\":\"Standard cluster demo: gw1 (e2e stack) and gw1b\",\"admin_api_url\":\"http://127.0.0.1:9180\",\"admin_key\":\"$KEY\",\"gateway_url\":\"http://127.0.0.1:9080\",\"control_api_url\":\"http://127.0.0.1:9090\",\"type\":\"standard\"}"
+
+# gw1 (the server registered just above) and gw1b share the etcd prefix: a
+# standard cluster. Both are nodes.
+if curl -sf -m3 -o /dev/null http://127.0.0.1:19093/v1/healthcheck; then
+  SID=$(id_of "$API/instances" cluster-standard)
+  add_node "$SID" gw1 http://127.0.0.1:9090 http://127.0.0.1:9080
+  add_node "$SID" gw1b http://127.0.0.1:19093 http://127.0.0.1:19084
+else
+  echo "standard cluster skipped: no second gateway on :19093 (see docker-compose.multinode.yml)"
+fi
+
 # apisix2 publishes only its Admin API: no gateway nor Control API on the host.
 add_instance apisix-2 "{\"name\":\"apisix-2\",\"description\":\"Gateway 2 (e2e stack, etcd prefix /apisix2)\",\"admin_api_url\":\"http://127.0.0.1:9181\",\"admin_key\":\"$KEY\",\"type\":\"standard\"}"
 
