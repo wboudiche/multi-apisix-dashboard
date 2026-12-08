@@ -57,23 +57,23 @@ add_instance() { # name body
   fi
 }
 
-add_node() { # instance-id name control-url gateway-url
+add_node() { # instance-id name control-url gateway-url [admin-url, on a standard cluster]
   if [ -n "$(id_of "$API/instances/$1/nodes" "$2")" ]; then
     echo "node $2: already registered"
   else
     curl -sf -o /dev/null -w "node $2: added [%{http_code}]\n" "$API/instances/$1/nodes" -H "$AUTH" -H "$JSON" \
-      -d "{\"name\":\"$2\",\"control_api_url\":\"$3\",\"gateway_url\":\"$4\"}"
+      -d "{\"name\":\"$2\",\"control_api_url\":\"$3\",\"gateway_url\":\"$4\",\"admin_api_url\":\"${5:-}\"}"
   fi
 }
 
-add_instance cluster-standard "{\"name\":\"cluster-standard\",\"description\":\"Standard cluster demo: gw1 (e2e stack) and gw1b\",\"admin_api_url\":\"http://127.0.0.1:9180\",\"admin_key\":\"$KEY\",\"gateway_url\":\"http://127.0.0.1:9080\",\"control_api_url\":\"http://127.0.0.1:9090\",\"type\":\"standard\"}"
+add_instance cluster-standard "{\"name\":\"cluster-standard\",\"description\":\"Standard cluster demo: gw1 (e2e stack) and gw1b\",\"admin_api_url\":\"http://127.0.0.1:9180\",\"admin_key\":\"$KEY\",\"gateway_url\":\"http://127.0.0.1:9080\",\"control_api_url\":\"http://127.0.0.1:9090\",\"type\":\"standard\",\"node_source\":\"static\"}"
 
 # gw1 (the server registered just above) and gw1b share the etcd prefix: a
 # standard cluster. Both are nodes.
 if curl -sf -m3 -o /dev/null http://127.0.0.1:19093/v1/healthcheck; then
   SID=$(id_of "$API/instances" cluster-standard)
-  add_node "$SID" gw1 http://127.0.0.1:9090 http://127.0.0.1:9080
-  add_node "$SID" gw1b http://127.0.0.1:19093 http://127.0.0.1:19084
+  add_node "$SID" gw1 http://127.0.0.1:9090 http://127.0.0.1:9080 http://127.0.0.1:9180
+  add_node "$SID" gw1b http://127.0.0.1:19093 http://127.0.0.1:19084 http://127.0.0.1:19180
 else
   echo "standard cluster skipped: no second gateway on :19093 (see docker-compose.multinode.yml)"
 fi
