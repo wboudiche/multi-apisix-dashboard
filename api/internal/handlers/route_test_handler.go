@@ -768,12 +768,7 @@ func (h *RouteTestHandler) readRoute(ctx context.Context, instance *models.Insta
 	ctx, cancel := context.WithTimeout(ctx, routeLookupTimeout)
 	defer cancel()
 
-	req, err := newAdminRequest(ctx, instance, "/routes/"+url.PathEscape(routeID))
-	if err != nil {
-		return apisixRoute{}, err
-	}
-
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, instance, "/routes/"+url.PathEscape(routeID))
 	if err != nil {
 		return apisixRoute{}, err
 	}

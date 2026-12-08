@@ -101,15 +101,7 @@ func newAPISIXResourceLister() apisixResourceLister {
 }
 
 func (l apisixResourceLister) ListResourceIDs(ctx context.Context, instance *models.Instance, resourceType string) (map[string]bool, error) {
-	url := strings.TrimRight(instance.AdminAPIURL, "/") + "/apisix/admin/" + resourceType
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	if instance.AdminKey != "" {
-		req.Header.Set("X-API-Key", instance.AdminKey)
-	}
-	resp, err := l.client.Do(req)
+	resp, err := CallAdminAPI(ctx, l.client, instance, AdminCall{Path: "/" + resourceType})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errGatewayUnreachable, err)
 	}

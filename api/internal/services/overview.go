@@ -18,7 +18,6 @@ package services
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"sort"
 	"sync"
@@ -192,9 +191,9 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 			}
 
 			// Fetch resource counts from the instance
-			routes := s.fetchResourceCount(ctx, instance, "/apisix/admin/routes")
-			services := s.fetchResourceCount(ctx, instance, "/apisix/admin/services")
-			upstreams := s.fetchResourceCount(ctx, instance, "/apisix/admin/upstreams")
+			routes := s.fetchResourceCount(ctx, instance, "/routes")
+			services := s.fetchResourceCount(ctx, instance, "/services")
+			upstreams := s.fetchResourceCount(ctx, instance, "/upstreams")
 			release()
 
 			if routes < 0 && services < 0 && upstreams < 0 {
@@ -267,13 +266,7 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 }
 
 func (s *OverviewService) fetchResourceCount(ctx context.Context, instance *models.Instance, path string) int {
-	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s%s", instance.AdminAPIURL, path), nil)
-	if err != nil {
-		return -1
-	}
-	req.Header.Set("X-API-Key", instance.AdminKey)
-
-	resp, err := s.client.Do(req)
+	resp, err := CallAdminAPI(ctx, s.client, instance, AdminCall{Path: path})
 	if err != nil {
 		return -1
 	}
