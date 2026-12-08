@@ -64,6 +64,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { currentUserAtom } from '@/stores/auth';
 import { currentInstanceIdAtom } from '@/stores/instance';
 import { describeError } from '@/utils/api-error';
+import { useOverflowX } from '@/utils/useOverflowX';
 import IconPlus from '~icons/material-symbols/add';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
 import IconDelete from '~icons/material-symbols/delete-forever-outline';
@@ -289,6 +290,7 @@ const InstancesPage = () => {
     refetch: reloadInstances,
   } = useQuery(instancesQueryOptions(currentUser?.id));
   const [currentInstanceId, setCurrentInstanceId] = useAtom(currentInstanceIdAtom);
+  const [scrollRef, overflowing] = useOverflowX<HTMLDivElement>();
   const [modalOpen, setModalOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState<Instance | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -571,6 +573,8 @@ const InstancesPage = () => {
       </Box>
 
       <Paper className="Card-root" p={0}>
+        {/* Scrolled rather than clipped by the card, as on the routes list. */}
+        <Table.ScrollContainer ref={scrollRef} data-overflowing={overflowing} minWidth={0} type="native">
         <Table horizontalSpacing="lg" verticalSpacing="md">
           <Table.Thead>
             <Table.Tr>
@@ -588,7 +592,7 @@ const InstancesPage = () => {
                 </Tooltip>
               </Table.Th>
               <Table.Th>{t('instances.columnActiveManager')}</Table.Th>
-              <Table.Th style={{ textAlign: 'right' }}>{t('table.actions')}</Table.Th>
+              <Table.Th className="sticky-actions" style={{ textAlign: 'right' }}>{t('table.actions')}</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -605,7 +609,7 @@ const InstancesPage = () => {
                   }}
                 >
                   <Table.Td>
-                    <Group gap="sm">
+                    <Group gap="sm" wrap="nowrap">
                       <ThemeIcon 
                         variant={isActive ? 'filled' : 'light'} 
                         color={isActive ? 'apisix-red' : 'gray'}
@@ -684,8 +688,8 @@ const InstancesPage = () => {
                       </span>
                     </Tooltip>
                   </Table.Td>
-                  <Table.Td style={{ textAlign: 'right' }}>
-                    <Group gap="xs" justify="flex-end">
+                  <Table.Td className="sticky-actions" style={{ textAlign: 'right' }}>
+                    <Group gap="xs" justify="flex-end" wrap="nowrap">
                       <Tooltip label={t('nodes.instance.manageNodes')}>
                         <RouteActionIconBtn
                           variant="light"
@@ -781,6 +785,7 @@ const InstancesPage = () => {
             )}
           </Table.Tbody>
         </Table>
+        </Table.ScrollContainer>
       </Paper>
 
       <Modal
