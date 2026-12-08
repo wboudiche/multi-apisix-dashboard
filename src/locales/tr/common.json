@@ -1675,6 +1675,7 @@
   "nodes": {
     "title": "Düğümler",
     "addNode": "Düğüm Ekle",
+    "addNodeTo": "Düğüm ekle: {{name}}",
     "editNode": "Düğümü Düzenle",
     "noNodes": "Yapılandırılmış düğüm yok",
     "noNodesBody": "Sağlıklarını ve yapılandırma senkronizasyonlarını izlemek için Veri Düzlemi düğümlerini ekleyin.",

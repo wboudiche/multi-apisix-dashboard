@@ -100,6 +100,10 @@ describe('InstanceFormModal', () => {
   it('adds a server to the cluster it is opened for', async () => {
     show({ clusterId: 'c1' });
 
+    expect(screen.getByRole('heading', { name: /^nodes\.addNodeTo/ })).toBeInTheDocument();
+    // It is in that cluster: there is none to choose, nor a type.
+    expect(screen.queryByRole('textbox', { name: 'instances.fieldType' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'instances.fieldCluster' })).toBeNull();
     // The cluster has its own key and name: they are not asked again.
     expect(screen.queryByLabelText(/instances\.fieldAdminKey/)).toBeNull();
     type('instances.nodeName', ' gw1b ');

@@ -1669,6 +1669,7 @@
   "nodes": {
     "title": "节点",
     "addNode": "添加节点",
+    "addNodeTo": "向 {{name}} 添加节点",
     "editNode": "编辑节点",
     "noNodes": "未配置节点",
     "noNodesBody": "添加数据平面节点以监控其健康状况和配置同步。",

@@ -163,6 +163,12 @@ test('a standard instance reads as a cluster from its first node on', async ({ p
   const instance = await createInstance('standard', 'standard');
   const row = adminPom.rowByText(page, instance.name);
 
+  // On its own it has no nodes to manage.
+  const manageNodes = row.getByRole('button', { name: i18n.t('nodes.instance.manageNodes') });
+  await adminPom.toInstances(page);
+  await expect(row.getByRole('button', { name: i18n.t('instances.actionEdit') })).toBeVisible();
+  await expect(manageNodes).toHaveCount(0);
+
   await nodesPom.toNodes(page, instance.id);
   await expect(page.getByText(i18n.t('nodes.standaloneHelp'))).toBeVisible();
 
@@ -173,7 +179,7 @@ test('a standard instance reads as a cluster from its first node on', async ({ p
   await adminPom.toInstances(page);
   await expect(row.getByText(i18n.t('overview.typeStandardCluster'), { exact: true })).toBeVisible();
   // From the row, the way back to its nodes.
-  await row.getByRole('button', { name: i18n.t('nodes.instance.manageNodes') }).click();
+  await manageNodes.click();
   await expect(nodesPom.getNodeRow(page, 'one')).toBeVisible();
 });
 
@@ -209,9 +215,13 @@ test('registers a cluster with its first server, and adds another from its frame
   const server = (named: string) => page.getByTestId('cluster-server').filter({ hasText: named });
   await expect(server(first)).toContainText(adminApiUrl);
 
-  // From the frame, the form is on that cluster already.
+  // From the frame, the cluster is known: the form asks for the server alone.
   await page.getByRole('button', { name: `${i18n.t('nodes.addNode')}: ${name}` }).click();
-  await expect(field(i18n.t('instances.fieldCluster'))).toHaveValue(name);
+  await expect(
+    form.getByRole('heading', { name: i18n.t('nodes.addNodeTo', { name }) })
+  ).toBeVisible();
+  await expect(field(i18n.t('instances.fieldType'))).toHaveCount(0);
+  await expect(field(i18n.t('instances.fieldCluster'))).toHaveCount(0);
   await field(i18n.t('instances.nodeName')).fill(second);
   await field(i18n.t('nodes.form.controlApiUrl')).fill(nodeUrl(second));
   await form.getByRole('button', { name: i18n.t('nodes.addNode'), exact: true }).click();
