@@ -220,7 +220,7 @@ func (p *NodePoller) pollInstance(ctx context.Context, instanceID string) {
 // returns once every node has been probed: a cycle boundary is a consistent
 // cache state, which is what cluster_health reads.
 func (p *NodePoller) runPollCycle(ctx context.Context, instanceID string) {
-	nodes, err := p.listNodes(ctx, instanceID)
+	nodes, err := listInstanceNodes(ctx, p.store, instanceID)
 	if err != nil {
 		log.Printf("[poller] %s: failed to list nodes: %v", instanceID, err)
 		return
@@ -388,7 +388,7 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 		return
 	}
 
-	nodes, err := p.listNodes(ctx, instanceID)
+	nodes, err := listInstanceNodes(ctx, p.store, instanceID)
 	if err != nil {
 		return
 	}
@@ -862,7 +862,7 @@ func (p *NodePoller) cumulativeConfigState(routes, services, upstreams models.Co
 // informative only: a divergence (expected during a rolling upgrade) never
 // degrades cluster_health (spec v3.0 §3.6).
 func (p *NodePoller) runSchemaCycle(ctx context.Context, instanceID string) {
-	nodes, _ := p.listNodes(ctx, instanceID)
+	nodes, _ := listInstanceNodes(ctx, p.store, instanceID)
 
 	var mu sync.Mutex
 	fingerprints := make(map[string]string, len(nodes))
@@ -1011,21 +1011,4 @@ func (p *NodePoller) getInstance(ctx context.Context, instanceID string) (*model
 		return nil, err
 	}
 	return &instance, nil
-}
-
-func (p *NodePoller) listNodes(ctx context.Context, instanceID string) ([]*models.Node, error) {
-	kvs, err := p.store.List(ctx, models.KeyPrefixNodes+instanceID+"/")
-	if err != nil {
-		return nil, err
-	}
-
-	nodes := make([]*models.Node, 0, len(kvs))
-	for _, data := range kvs {
-		var node models.Node
-		if err := json.Unmarshal(data, &node); err != nil {
-			continue
-		}
-		nodes = append(nodes, &node)
-	}
-	return nodes, nil
 }
