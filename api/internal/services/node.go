@@ -112,7 +112,13 @@ func nodeIndexKey(instanceID, kind, value string) string {
 
 // ListNodes returns all nodes for an instance, index keys excluded
 func (s *NodeService) ListNodes(ctx context.Context, instanceID string) ([]*models.Node, error) {
-	kvs, err := s.store.List(ctx, models.KeyPrefixNodes+instanceID+"/")
+	return listInstanceNodes(ctx, s.store, instanceID)
+}
+
+// listInstanceNodes is the one reading of an instance's nodes: what the pages
+// show and what the poller supervises are the same list.
+func listInstanceNodes(ctx context.Context, store NodeStore, instanceID string) ([]*models.Node, error) {
+	kvs, err := store.List(ctx, models.KeyPrefixNodes+instanceID+"/")
 	if err != nil {
 		return nil, err
 	}
