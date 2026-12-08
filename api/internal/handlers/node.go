@@ -66,11 +66,30 @@ type nodeWithStatus struct {
 func (h *NodeHandler) withStatus(instanceID string, node *models.Node) nodeWithStatus {
 	out := nodeWithStatus{Node: *node}
 	if h.statusCache != nil {
-		if status, ok := h.statusCache.Get(instanceID, node.ID); ok {
+		if status, ok := services.NodeStatusOf(node, h.statusCache, instanceID); ok {
 			out.Status = &status
 		}
 	}
 	return out
+}
+
+// updatedNode is the answer to an update: the node with its status, and the
+// warning when the address it was just given does not answer.
+type updatedNode struct {
+	nodeWithStatus
+	ConnectionWarning string `json:"connection_warning,omitempty"`
+}
+
+// connectionWarning tests a node just saved and returns a warning when it does
+// not answer. That does not undo the save, since a node may be declared before
+// it runs, but it must never read as a clean success (as for an instance).
+func (h *NodeHandler) connectionWarning(ctx context.Context, node *models.Node) string {
+	result, err := h.nodeService.TestNodeConnection(ctx, node, h.guard)
+	// The only error is a disabled node's: it is not tested.
+	if err != nil || result.Reachable {
+		return ""
+	}
+	return "Node saved, but its Control API could not be reached: " + result.Error
 }
 
 // upsertNodeRequest is the wire format for POST/PUT node bodies. Enabled is a
@@ -213,12 +232,9 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		go h.poller.ProbeNodeNow(context.WithoutCancel(c.Request.Context()), instance.ID, &node)
 	}
 
-	// Test connection
-	result, _ := h.nodeService.TestNodeConnection(c.Request.Context(), &node, h.guard)
-
 	response := gin.H{"node": node}
-	if result != nil && !result.Reachable {
-		response["connection_warning"] = "Node created, but connection test failed: " + result.Error
+	if warning := h.connectionWarning(c.Request.Context(), &node); warning != "" {
+		response["connection_warning"] = warning
 	}
 
 	c.JSON(http.StatusCreated, response)
@@ -309,7 +325,8 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 
 	// Spec v3.0 §5.2: an URL change re-tests and resets the status. A change
 	// of URLs (or re-enablement) triggers an immediate cycle.
-	urlsChanged := node.ControlAPIURL != stored.ControlAPIURL || node.GatewayURL != stored.GatewayURL
+	controlURLChanged := node.ControlAPIURL != stored.ControlAPIURL
+	urlsChanged := controlURLChanged || node.GatewayURL != stored.GatewayURL
 	reEnabled := node.Enabled && !stored.Enabled
 
 	if err := h.nodeService.UpdateNode(c.Request.Context(), instance.ID, &node); err != nil {
@@ -322,7 +339,15 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 		go h.poller.ProbeNodeNow(context.WithoutCancel(c.Request.Context()), instance.ID, &node)
 	}
 
-	c.JSON(http.StatusOK, h.withStatus(instance.ID, &node))
+	var warning string
+	if controlURLChanged || reEnabled {
+		warning = h.connectionWarning(c.Request.Context(), &node)
+	}
+
+	c.JSON(http.StatusOK, updatedNode{
+		nodeWithStatus:    h.withStatus(instance.ID, &node),
+		ConnectionWarning: warning,
+	})
 }
 
 // DeleteNode deletes a node

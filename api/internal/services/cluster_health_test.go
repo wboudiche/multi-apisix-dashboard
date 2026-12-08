@@ -487,3 +487,40 @@ func TestSummarizeCluster_StaleNodesAreUnknown(t *testing.T) {
 		t.Errorf("stale nodes must read unknown: %+v", got)
 	}
 }
+
+// TestNodeStatusOf: whether a node is disabled is read from its record, which
+// the poller's cache follows one cycle behind.
+func TestNodeStatusOf(t *testing.T) {
+	seen := func(state models.NodeState) *models.NodeStatusCache {
+		return &models.NodeStatusCache{State: state, DegradedReason: models.DegradedReasonGatewayDown}
+	}
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		cached  *models.NodeStatusCache
+		want    models.NodeState
+		found   bool
+	}{
+		{"enabled, seen", true, seen(models.NodeStateDegraded), models.NodeStateDegraded, true},
+		{"enabled, never seen", true, nil, "", false},
+		{"just disabled", false, seen(models.NodeStateDegraded), models.NodeStateDisabled, true},
+		{"declared disabled", false, nil, models.NodeStateDisabled, true},
+		{"just enabled again", true, seen(models.NodeStateDisabled), models.NodeStateUnknown, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			statusCache := cacheLib.NewNodeStatusCache()
+			if tc.cached != nil {
+				statusCache.Set("inst", "n1", *tc.cached)
+			}
+
+			status, found := NodeStatusOf(&models.Node{ID: "n1", Enabled: tc.enabled}, statusCache, "inst")
+
+			if found != tc.found || status.State != tc.want {
+				t.Errorf("got %q (found %v), want %q (found %v)", status.State, found, tc.want, tc.found)
+			}
+			if status.State == models.NodeStateDisabled && status.DegradedReason != "" {
+				t.Errorf("a disabled node gives no reason for being degraded, got %q", status.DegradedReason)
+			}
+		})
+	}
+}

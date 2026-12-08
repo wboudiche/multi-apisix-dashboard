@@ -51,6 +51,7 @@ import {
   NODE_CONFLICT,
   nodeApi,
   type NodeWithStatus,
+  type SavedNode,
 } from '@/apis/nodes';
 import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
@@ -67,7 +68,6 @@ import { NodeDrawer } from './-NodeDrawer';
 
 dayjs.extend(relativeTime);
 
-// Whole days since a node was disabled, 0 when it carries no date.
 /**
  * A column title with what its states mean, in the spec's words (v3.0 §3.3,
  * §3.5): "reachable" and "up" are easy to read as "serves traffic", and
@@ -94,6 +94,7 @@ const ColumnTitle = ({ title, help }: { title: string; help: string }) => {
   );
 };
 
+// Whole days since a node was disabled, 0 when it carries no date.
 const daysSince = (date: string | null): number =>
   date ? dayjs().diff(dayjs(date), 'day') : 0;
 
@@ -170,14 +171,23 @@ function NodesPage() {
     },
   });
 
+  // Saved either way: a node that does not answer is kept, but reporting it as
+  // a plain success would hide it (as for an instance).
+  const notifySaved = (saved: SavedNode, title: string) =>
+    notifications.show(
+      saved.connection_warning
+        ? {
+            title: t('instances.saveWarningTitle'),
+            message: saved.connection_warning,
+            color: 'yellow',
+          }
+        : { title, message: '', color: 'green' }
+    );
+
   const createMutation = useMutation({
     mutationFn: (data: CreateNodeRequest) => nodeApi.create(instanceId, data),
-    onSuccess: () => {
-      notifications.show({
-        title: t('nodes.createSuccess'),
-        message: '',
-        color: 'green',
-      });
+    onSuccess: (saved) => {
+      notifySaved(saved, t('nodes.createSuccess'));
       queryClient.invalidateQueries({ queryKey: ['nodes', instanceId] });
       setFormOpen(false);
       form.reset();
@@ -209,12 +219,8 @@ function NodesPage() {
   const updateMutation = useMutation({
     mutationFn: ({ nodeId, data }: { nodeId: string; data: Partial<CreateNodeRequest> }) =>
       nodeApi.update(instanceId, nodeId, data),
-    onSuccess: () => {
-      notifications.show({
-        title: t('nodes.updateSuccess'),
-        message: '',
-        color: 'green',
-      });
+    onSuccess: (saved) => {
+      notifySaved(saved, t('nodes.updateSuccess'));
       queryClient.invalidateQueries({ queryKey: ['nodes', instanceId] });
       setFormOpen(false);
       setEditingNode(null);
@@ -251,12 +257,13 @@ function NodesPage() {
 
   const testMutation = useMutation({
     mutationFn: (nodeId: string) => nodeApi.test(instanceId, nodeId),
-    onSuccess: () => {
-      notifications.show({
-        title: t('nodes.testSuccess'),
-        message: '',
-        color: 'green',
-      });
+    // The test itself went through: what it found is in the answer.
+    onSuccess: (result) => {
+      notifications.show(
+        result.reachable
+          ? { title: t('nodes.testSuccess'), message: '', color: 'green' }
+          : { title: t('nodes.testFailed'), message: result.error ?? '', color: 'red' }
+      );
     },
     onError: (error) => {
       notifications.show({
@@ -455,7 +462,9 @@ function NodesPage() {
                                   e.stopPropagation();
                                   testMutation.mutate(node.id);
                                 }}
-                                loading={testMutation.isPending}
+                                loading={
+                                  testMutation.isPending && testMutation.variables === node.id
+                                }
                               >
                                 <IconTest />
                               </ActionIcon>

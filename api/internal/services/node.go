@@ -484,11 +484,17 @@ func (s *NodeService) TestNodeConnection(ctx context.Context, node *models.Node,
 	// Read limited response body
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
-	return &NodeTestResult{
+	result := &NodeTestResult{
 		Reachable:  reachable,
 		StatusCode: resp.StatusCode,
 		DurationMs: duration,
-	}, nil
+	}
+	if !reachable {
+		// Something answers there that is not a Control API, usually the
+		// gateway port given in its place: say so, not just that it failed.
+		result.Error = fmt.Sprintf("%s answered HTTP %d", testURL, resp.StatusCode)
+	}
+	return result, nil
 }
 
 // getInstance is a helper to fetch an instance

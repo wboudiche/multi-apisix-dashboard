@@ -45,7 +45,8 @@ export type Node = {
 export type NodeStatusCache = {
   state: NodeState;
   degraded_reason?: string;
-  last_check_at: string;
+  /** Absent for a node never checked: one declared disabled. */
+  last_check_at?: string;
   last_error?: string;
   control_api: {
     reachable: boolean;
@@ -94,6 +95,17 @@ export type CreateNodeRequest = {
   enabled?: boolean;
 };
 
+/** A node just saved, and why its connection test failed when it did. */
+export type SavedNode = Node & { connection_warning?: string };
+
+/** What a connection test found: a node that does not answer is a 200 too. */
+export type NodeTestResult = {
+  reachable: boolean;
+  status_code?: number;
+  duration_ms: number;
+  error?: string;
+};
+
 export type NodeConflict = {
   code?: string;
   error?: string;
@@ -136,9 +148,13 @@ export const nodeApi = {
   },
 
   // Create a new node
-  create: async (instanceId: string, data: CreateNodeRequest): Promise<Node> => {
-    const response = await apiClient.post<Node>(`/api/v1/instances/${instanceId}/nodes`, data);
-    return response.data;
+  create: async (instanceId: string, data: CreateNodeRequest): Promise<SavedNode> => {
+    const response = await apiClient.post<{ node: Node; connection_warning?: string }>(
+      `/api/v1/instances/${instanceId}/nodes`,
+      data
+    );
+    const { node, connection_warning } = response.data;
+    return { ...node, connection_warning };
   },
 
   // Update a node
@@ -146,8 +162,8 @@ export const nodeApi = {
     instanceId: string,
     nodeId: string,
     data: Partial<CreateNodeRequest>
-  ): Promise<Node> => {
-    const response = await apiClient.put<Node>(
+  ): Promise<SavedNode> => {
+    const response = await apiClient.put<SavedNode>(
       `/api/v1/instances/${instanceId}/nodes/${nodeId}`,
       data
     );
@@ -160,8 +176,10 @@ export const nodeApi = {
   },
 
   // Test connection to a node
-  test: async (instanceId: string, nodeId: string): Promise<{ status: string }> => {
-    const response = await apiClient.post(`/api/v1/instances/${instanceId}/nodes/${nodeId}/test`);
+  test: async (instanceId: string, nodeId: string): Promise<NodeTestResult> => {
+    const response = await apiClient.post<NodeTestResult>(
+      `/api/v1/instances/${instanceId}/nodes/${nodeId}/test`
+    );
     return response.data;
   },
 };

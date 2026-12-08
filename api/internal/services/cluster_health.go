@@ -83,6 +83,25 @@ func ComputeClusterHealth(nodes []*models.Node, statusCache *cache.NodeStatusCac
 	return models.ClusterHealthHealthy
 }
 
+// NodeStatusOf is a node's status as its readers show it, false when there is
+// none yet. Whether a node is disabled is for its record to say: the cache only
+// learns it at the poller's next cycle, and until then a node just disabled
+// still read as it was last seen, and one just enabled again as disabled.
+func NodeStatusOf(n *models.Node, statusCache *cache.NodeStatusCache, instanceID string) (models.NodeStatusCache, bool) {
+	status, ok := statusCache.Get(instanceID, n.ID)
+	if !n.Enabled {
+		status.State = models.NodeStateDisabled
+		status.DegradedReason = ""
+		status.LastError = ""
+		status.ControlAPI.Reachable = false
+		return status, true
+	}
+	if status.State == models.NodeStateDisabled {
+		status.State = models.NodeStateUnknown
+	}
+	return status, ok
+}
+
 // BuildInstanceNodeHealths assembles the overview's read-only per-node
 // snapshot (spec v3.0 §6.9): each node with its current state from the
 // poller's cache. It carries states only — no URLs and no actions, since the
@@ -99,10 +118,7 @@ func BuildInstanceNodeHealths(nodes []*models.Node, statusCache *cache.NodeStatu
 			State:      string(models.NodeStateUnknown),
 			DisabledAt: n.DisabledAt,
 		}
-		if !n.Enabled {
-			nh.State = string(models.NodeStateDisabled)
-		}
-		if status, ok := statusCache.Get(instanceID, n.ID); ok {
+		if status, ok := NodeStatusOf(n, statusCache, instanceID); ok {
 			nh.State = string(status.State)
 			nh.DegradedReason = status.DegradedReason
 			nh.GatewayState = string(status.Gateway.State)

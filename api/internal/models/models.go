@@ -874,9 +874,10 @@ type ConfigDiff struct {
 type NodeStatusCache struct {
 	State          NodeState `json:"state"`
 	DegradedReason string    `json:"degraded_reason,omitempty"`
-	LastCheckAt    time.Time `json:"last_check_at"`
-	LastError      string    `json:"last_error,omitempty"`
-	ControlAPI     struct {
+	// LastCheckAt is absent for a node never checked, one declared disabled.
+	LastCheckAt time.Time `json:"last_check_at,omitzero"`
+	LastError   string    `json:"last_error,omitempty"`
+	ControlAPI  struct {
 		Reachable bool  `json:"reachable"`
 		LatencyMs int64 `json:"latency_ms"`
 	} `json:"control_api"`

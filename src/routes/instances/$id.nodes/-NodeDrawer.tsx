@@ -269,7 +269,11 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                   />
                   <KeyValue
                     label={t('nodes.drawer.lastChecked')}
-                    value={dayjs(node.status.last_check_at).fromNow()}
+                    value={
+                      node.status.last_check_at
+                        ? dayjs(node.status.last_check_at).fromNow()
+                        : '—'
+                    }
                   />
                 </Stack>
               </Box>

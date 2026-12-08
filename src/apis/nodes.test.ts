@@ -129,7 +129,7 @@ describe('nodeApi.get', () => {
 
 describe('nodeApi.create', () => {
   it('posts to correct URL', async () => {
-    body = mockNode;
+    body = { node: mockNode };
     statusCode = 200;
     const req: CreateNodeRequest = {
       name: 'Test Node',
@@ -140,7 +140,7 @@ describe('nodeApi.create', () => {
   });
 
   it('returns created node', async () => {
-    body = mockNode;
+    body = { node: mockNode };
     statusCode = 200;
     const req: CreateNodeRequest = {
       name: 'Test Node',
@@ -148,6 +148,16 @@ describe('nodeApi.create', () => {
     };
     const result = await nodeApi.create('test-id', req);
     expect(result).toEqual(mockNode);
+  });
+
+  it('returns why the connection test of the new node failed', async () => {
+    body = { node: mockNode, connection_warning: 'no such host' };
+    statusCode = 201;
+    const result = await nodeApi.create('test-id', {
+      name: 'Test Node',
+      control_api_url: 'http://localhost:9180',
+    });
+    expect(result).toEqual({ ...mockNode, connection_warning: 'no such host' });
   });
 });
 
@@ -178,17 +188,17 @@ describe('nodeApi.delete', () => {
 
 describe('nodeApi.test', () => {
   it('posts to test endpoint', async () => {
-    body = { status: 'ok' };
+    body = { reachable: true, status_code: 200, duration_ms: 3 };
     statusCode = 200;
     await nodeApi.test('test-id', 'node-1');
     expect(sent[sent.length - 1]).toBe('/api/v1/instances/test-id/nodes/node-1/test');
   });
 
-  it('returns status response', async () => {
-    body = { status: 'ok' };
+  it('returns what the test found, a node that does not answer included', async () => {
+    body = { reachable: false, duration_ms: 10000, error: 'timeout' };
     statusCode = 200;
     const result = await nodeApi.test('test-id', 'node-1');
-    expect(result).toEqual({ status: 'ok' });
+    expect(result).toEqual({ reachable: false, duration_ms: 10000, error: 'timeout' });
   });
 });
 
