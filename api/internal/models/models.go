@@ -930,9 +930,17 @@ type RouteTestResult struct {
 	Headers       map[string]string `json:"headers,omitempty"`        // response headers
 	Body          string            `json:"body,omitempty"`           // response body (may be truncated)
 	DurationMs    int64             `json:"duration_ms,omitempty"`    // request duration
-	Error         string            `json:"error,omitempty"`          // error message if request failed
+	Error         string            `json:"error,omitempty"`          // error message if request failed; for a node, the super admin's only
+	ErrorCode     string            `json:"error_code,omitempty"`     // one of RouteTestError*, whenever the request failed
 	SkippedReason string            `json:"skipped_reason,omitempty"` // reason if not executed (e.g., no_gateway_url)
 }
+
+// Why a route test got no answer, for those who may not read the error itself:
+// it quotes the address that was dialled.
+const (
+	RouteTestErrorTimeout     = "timeout"
+	RouteTestErrorUnreachable = "unreachable"
+)
 
 // Error codes for route testing
 const (

@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 import { Alert, Badge, Code, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
+import type { TFunction } from 'i18next';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -63,6 +64,22 @@ const formatBodyPreview = (body: string, maxLength = 100): string => {
   return `${body.substring(0, maxLength)}...`;
 };
 
+/**
+ * Why a request got no answer. The error itself wins, for those it is sent to:
+ * it is the detail that says what to fix.
+ */
+const errorText = (t: TFunction, result: RouteTestResultItem): string | undefined => {
+  if (result.error) return result.error;
+  switch (result.error_code) {
+    case undefined:
+      return undefined;
+    case 'timeout':
+      return t('form.routeTest.results.errorTimeout');
+    default:
+      return t('form.routeTest.results.errorUnreachable');
+  }
+};
+
 export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps) => {
   const { t } = useTranslation();
 
@@ -98,7 +115,9 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {results.map((result, index) => (
+          {results.map((result, index) => {
+            const error = errorText(t, result);
+            return (
             <Table.Tr key={index}>
               <Table.Td>
                 <Badge size="sm" variant="light">
@@ -134,7 +153,7 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
                 </Text>
               </Table.Td>
               <Table.Td>
-                {result.body && !result.error && !result.skipped_reason ? (
+                {result.body && !error && !result.skipped_reason ? (
                   <Code
                     block
                     style={{
@@ -153,9 +172,9 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
                 )}
               </Table.Td>
               <Table.Td>
-                {result.error ? (
+                {error ? (
                   <Text size="xs" c="red">
-                    {result.error}
+                    {error}
                   </Text>
                 ) : (
                   <Text size="xs" c="dimmed">
@@ -164,7 +183,8 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
                 )}
               </Table.Td>
             </Table.Tr>
-          ))}
+            );
+          })}
         </Table.Tbody>
       </Table>
     </Stack>

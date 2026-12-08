@@ -929,6 +929,8 @@
         "latency": "Latencia",
         "bodyPreview": "Vista previa de respuesta",
         "error": "Error",
+        "errorTimeout": "El nodo tardó demasiado en responder.",
+        "errorUnreachable": "No se pudo acceder al nodo, o su respuesta se interrumpió.",
         "skipped": "Omitido",
         "divergence": "Divergencia detectada",
         "divergenceDetails": "Los códigos de estado de respuesta difieren entre nodos — esto puede indicar un problema de propagación de configuración.",
