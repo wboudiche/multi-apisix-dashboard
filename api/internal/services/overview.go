@@ -224,14 +224,13 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 			}
 			mu.Unlock()
 
-			// Decoupled instances carry their cluster fields read straight
+			// Instances with nodes carry their cluster fields read straight
 			// from the poller's cache — no synchronous probe here, so the
 			// overview's refresh stays as cheap as it was (spec v3.0 §5.6).
-			if s.nodeLister != nil && s.statusCache != nil &&
-				instanceTypeOfInstance(instance) == models.InstanceTypeDecoupled {
+			if s.nodeLister != nil && s.statusCache != nil {
 				nodeCtx, nodeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				defer nodeCancel()
-				if nodes, err := s.nodeLister.ListNodes(nodeCtx, instance.ID); err == nil {
+				if nodes, err := s.nodeLister.ListNodes(nodeCtx, instance.ID); err == nil && (len(nodes) > 0 || instance.IsControlPlaneOnly()) {
 					summary := SummarizeCluster(nodes, s.statusCache, instance.ID)
 					mu.Lock()
 					health.NodesActiveCount = summary.NodesActiveCount

@@ -54,6 +54,7 @@ import {
   instanceApi,
   type InstanceDependencies,
   type InstanceHealth,
+  isCluster,
 } from '@/apis/instances';
 import { instancesQueryOptions } from '@/apis/queries';
 import { RouteActionIconBtn } from '@/components/Btn';
@@ -627,13 +628,16 @@ const InstancesPage = () => {
                   </Table.Td>
                   <Table.Td>
                     {/* Friendly deployment type: "Standard" for a single/traditional
-                        gateway, "Multi-Node" for a decoupled instance — the same
+                        gateway, "Standard cluster" from two nodes on, "Multi-Node" for a
+                        decoupled instance — the same
                         labels the overview's instance-type column shows. */}
                     <Text size="sm">
                       {instance.type === 'decoupled'
                         ? t('overview.typeMultiNode')
                         : instance.type === 'standard'
-                          ? t('overview.typeStandard')
+                          ? isCluster(health[instance.id])
+                            ? t('overview.typeStandardCluster')
+                            : t('overview.typeStandard')
                           : '—'}
                     </Text>
                   </Table.Td>
@@ -679,19 +683,17 @@ const InstancesPage = () => {
                   </Table.Td>
                   <Table.Td style={{ textAlign: 'right' }}>
                     <Group gap="xs" justify="flex-end">
-                      {instance.type === 'decoupled' && (
-                        <Tooltip label={t('nodes.instance.manageNodes')}>
-                          <RouteActionIconBtn
-                            variant="light"
-                            color="grape"
-                            aria-label={t('nodes.instance.manageNodes')}
-                            to="/instances/$id/nodes"
-                            params={{ id: instance.id }}
-                          >
-                            <IconLan width="18" height="18" />
-                          </RouteActionIconBtn>
-                        </Tooltip>
-                      )}
+                      <Tooltip label={t('nodes.instance.manageNodes')}>
+                        <RouteActionIconBtn
+                          variant="light"
+                          color="grape"
+                          aria-label={t('nodes.instance.manageNodes')}
+                          to="/instances/$id/nodes"
+                          params={{ id: instance.id }}
+                        >
+                          <IconLan width="18" height="18" />
+                        </RouteActionIconBtn>
+                      </Tooltip>
                       <Tooltip label={t('instances.actionTest')}>
                         <ActionIcon
                           variant="light"

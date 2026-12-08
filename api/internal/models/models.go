@@ -48,11 +48,12 @@ type Instance struct {
 	UpdatedAt     NullTime `json:"updated_at"`
 }
 
-// SupervisesNodes says the instance's data planes are supervised as nodes:
-// the instance is then the control plane, which serves no traffic. Today that
-// is a decoupled instance; the one place to widen when standard instances may
-// carry nodes too (spec v3.1 change 7).
-func (i *Instance) SupervisesNodes() bool {
+// IsControlPlaneOnly says the instance serves no traffic of its own: it is the
+// control plane of a decoupled deployment, and the data planes are its nodes.
+// Nodes themselves are open to every instance: a standard one that carries
+// them is a standard cluster, several full gateways sharing one etcd prefix,
+// the registered one included (spec v3.1 change 7).
+func (i *Instance) IsControlPlaneOnly() bool {
 	return i != nil && i.Type == InstanceTypeDecoupled
 }
 

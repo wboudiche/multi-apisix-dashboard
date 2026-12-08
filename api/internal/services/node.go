@@ -35,12 +35,11 @@ import (
 
 // Error sentinels
 var (
-	ErrNodeNotFound           = errors.New("node not found")
-	ErrNodeOnStandardInstance = errors.New("nodes require a decoupled instance")
-	ErrNodeLimitExceeded      = errors.New("node limit exceeded")
-	ErrDuplicateNodeName      = errors.New("duplicate node name")
-	ErrDuplicateNodeURL       = errors.New("duplicate node URL")
-	ErrNodeDisabled           = errors.New("node is disabled")
+	ErrNodeNotFound      = errors.New("node not found")
+	ErrNodeLimitExceeded = errors.New("node limit exceeded")
+	ErrDuplicateNodeName = errors.New("duplicate node name")
+	ErrDuplicateNodeURL  = errors.New("duplicate node URL")
+	ErrNodeDisabled      = errors.New("node is disabled")
 )
 
 // NodeConflictError reports which stored node a uniqueness check collided
@@ -208,15 +207,9 @@ func (s *NodeService) releaseIndex(ctx context.Context, instanceID, kind, value,
 
 // CreateNode creates a new node
 func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *models.Node) error {
-	// 1. Verify instance exists and is decoupled
-	instance, err := s.getInstance(ctx, instanceID)
-	if err != nil {
+	// 1. Verify the instance exists
+	if _, err := s.getInstance(ctx, instanceID); err != nil {
 		return err
-	}
-
-	// Default to standard if type is not set
-	if instanceTypeOfInstance(instance) != models.InstanceTypeDecoupled {
-		return ErrNodeOnStandardInstance
 	}
 
 	// 2. Check node count limit
@@ -296,15 +289,6 @@ func (s *NodeService) nodeConflict(ctx context.Context, instanceID, holderID str
 		name = holder.Name
 	}
 	return &NodeConflictError{Err: sentinel, NodeName: name}
-}
-
-// instanceTypeOfInstance returns the instance type, defaulting to standard
-// when the field is absent (retro-compatibility, spec v3.0 §3.7).
-func instanceTypeOfInstance(instance *models.Instance) string {
-	if instance.Type == "" {
-		return models.InstanceTypeStandard
-	}
-	return instance.Type
 }
 
 // UpdateNode updates an existing node

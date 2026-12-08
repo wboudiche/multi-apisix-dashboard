@@ -163,7 +163,7 @@ func annotateUpstreamHealth(value map[string]any, health upstreamHealth) {
 // plugins and triggers dumps, so a request built from anything the caller says
 // would make this backend a way to reach it.
 func fetchUpstreamHealth(ctx context.Context, instance *models.Instance) (upstreamHealth, error) {
-	if instance.SupervisesNodes() {
+	if instance.IsControlPlaneOnly() {
 		return nil, errNodesSupervised
 	}
 	base := strings.TrimSpace(instance.ControlAPIURL)

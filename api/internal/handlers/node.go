@@ -30,12 +30,11 @@ import (
 
 // Machine-readable error codes
 const (
-	nodeNotFoundCode           = "node_not_found"
-	nodeOnStandardInstanceCode = "nodes_require_decoupled"
-	nodeLimitExceededCode      = "node_limit_reached"
-	duplicateNodeNameCode      = "duplicate_node_name"
-	duplicateNodeURLCode       = "duplicate_node_url"
-	nodeDisabledCode           = "node_disabled"
+	nodeNotFoundCode      = "node_not_found"
+	nodeLimitExceededCode = "node_limit_reached"
+	duplicateNodeNameCode = "duplicate_node_name"
+	duplicateNodeURLCode  = "duplicate_node_url"
+	nodeDisabledCode      = "node_disabled"
 )
 
 // NodeHandler handles node-related HTTP requests
@@ -160,15 +159,6 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 
 	instance := h.getValidInstance(c)
 	if instance == nil {
-		return
-	}
-
-	// Spec v3.0 §3.7: nodes can only be declared on decoupled instances.
-	if instanceTypeOf(instance) != models.InstanceTypeDecoupled {
-		c.JSON(http.StatusConflict, gin.H{
-			"error": "nodes require a decoupled instance",
-			"code":  nodeOnStandardInstanceCode,
-		})
 		return
 	}
 
@@ -401,11 +391,6 @@ func (h *NodeHandler) handleNodeError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{
 			"error": err.Error(),
 			"code":  nodeNotFoundCode,
-		})
-	case errors.Is(err, services.ErrNodeOnStandardInstance):
-		c.JSON(http.StatusConflict, gin.H{
-			"error": err.Error(),
-			"code":  nodeOnStandardInstanceCode,
 		})
 	case errors.Is(err, services.ErrNodeLimitExceeded):
 		c.JSON(http.StatusConflict, gin.H{

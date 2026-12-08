@@ -71,6 +71,11 @@ each DP as a node in the instance's **Nodes** tab (super admin only).
 
 The dashboard then reads each DP's **Control API**. It never writes to it.
 
+**Standard clusters** are supervised the same way: several full gateways on the
+same etcd cluster and prefix. Register one of them as a **Standard** instance
+and declare all of them, that one included, as nodes. Its Admin API is the
+reference for configuration sync; the dashboard does not fail over to another.
+
 ### Try it on this stack
 
 ```sh

@@ -124,7 +124,7 @@ api/
 /ownership/<instanceID>/<resourceType>/<resourceID>
 /labels/<key>
 /roles/<name>
-/nodes/<instanceID>/<nodeID>                       ← DP nodes of a decoupled instance
+/nodes/<instanceID>/<nodeID>                       ← supervised nodes of an instance
 /nodes/<instanceID>/__idx_{name,url}/<sha1>        ← uniqueness index (holds the owning nodeID)
 /config/admin_initialized
 ```
@@ -266,11 +266,11 @@ A pull request opened by Dependabot takes its header from `.github/dependabot.ym
 - **Resource-type RBAC** is enforced in `handlers/proxy.go` via `models.HasResourcePermission(effRole, resourceType, "read"|"write")`. A `developer` is limited to the resource types in `models.RolePermissions[RoleDeveloper]` (routes/services/upstreams/consumers/consumer_groups/stream_routes); they cannot write to `ssls`, `global_rules`, `plugin_configs`, `secrets`, etc. Keep the role-table in `models.go` aligned with APISIX path segments (plural where APISIX is plural).
 - **Two axios instances**: `req` for APISIX resource calls, `apiClient` for `/api/v1/*` calls to the Go backend. Mixing them up means the wrong headers (or no JWT) on a request — easy to do, hard to spot.
 
-## Decoupled mode: Data Plane node supervision
+## Node supervision (decoupled mode and standard clusters)
 
 The authoritative design is `docs/spec-dp-node-supervision-v3.0-FINAL.md` (French); code comments cite it as `spec v3.0 §x.y`. Read the relevant section before changing behavior.
 
-**Model.** `Instance.Type` is `standard` or `decoupled`; an empty value means `standard` (`instanceTypeOfInstance` in `services/node.go`). In decoupled mode the **CP** is registered as the instance (Admin API + key; `instance.control_api_url` points at the CP). DPs have no Admin API and never self-register, so the operator **declares** them as `Node`s under that instance (`control_api_url` required, `gateway_url` optional). Nodes can only be created on a decoupled instance (`ErrNodeOnStandardInstance`), up to `NODE_MAX_PER_INSTANCE`.
+**Model.** `Instance.Type` is `standard` or `decoupled`; an empty value means `standard`. In decoupled mode the **CP** is registered as the instance (Admin API + key; `instance.control_api_url` points at the CP). DPs have no Admin API and never self-register, so the operator **declares** them as `Node`s under that instance (`control_api_url` required, `gateway_url` optional). Any instance may carry nodes, up to `NODE_MAX_PER_INSTANCE`. A `standard` instance with nodes is a **standard cluster** (spec §3.7; labelled so from two nodes on, `isCluster` in `src/apis/instances.ts`): full gateways on one etcd prefix, all declared as nodes, the registered one included; its Admin API is the sync reference.
 
 **Supervision is strictly read-only.** The backend only reads DP Control APIs (`/v1/healthcheck`, `/v1/routes|services|upstreams`, `/v1/schema`). Never add a write to a Control API: it is unauthenticated.
 
@@ -278,7 +278,7 @@ The authoritative design is `docs/spec-dp-node-supervision-v3.0-FINAL.md` (Frenc
 
 ```
 NodePoller (services/node_poll.go), started in cmd/main.go
-  ├─ re-scans instances every NODE_POLL_INTERVAL, starts one goroutine per decoupled instance
+  ├─ re-scans instances every NODE_POLL_INTERVAL, starts one goroutine per instance (no Admin API call while it has no enabled node)
   └─ per instance, three tickers:
        poll   (NODE_POLL_INTERVAL, 30s)   → Control API reachability + gateway traffic probe → node state
        sync   (NODE_SYNC_INTERVAL, 60s)   → id→revision listings vs CP Admin API, key by key (fallback: largest agreeing node group)
@@ -301,7 +301,7 @@ NodePoller (services/node_poll.go), started in cmd/main.go
 - Drift is compared key by key (`node_sync.go`, spec v3.1 §3.7): only keys that stood still at the reference between its last two reads (`refPrev`) count, a key the node holds at a newer revision is ignored, and each settled differing key has its own counter (`driftCounts`), so continuous writes never confirm a false `drift`, and drift is confirmed at the K+1th sync at the earliest. The status lists the differing ids per type (`config.diff`, 20 at most, those the reference still holds first), which the NodeDrawer shows and "Test propagation" opens. Route revisions come from `orig_modifiedIndex` when present.
 - Config listings (node and CP) are decoded one entry at a time (`streamIndexPairs` in `node_poll.go`), keeping only `id` and `modifiedIndex`: memory follows the number of resources, not the body size. `NODE_MAX_BODY_BYTES` (64 MiB) is a guard against an endless body, checked on `Content-Length` and counted while reading (`capReader`), past which the type is `too_large`. Do not go back to `io.ReadAll` + `json.Unmarshal` there: a 42 MiB listing cost 115 MiB that way, 4 MiB streamed. `/v1/schema` is hashed whole and keeps its own 8 MiB bound.
 - Every request to a node is built from `NodeEndpoint` / `NodeBaseURL` (scheme, host and path prefix of the stored address, plus a fixed path), never by concatenating the stored string.
-- An instance that supervises nodes (`Instance.SupervisesNodes`, today `decoupled`) does not read its `control_api_url` for upstream health: it is the CP, which serves no traffic. The Upstreams page then shows no health for it. Widen `SupervisesNodes` when standard instances may carry nodes.
+- A decoupled instance (`Instance.IsControlPlaneOnly`) does not read its `control_api_url` for upstream health: it is the CP, which serves no traffic, and the Upstreams page then shows no health for it. A standard instance, clustered or not, reads it.
 - Each backend replica polls every node, so N replicas put N× the load on the DPs.
 
 **Frontend:** node types in `src/apis/nodes.ts`, the Nodes page in `src/routes/instances/$id.nodes/` (the drawer is `-NodeDrawer.tsx`: TanStack Router's file-based routing ignores `-`-prefixed files, so a component file sitting in a route folder must keep the prefix), badges in `NodeStatusBadge` / `ConfigSyncBadge`, the expandable CP rows in `src/routes/overview/index.tsx`, the header's cluster indicator `ClusterHealthDot` (read from the `/instances/health` the header already polls; healthy, degraded and critical only), the instance list's `DisabledReminderIcon`, the `/nodes` page and the overview's Cluster card for every role (`ClusterPanel` over `useClusterQuery`, both read `/cluster` and show no address; `/nodes` is in `DEVELOPER_RESOURCES` in `usePermission.ts`), the read-only node table shared by the overview's CP rows and those (`ClusterNodesTable`), the 404 hint of a node whose routes are not in sync (`utils/propagation-hint.ts`), and the cluster reason in words in `src/config/cluster-reason.ts`. The Nodes table explains its Gateway, State and Config columns in tooltips (`nodes.help.*`), in the spec's words.

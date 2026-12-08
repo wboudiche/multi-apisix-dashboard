@@ -105,7 +105,6 @@ export const NODE_CONFLICT = {
   duplicateName: 'duplicate_node_name',
   duplicateURL: 'duplicate_node_url',
   nodeNotFound: 'node_not_found',
-  nodesOnStandard: 'nodes_require_decoupled',
   limitReached: 'node_limit_reached',
   nodeDisabled: 'node_disabled',
 } as const;

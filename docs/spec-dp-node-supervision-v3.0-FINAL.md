@@ -246,8 +246,9 @@ Le dashboard ne peut pas détecter l'architecture d'une gateway (analyse confirm
 - **Nouveau champ `type` sur l'Instance** : `standard` (défaut) | `decoupled`. Rétrocompatibilité : une instance existante sans champ vaut `standard`. *(Post-v3.0 : l'UI l'affiche avec un libellé public — colonne « Instance type » `Standard` / `Multi-Node` ; option du formulaire « Multi-node (Decoupled) ». Sémantique inchangée, affichage seulement.)*
 - **Formulaire Add/Edit Instance** : sélecteur « Deployment type : Standard / Decoupled ». En `decoupled`, l'aide contextuelle précise que `admin_api_url` doit pointer sur le **Control Plane** du cluster.
 - **Liste des instances** : seul le CP apparaît (c'est une instance comme les autres), avec un badge « decoupled ». **Les DPs n'apparaissent jamais dans cette liste** — ils ne sont pas des instances.
-- **Onglet Nodes** : visible uniquement pour les instances `decoupled` **et uniquement pour `super_admin`** (sur une instance `standard`, l'onglet est absent ; l'API renvoie 400 `nodes_require_decoupled` si l'on tente d'y déclarer un nœud). C'est la seule différence de comportement entre les deux types : le type ne change rien au proxy, à l'ownership.
-- **Overview** : les nœuds supervisés sont affichés **regroupés sous leur CP** (ligne CP + sous-lignes nœuds, ou colonne « Cluster Nodes » détaillée), visibles par le `super_admin` ; tout autre rôle voit les états des nœuds de **son instance courante** via `/cluster` (amendé 2026-12-02, §5.3). Une instance `standard` n'a pas de groupe de nœuds.
+- **Onglet Nodes** : ouvert à **toute instance**, **uniquement pour `super_admin`** (amendé 2026-12-07, spec v3.1 changement 7). Sur une instance `standard`, les nœuds sont les serveurs d'un **cluster standard** (voir ci-dessous). Le refus `nodes_require_decoupled` n'existe plus. Le type ne change rien au proxy ni à l'ownership.
+- **Cluster standard** (ajouté 2026-12-07) : plusieurs APISIX complets (mode *traditional*, chacun avec son Admin API et son trafic) sur **le même cluster etcd et le même préfixe**, donc avec la même configuration. Ce n'est pas un nouveau type : c'est une instance `standard` qui a des nœuds, affichée « Standard cluster » **à partir de 2 nœuds déclarés** (désactivés compris) ; en dessous, elle reste « Standard » et sa page de nœuds dit qu'il s'agit d'un serveur seul (amendé 2026-12-08). Règles : (1) on enregistre **un** serveur comme instance et on déclare **tous** les serveurs comme nœuds, le serveur enregistré compris ; (2) les autres serveurs ne sont pas enregistrés comme instances ; (3) l'Admin API du serveur enregistré est la référence de synchronisation, sans bascule automatique vers un autre ; (4) le `control_api_url` de l'instance reste lu pour la santé des upstreams. Les `config.yaml` (plugins activés, clés de chiffrement) restent à la charge de l'opérateur.
+- **Overview** : les nœuds supervisés sont affichés **regroupés sous leur CP** (ligne CP + sous-lignes nœuds, ou colonne « Cluster Nodes » détaillée), visibles par le `super_admin` ; tout autre rôle voit les états des nœuds de **son instance courante** via `/cluster` (amendé 2026-12-02, §5.3). Une instance `standard` sans nœud n'a pas de groupe de nœuds.
 
 ### 3.8 Champs Instance existants et leur rôle en mode decoupled (NOUVEAU §, revue §1)
 
@@ -310,7 +311,7 @@ Avec plusieurs réplicas du backend, chacun maintient son propre cache : accepta
 
 ### Choix de design : pas de concept « Cluster »
 
-Un cluster = une Instance existante de type `decoupled` (le CP) + ses Nodes. Ownership et switcher sont inchangés. La déclaration de nœuds est réservée aux instances `decoupled` (voir 3.7) ; ouvrir cette possibilité aux instances `standard` multi-nœuds est une extension future possible, sans changement de modèle.
+Un cluster = une Instance + ses Nodes : une instance `decoupled` (le CP et ses DPs) ou une instance `standard` (cluster standard, §3.7, amendé 2026-12-07). Ownership et switcher sont inchangés.
 
 
 ## 5. Backend (`api/`)
@@ -419,7 +420,7 @@ Fichiers : `src/apis/nodes.ts`, `src/routes/instances/nodes/...` (ou onglet), `s
 
 8bis. **Page `/nodes`** (amendé 2026-12-02, spec v3.1) : ouverte à **tous les rôles**, dans la navigation de chacun (y compris `developer`). Elle montre l'instance courante depuis `/instances/:id/cluster` : la ligne du cluster (état, nœuds sains sur actifs, désactivés, raison) et une ligne par nœud (état, gateway, config, plugins), **sans aucune adresse**. Sans nœud : « Aucun nœud », avec un lien vers la liste des instances pour le seul `super_admin`.
 
-9. **Overview** : vue de **supervision**. Les autres rôles y ont une **carte « Cluster »** pour leur instance courante (lue sur `/cluster`, absente si l'instance n'a pas de nœud). Pour le `super_admin`, pour chaque instance `decoupled`, le CP est affiché avec ses nœuds **regroupés sous lui** (ligne CP expandable). La colonne cluster tient sur **une seule ligne** : l'état, puis le nombre de nœuds **entre parenthèses**, par exemple « Healthy (2/2 nodes · 1 disabled) ». L'Overview n'a **pas de lien** vers l'onglet Nodes : la gestion des nœuds passe par la liste des instances (amendé 2026-12-02). Les instances `standard` restent des lignes simples. Les nœuds ne sont jamais présentés comme des instances autonomes.
+9. **Overview** : vue de **supervision**. Les autres rôles y ont une **carte « Cluster »** pour leur instance courante (lue sur `/cluster`, absente si l'instance n'a pas de nœud). Pour le `super_admin`, pour chaque instance `decoupled`, le CP est affiché avec ses nœuds **regroupés sous lui** (ligne CP expandable). La colonne cluster tient sur **une seule ligne** : l'état, puis le nombre de nœuds **entre parenthèses**, par exemple « Healthy (2/2 nodes · 1 disabled) ». L'Overview n'a **pas de lien** vers l'onglet Nodes : la gestion des nœuds passe par la liste des instances (amendé 2026-12-02). Une instance `standard` sans nœud reste une ligne simple ; avec des nœuds, elle se déplie comme un CP (amendé 2026-12-07). Les nœuds ne sont jamais présentés comme des instances autonomes.
 
 ### i18n (contrainte stricte du repo)
 
@@ -515,7 +516,7 @@ Toutes ces variables sont lues par `internal/config` (pattern env-driven existan
 
 ## 12. Critères d'acceptation
 
-1. L'opérateur enregistre un CP en choisissant le type **Decoupled** dans le formulaire d'instance, puis ajoute 3 nœuds depuis l'onglet Nodes (onglet absent et API refusée sur une instance `standard`). **Seul `super_admin` voit l'onglet.**
+1. L'opérateur enregistre un CP en choisissant le type **Decoupled** dans le formulaire d'instance, puis ajoute 3 nœuds depuis l'onglet Nodes (les nœuds d'une instance `standard` forment un cluster standard, §3.7). **Seul `super_admin` voit l'onglet.**
 1bis. La liste des instances n'affiche que le CP (badge « decoupled ») — jamais les DPs ; l'Overview affiche les nœuds groupés sous leur CP, pour le `super_admin`, et les autres rôles lisent les états de leur instance via `/cluster` (amendé 2026-12-02) ; une instance existante sans type se comporte en `standard`.
 2. Avant le premier cycle, les nœuds sont `unknown` et `cluster_health=unknown` (pas de dégradation).
 3. Un DP arrêté passe `unreachable` en un cycle maximum sans casser la liste ; `cluster_health` passe `degraded` (orange), puis `critical` si **aucun nœud n'a son canal trafic `up`** (définition durcie).

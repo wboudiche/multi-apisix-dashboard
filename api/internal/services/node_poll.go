@@ -84,10 +84,10 @@ func NewNodePoller(etcd *EtcdClient, cfg *config.Config, statusCache *cache.Node
 	}
 }
 
-// Start begins polling all decoupled instances. The instance list is
+// Start begins polling every instance: any of them may carry nodes. The instance list is
 // re-scanned periodically so instances registered after the backend started
 // (the normal path: the operator registers a CP through the UI) get a poller
-// too — spec v3.0 §5.5 expects the poller to cover every decoupled instance.
+// too — spec v3.0 §5.5 expects the poller to cover every instance that has them.
 func (p *NodePoller) Start(ctx context.Context) {
 	ctx, p.cancel = context.WithCancel(ctx)
 
@@ -113,7 +113,7 @@ func (p *NodePoller) Start(ctx context.Context) {
 	p.wg.Wait()
 }
 
-// discoverInstances spawns a polling goroutine for every decoupled instance
+// discoverInstances spawns a polling goroutine for every instance
 // that does not have one yet.
 func (p *NodePoller) discoverInstances(ctx context.Context) {
 	instances, err := p.listInstances(ctx)
@@ -123,9 +123,6 @@ func (p *NodePoller) discoverInstances(ctx context.Context) {
 	}
 
 	for _, instance := range instances {
-		if instance.Type != models.InstanceTypeDecoupled {
-			continue
-		}
 		p.mu.Lock()
 		if p.polled == nil {
 			p.polled = make(map[string]bool)
@@ -139,7 +136,7 @@ func (p *NodePoller) discoverInstances(ctx context.Context) {
 			continue
 		}
 		p.wg.Add(1)
-		log.Printf("[poller] supervising decoupled instance %s (%s)", instance.ID, instance.Name)
+		log.Printf("[poller] watching instance %s (%s)", instance.ID, instance.Name)
 		go p.pollInstance(ctx, instance.ID)
 	}
 }
@@ -391,6 +388,21 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 		return
 	}
 
+	nodes, err := p.listNodes(ctx, instanceID)
+	if err != nil {
+		return
+	}
+	enabled := make([]*models.Node, 0, len(nodes))
+	for _, node := range nodes {
+		if node.Enabled {
+			enabled = append(enabled, node)
+		}
+	}
+	// An instance with no node to compare costs no call to its Admin API.
+	if len(enabled) == 0 {
+		return
+	}
+
 	resourceTypes := []string{"routes", "services", "upstreams"}
 
 	// CP reference - the Admin API of the Control Plane, authenticated with
@@ -403,17 +415,6 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 	}
 	if cpErrs["routes"] != nil {
 		log.Printf("[poller] %s: CP reference unavailable, falling back to inter-node comparison: %v", instanceID, cpErrs["routes"])
-	}
-
-	nodes, err := p.listNodes(ctx, instanceID)
-	if err != nil {
-		return
-	}
-	enabled := make([]*models.Node, 0, len(nodes))
-	for _, node := range nodes {
-		if node.Enabled {
-			enabled = append(enabled, node)
-		}
 	}
 
 	// Read every enabled node's listings in parallel.

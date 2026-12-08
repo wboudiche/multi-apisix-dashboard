@@ -202,34 +202,14 @@ func TestCreateNode_DisabledIsDated(t *testing.T) {
 	}
 }
 
-// TestCreateNode_StandardInstanceRefused tests that nodes cannot be added to
-// standard instances (spec v3.0 §3.7).
-func TestCreateNode_StandardInstanceRefused(t *testing.T) {
-	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeStandard, 50)
-
-	err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP1", "http://dp1:9090"))
-	if !errors.Is(err, ErrNodeOnStandardInstance) {
-		t.Errorf("expected ErrNodeOnStandardInstance, got %v", err)
-	}
-}
-
-// TestInstanceType_DefaultIsStandard tests backward compatibility: an
-// instance stored without the type field behaves as standard.
-func TestInstanceType_DefaultIsStandard(t *testing.T) {
-	svc, store, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
-	// Overwrite with a typeless instance JSON
-	raw, _ := json.Marshal(map[string]interface{}{
-		"id":            instanceID,
-		"name":          "CP",
-		"admin_api_url": "http://cp:9180",
-	})
-	store.mu.Lock()
-	store.data[models.KeyPrefixInstances+instanceID] = raw
-	store.mu.Unlock()
-
-	err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("DP1", "http://dp1:9090"))
-	if !errors.Is(err, ErrNodeOnStandardInstance) {
-		t.Errorf("expected ErrNodeOnStandardInstance for a typeless instance, got %v", err)
+// TestCreateNode_StandardInstance: a standard instance carries nodes too, the
+// servers of a standard cluster (spec v3.1 change 7), typed or not.
+func TestCreateNode_StandardInstance(t *testing.T) {
+	for _, instanceType := range []string{models.InstanceTypeStandard, ""} {
+		svc, _, instanceID := newNodeTestService(t, instanceType, 50)
+		if err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("GW2", "http://gw2:9090")); err != nil {
+			t.Errorf("type %q: expected the node to be created, got %v", instanceType, err)
+		}
 	}
 }
 

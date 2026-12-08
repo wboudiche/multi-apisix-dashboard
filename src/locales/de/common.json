@@ -55,8 +55,8 @@
     "closeNavigation": "Navigation schließen",
     "collapseNavigation": "Navigation einklappen",
     "expandNavigation": "Navigation ausklappen",
-    "clusterHealth": "Data Planes: {{state}}, {{healthy}}/{{total}} Knoten gesund",
-    "clusterHealthWhy": "Data Planes: {{state}}, {{healthy}}/{{total}} Knoten gesund ({{reason}})",
+    "clusterHealth": "Knoten: {{state}}, {{healthy}}/{{total}} gesund",
+    "clusterHealthWhy": "Knoten: {{state}}, {{healthy}}/{{total}} gesund ({{reason}})",
     "adminApiState": "Admin API: {{state}}"
   },
   "instanceGuard": {
@@ -100,12 +100,12 @@
     "fieldAdminKeyHintNew": "Der für die Authentifizierung erforderliche X-API-Key",
     "fieldAdminKeyPlaceholder": "Admin-Schlüssel eingeben",
     "fieldGatewayUrl": "Gateway-URL",
-    "fieldGatewayUrlHint": "Optional: der öffentliche Einstiegspunkt des Datenverkehrs, für Routentests. Standard-Modus: Ihre Gateway. Decoupled-Modus: der Load-Balancer vor Ihren Data Planes oder ein repräsentativer Data Plane (niemals der Control Plane, der keinen Datenverkehr bedient). Leer lassen, falls keiner vorhanden ist.",
+    "fieldGatewayUrlHint": "Optional: der öffentliche Einstiegspunkt des Datenverkehrs, für Routentests. Standard-Modus: Ihr Gateway oder der Load-Balancer vor Ihrem Cluster. Decoupled-Modus: der Load-Balancer vor Ihren Data Planes oder ein repräsentativer Data Plane (niemals der Control Plane, der keinen Datenverkehr bedient). Leer lassen, falls keiner vorhanden ist.",
     "fieldControlUrl": "Control-API-URL",
     "fieldControlUrlHint": "Wo dieses Gateway die Control-API von APISIX bereitstellt, sofern es eine anbietet. Wird gelesen, um den Zustand der Upstreams zu ermitteln. APISIX bindet sie standardmäßig an die Loopback-Adresse und sie trägt keine eigene Authentifizierung, ihre Freigabe ist also eine bewusste Entscheidung. Leer lassen, wenn es keine gibt.",
     "fieldControlUrlDecoupledHint": "Wird nicht gelesen, solange die Instanz Multi-Node ist: Ihre Health Checks laufen auf den Data Planes, nicht auf der Control Plane, daher wird die Upstream-Gesundheit nicht angezeigt. Bleibt gespeichert und gilt wieder, wenn die Instanz zu Standard zurückkehrt.",
     "fieldType": "Bereitstellungstyp",
-    "fieldTypeHint": "Standard: einzelnes Gateway. Multi-Node (Entkoppelt): Control Plane verwaltet separate Data Plane-Knoten.",
+    "fieldTypeHint": "Standard: ein Gateway oder ein Cluster vollständiger Gateways mit demselben etcd-Präfix (als Knoten deklarieren). Multi-Node (Entkoppelt): Control Plane verwaltet separate Data Plane-Knoten.",
     "typeStandard": "Standard",
     "typeDecoupled": "Multi-Node (Entkoppelt)",
     "decoupledHelp": "Die Admin-API-URL muss auf die Control Plane Ihres Clusters verweisen. Data Plane-Knoten werden separat im Knoten-Tab verwaltet.",
@@ -1371,7 +1371,8 @@
     "loadFailedTitle": "Fehler",
     "loadFailed": "Die Dashboard-Übersicht konnte nicht geladen werden",
     "uncountedInstances": "Gateways, deren Ressourcen nicht vollständig gezählt werden konnten, sodass mindestens eine Summe oben zu niedrig ist: {{count}}",
-    "adminApi": "Admin API"
+    "adminApi": "Admin API",
+    "typeStandardCluster": "Standard-Cluster"
   },
   "nodes": {
     "title": "Data Plane Knoten",
@@ -1379,7 +1380,6 @@
     "editNode": "Knoten bearbeiten",
     "noNodes": "Keine Knoten konfiguriert",
     "noNodesBody": "Fügen Sie Data Plane Knoten hinzu, um deren Zustand und Konfigurationssynchronisierung zu überwachen.",
-    "decoupledOnly": "Knoten sind nur für entkoppelte Instanzen verfügbar",
     "status": {
       "unknown": "Unbekannt",
       "healthy": "Gesund",
@@ -1419,7 +1419,7 @@
       "controlApiUrl": "Control API URL",
       "controlApiUrlHint": "Die URL, unter der die Control API dieses Knotens erreichbar ist",
       "gatewayUrl": "Gateway URL",
-      "gatewayUrlHint": "Empfohlen: die URL, unter der das Gateway dieses Knotens Datenverkehr ausliefert (das Gateway des Data Plane, nicht die Control API). Damit kann das Dashboard den Datenverkehrskanal prüfen und Routentests auf diesem Knoten ausführen. Ohne sie wird der Datenverkehrskanal nicht überwacht.",
+      "gatewayUrlHint": "Empfohlen: die URL, unter der das Gateway dieses Knotens Datenverkehr ausliefert (nicht die Control API). Damit kann das Dashboard den Datenverkehrskanal prüfen und Routentests auf diesem Knoten ausführen. Ohne sie wird der Datenverkehrskanal nicht überwacht.",
       "enabled": "Aktiviert",
       "enabledHint": "Deaktivierte Knoten werden nicht überwacht",
       "disableWarning": "Dieser Knoten wird nicht mehr überwacht oder in der Cluster-Gesundheit gezählt.",
@@ -1488,7 +1488,7 @@
     "actionDelete": "Löschen",
     "actionTest": "Verbindung testen",
     "deleteTitle": "Knoten \"{{name}}\" löschen?",
-    "deleteConfirm": "Dieser Knoten wird aus der Überwachung entfernt. Die Data Plane selbst läuft weiter.",
+    "deleteConfirm": "Dieser Knoten wird aus der Überwachung entfernt. Der Server selbst läuft weiter.",
     "deleteSuccess": "Knoten erfolgreich gelöscht",
     "deleteFailed": "Fehler beim Löschen des Knotens",
     "createSuccess": "Knoten erfolgreich erstellt",
@@ -1504,11 +1504,11 @@
     "clusterReason": {
       "noTraffic": "kein Knoten bedient Datenverkehr",
       "nodeDown": "ein Knoten ist beeinträchtigt oder nicht erreichbar",
-      "drift": "die Konfiguration eines Knotens weicht von der Control Plane ab"
+      "drift": "die Konfiguration eines Knotens weicht von der Admin API der Instanz ab"
     },
     "help": {
       "about": "Über {{column}}",
-      "state": "Erreichbar heißt: Die Control API antwortet mit 2xx. Das beweist nicht, dass die Data Plane Datenverkehr bedient: Nur ein Routentest auf diesem Knoten beweist, dass eine bestimmte Route bedient wird.",
+      "state": "Erreichbar heißt: Die Control API antwortet mit 2xx. Das beweist nicht, dass der Knoten Datenverkehr bedient: Nur ein Routentest auf diesem Knoten beweist, dass eine bestimmte Route bedient wird.",
       "gateway": "Up heißt: Der Gateway-Port liefert eine HTTP-Antwort, auch 404. Der Listener läuft, was nicht beweist, dass Routen funktionieren. ERROR heißt: Der TLS-Handshake ist fehlgeschlagen.",
       "config": "Synchron ist ein Hinweis, kein Beweis: Es zeigt eine Abweichung an, nicht ihre Ursache. Verglichen werden nur Routen, Services und Upstreams, und nur mit dem etcd-Konfigurationsanbieter."
     },
@@ -1518,12 +1518,15 @@
       "gatewayTlsError": "Der TLS-Handshake des Gateways ist fehlgeschlagen: Geben Sie dem Knoten eine HTTP-Gateway-URL oder ein Zertifikat für die verwendete Adresse."
     },
     "cluster": {
-      "subtitle": "Die Data Planes der aktuellen Instanz und ihr Zustand. Adressen werden hier nicht angezeigt.",
+      "subtitle": "Die Knoten der aktuellen Instanz und ihr Zustand. Adressen werden hier nicht angezeigt.",
       "loadFailed": "Die Knoten dieser Instanz konnten nicht gelesen werden.",
       "noNodes": "Keine Knoten",
       "noNodesBody": "Diese Instanz hat keine Knoten, die angezeigt werden könnten.",
       "manage": "Knoten verwalten",
       "card": "Cluster"
-    }
+    },
+    "titleStandard": "Knoten",
+    "standardHelp": "Standard-Cluster: Deklarieren Sie jeden Server, der den etcd-Cluster und das Präfix dieser Instanz teilt, auch den registrierten. Die Admin API des registrierten Servers ist die Referenz für die Konfigurationssynchronisierung.",
+    "standaloneHelp": "Einzelner Server. Um daraus einen Cluster zu machen, deklarieren Sie jeden Server, der denselben etcd-Cluster und dasselbe Präfix nutzt, auch diesen."
   }
 }

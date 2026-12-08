@@ -100,12 +100,12 @@
     "fieldAdminKeyHintNew": "The X-API-Key required for authentication",
     "fieldAdminKeyPlaceholder": "Enter admin key",
     "fieldGatewayUrl": "Gateway URL",
-    "fieldGatewayUrlHint": "Optional: the public entry point of the traffic, used for route testing. Standard mode: your gateway. Decoupled mode: the load balancer in front of your Data Planes, or one representative Data Plane (never the Control Plane, which does not serve traffic). Leave empty if you have none.",
+    "fieldGatewayUrlHint": "Optional: the public entry point of the traffic, used for route testing. Standard mode: your gateway, or the load balancer in front of your cluster. Decoupled mode: the load balancer in front of your Data Planes, or one representative Data Plane (never the Control Plane, which does not serve traffic). Leave empty if you have none.",
     "fieldControlUrl": "Control API URL",
     "fieldControlUrlHint": "Where this gateway serves APISIX's Control API, if it exposes one. Used to read upstream health. APISIX binds it to loopback by default and it carries no authentication, so exposing it is a deliberate choice. Leave empty if it does not.",
     "fieldControlUrlDecoupledHint": "Not read while the instance is Multi-node: its health checks run on the data planes, not on the control plane, so upstream health is not shown. Kept, so that it applies again if the instance goes back to Standard.",
     "fieldType": "Deployment Type",
-    "fieldTypeHint": "Standard: single gateway. Multi-node (Decoupled): Control Plane manages separate Data Plane nodes.",
+    "fieldTypeHint": "Standard: one gateway, or a cluster of full gateways sharing the same etcd prefix (declare them as nodes). Multi-node (Decoupled): Control Plane manages separate Data Plane nodes.",
     "typeStandard": "Standard",
     "typeDecoupled": "Multi-node (Decoupled)",
     "decoupledHelp": "The Admin API URL must point to your cluster's Control Plane. Data Plane nodes will be managed separately in the Nodes tab.",
@@ -1206,8 +1206,8 @@
     "closeNavigation": "Close navigation",
     "collapseNavigation": "Collapse navigation",
     "expandNavigation": "Expand navigation",
-    "clusterHealth": "Data planes: {{state}}, {{healthy}}/{{total}} nodes healthy",
-    "clusterHealthWhy": "Data planes: {{state}}, {{healthy}}/{{total}} nodes healthy ({{reason}})",
+    "clusterHealth": "Nodes: {{state}}, {{healthy}}/{{total}} healthy",
+    "clusterHealthWhy": "Nodes: {{state}}, {{healthy}}/{{total}} healthy ({{reason}})",
     "adminApiState": "Admin API: {{state}}"
   },
   "teams": {
@@ -1371,7 +1371,8 @@
     "loadFailedTitle": "Error",
     "loadFailed": "Failed to load dashboard overview",
     "uncountedInstances": "Gateways whose resources could not be fully counted, so at least one total above is short: {{count}}",
-    "adminApi": "Admin API"
+    "adminApi": "Admin API",
+    "typeStandardCluster": "Standard cluster"
   },
   "nodes": {
     "title": "Data Plane Nodes",
@@ -1379,7 +1380,6 @@
     "editNode": "Edit Node",
     "noNodes": "No nodes configured",
     "noNodesBody": "Add Data Plane nodes to supervise their health and configuration sync.",
-    "decoupledOnly": "Nodes are only available for decoupled instances",
     "status": {
       "unknown": "Unknown",
       "healthy": "Healthy",
@@ -1419,7 +1419,7 @@
       "controlApiUrl": "Control API URL",
       "controlApiUrlHint": "The URL where this node's Control API is accessible",
       "gatewayUrl": "Gateway URL",
-      "gatewayUrlHint": "Recommended: the URL where this node's gateway serves traffic (the Data Plane's gateway, not the Control API). It lets the dashboard check the traffic channel and run route tests on this node. Without it, the traffic channel is not monitored.",
+      "gatewayUrlHint": "Recommended: the URL where this node's gateway serves traffic (not the Control API). It lets the dashboard check the traffic channel and run route tests on this node. Without it, the traffic channel is not monitored.",
       "enabled": "Enabled",
       "enabledHint": "Disabled nodes are not supervised",
       "disableWarning": "This node will no longer be supervised or counted in cluster health.",
@@ -1488,7 +1488,7 @@
     "actionDelete": "Delete",
     "actionTest": "Test Connection",
     "deleteTitle": "Delete node \"{{name}}\"?",
-    "deleteConfirm": "This node will be removed from supervision. The Data Plane itself will continue running.",
+    "deleteConfirm": "This node will be removed from supervision. The server itself will continue running.",
     "deleteSuccess": "Node deleted successfully",
     "deleteFailed": "Failed to delete node",
     "createSuccess": "Node created successfully",
@@ -1504,11 +1504,11 @@
     "clusterReason": {
       "noTraffic": "no node serves traffic",
       "nodeDown": "a node is degraded or unreachable",
-      "drift": "a node's configuration has drifted from the control plane"
+      "drift": "a node's configuration has drifted from the instance's Admin API"
     },
     "help": {
       "about": "About {{column}}",
-      "state": "Reachable means the Control API answers with a 2xx. It does not prove that the data plane serves traffic: only a route test on this node proves that a given route is served.",
+      "state": "Reachable means the Control API answers with a 2xx. It does not prove that the node serves traffic: only a route test on this node proves that a given route is served.",
       "gateway": "Up means the gateway port gives an HTTP response, a 404 included: the listener runs, which does not prove that routes work. ERROR means the TLS handshake failed.",
       "config": "In sync is an indication, not a proof: it signals a divergence, not its cause. Only routes, services and upstreams are compared, and only with the etcd config provider."
     },
@@ -1518,12 +1518,15 @@
       "gatewayTlsError": "The gateway's TLS handshake failed: give the node an HTTP gateway URL, or a certificate for the address used."
     },
     "cluster": {
-      "subtitle": "The data planes of the current instance and their state. Addresses are not shown here.",
+      "subtitle": "The nodes of the current instance and their state. Addresses are not shown here.",
       "loadFailed": "Could not read the nodes of this instance.",
       "noNodes": "No nodes",
       "noNodesBody": "This instance has no node to show.",
       "manage": "Manage nodes",
       "card": "Cluster"
-    }
+    },
+    "titleStandard": "Nodes",
+    "standardHelp": "Standard cluster: declare every server that shares this instance's etcd cluster and prefix, the registered one included. The registered server's Admin API is the reference for configuration sync.",
+    "standaloneHelp": "Single server. To make it a cluster, declare every server that shares the same etcd cluster and prefix, this one included."
   }
 }

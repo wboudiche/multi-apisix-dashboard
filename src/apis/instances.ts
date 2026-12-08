@@ -294,3 +294,10 @@ export const instanceApi = {
     return parseRecordList<UserInstanceRole>(response.data);
   },
 };
+
+/**
+ * An instance with at least two declared nodes, disabled ones counted. One
+ * node on a standard instance is a server alone, not a cluster.
+ */
+export const isCluster = (health?: InstanceHealth): boolean =>
+  (health?.nodes_active_count ?? 0) + (health?.node_disabled_count ?? 0) >= 2;

@@ -214,18 +214,15 @@ func TestNodeHandler_ForbiddenForNonSuperAdmin(t *testing.T) {
 	}
 }
 
-// TestNodeHandler_CreateNode_OnStandardInstance — spec v3.0 §3.7: declaring a
-// node on a standard instance is refused with code nodes_require_decoupled.
+// TestNodeHandler_CreateNode_OnStandardInstance: a standard instance accepts
+// nodes, which makes it a standard cluster.
 func TestNodeHandler_CreateNode_OnStandardInstance(t *testing.T) {
 	handler := newNodeTestHandler(t, 50)
 
 	rec := callNode(t, handler, http.MethodPost, "/instances/inst-std/nodes", models.RoleSuperAdmin,
-		`{"name":"DP1","control_api_url":"http://dp1:9090"}`)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("expected 409, got %d", rec.Code)
-	}
-	if !strings.Contains(rec.Body.String(), "nodes_require_decoupled") {
-		t.Errorf("expected nodes_require_decoupled code, got %s", rec.Body.String())
+		`{"name":"GW2","control_api_url":"http://gw2:9090"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

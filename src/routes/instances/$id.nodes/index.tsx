@@ -124,7 +124,7 @@ function NodesPage() {
   const { data: nodes = [], isLoading } = useQuery({
     queryKey: ['nodes', instanceId],
     queryFn: () => nodeApi.list(instanceId),
-    enabled: !!instanceId && instance?.type === 'decoupled',
+    enabled: !!instanceId,
   });
 
   const form = useForm<CreateNodeRequest>({
@@ -303,14 +303,9 @@ function NodesPage() {
     );
   }
 
-  // Type guard check
-  if (instance && instance.type !== 'decoupled') {
-    return (
-      <Container size="sm" py="xl">
-        <Alert color="blue">{t('nodes.decoupledOnly')}</Alert>
-      </Container>
-    );
-  }
+  // Every instance may carry nodes. On a standard one they are the servers of
+  // a standard cluster, the registered server included: a cluster starts at two.
+  const isDecoupled = instance?.type === 'decoupled';
 
   // Field bindings, read outside the JSX: the names are form keys, not prose.
   const fieldProps = {
@@ -325,11 +320,19 @@ function NodesPage() {
     <Container size="xl" py="md">
       <Stack gap="md">
         <Group justify="space-between">
-          <Title order={2}>{t('nodes.title')}</Title>
+          <Title order={2}>
+            {isDecoupled ? t('nodes.title') : t('nodes.titleStandard')}
+          </Title>
           <Button leftSection={<IconPlus />} onClick={() => handleOpenForm()}>
             {t('nodes.addNode')}
           </Button>
         </Group>
+
+        {instance && !isDecoupled && !isLoading && (
+          <Alert color="blue">
+            {nodes.length >= 2 ? t('nodes.standardHelp') : t('nodes.standaloneHelp')}
+          </Alert>
+        )}
 
         {nodes.length === 0 && !isLoading ? (
           <Paper p="xl" withBorder>
@@ -337,9 +340,11 @@ function NodesPage() {
               <Text c="dimmed" size="lg">
                 {t('nodes.noNodes')}
               </Text>
-              <Text c="dimmed" size="sm">
-                {t('nodes.noNodesBody')}
-              </Text>
+              {isDecoupled && (
+                <Text c="dimmed" size="sm">
+                  {t('nodes.noNodesBody')}
+                </Text>
+              )}
             </Stack>
           </Paper>
         ) : (

@@ -55,8 +55,8 @@
     "closeNavigation": "Gezinmeyi kapat",
     "collapseNavigation": "Gezinmeyi daralt",
     "expandNavigation": "Gezinmeyi genişlet",
-    "clusterHealth": "Data plane'ler: {{state}}, {{healthy}}/{{total}} düğüm sağlıklı",
-    "clusterHealthWhy": "Data plane'ler: {{state}}, {{healthy}}/{{total}} düğüm sağlıklı ({{reason}})",
+    "clusterHealth": "Düğümler: {{state}}, {{healthy}}/{{total}} sağlıklı",
+    "clusterHealthWhy": "Düğümler: {{state}}, {{healthy}}/{{total}} sağlıklı ({{reason}})",
     "adminApiState": "Admin API: {{state}}"
   },
   "instanceGuard": {
@@ -100,12 +100,12 @@
     "fieldAdminKeyHintNew": "Kimlik doğrulama için gereken X-API-Key",
     "fieldAdminKeyPlaceholder": "Yönetim anahtarını girin",
     "fieldGatewayUrl": "Ağ geçidi URL'si",
-    "fieldGatewayUrlHint": "İsteğe bağlı: rota testi için kullanılan trafiğin genel giriş noktası. Standart mod: ağ geçidiniz. Decoupled mod: Data Plane'lerinizin önündeki yük dengeleyici veya temsili bir Data Plane (asla trafik sunmayan Control Plane değil). Yoksa boş bırakın.",
+    "fieldGatewayUrlHint": "İsteğe bağlı: rota testi için kullanılan trafiğin genel giriş noktası. Standart mod: ağ geçidiniz veya kümenizin önündeki yük dengeleyici. Decoupled mod: Data Plane'lerinizin önündeki yük dengeleyici veya temsili bir Data Plane (asla trafik sunmayan Control Plane değil). Yoksa boş bırakın.",
     "fieldControlUrl": "Kontrol API'si URL'si",
     "fieldControlUrlHint": "Bu ağ geçidi APISIX Kontrol API'sini sunuyorsa nerede sunduğu. Upstream sağlığını okumak için kullanılır. APISIX bunu varsayılan olarak yerel geri döngü adresine bağlar ve kendi kimlik doğrulaması yoktur; dışarı açmak bilinçli bir tercihtir. Sunulmuyorsa boş bırakın.",
     "fieldControlUrlDecoupledHint": "Örnek Multi-node olduğu sürece okunmaz: sağlık kontrolleri control plane'de değil data plane'lerde çalışır, bu yüzden upstream sağlığı gösterilmez. Saklanır ve örnek Standard'a dönerse yeniden geçerli olur.",
     "fieldType": "Dağıtım türü",
-    "fieldTypeHint": "Standart: tek ağ geçidi. Çok Düğümlü (Ayrık): Kontrol Düzlemi ayrı Veri Düzlemi düğümlerini yönetir.",
+    "fieldTypeHint": "Standart: tek ağ geçidi veya aynı etcd önekini paylaşan tam ağ geçitlerinden oluşan bir küme (bunları düğüm olarak bildirin). Çok Düğümlü (Ayrık): Kontrol Düzlemi ayrı Veri Düzlemi düğümlerini yönetir.",
     "typeStandard": "Standart",
     "typeDecoupled": "Çok Düğümlü (Ayrık)",
     "decoupledHelp": "Yönetim API'si URL'si kümenizin Kontrol Düzlemine işaret etmelidir. Veri Düzlemi düğümleri Düğümler sekmesinde ayrıca yönetilecektir.",
@@ -1371,7 +1371,8 @@
     "loadFailedTitle": "Hata",
     "loadFailed": "Dashboard genel bakışı yüklenemedi",
     "uncountedInstances": "Kaynakları tam sayılamayan ağ geçitleri; bu yüzden yukarıdaki toplamlardan en az biri eksik: {{count}}",
-    "adminApi": "Admin API"
+    "adminApi": "Admin API",
+    "typeStandardCluster": "Standart küme"
   },
   "nodes": {
     "title": "Veri Düzlemi Düğümleri",
@@ -1379,7 +1380,6 @@
     "editNode": "Düğümü Düzenle",
     "noNodes": "Yapılandırılmış düğüm yok",
     "noNodesBody": "Sağlıklarını ve yapılandırma senkronizasyonlarını izlemek için Veri Düzlemi düğümlerini ekleyin.",
-    "decoupledOnly": "Düğümler yalnızca ayrıştırılmış örnekler için kullanılabilir",
     "status": {
       "unknown": "Bilinmiyor",
       "healthy": "Sağlıklı",
@@ -1419,7 +1419,7 @@
       "controlApiUrl": "Kontrol API URL'si",
       "controlApiUrlHint": "Bu düğümün Kontrol API'sinin erişilebilir olduğu URL",
       "gatewayUrl": "Ağ Geçidi URL'si",
-      "gatewayUrlHint": "Önerilir: bu düğümün ağ geçidinin trafiğe hizmet verdiği URL (Veri Düzlemi'nin ağ geçidi, Kontrol API değil). Pano'nun trafik kanalını denetlemesini ve bu düğümde rota testleri çalıştırmasını sağlar. Olmadan, trafik kanalı izlenmez.",
+      "gatewayUrlHint": "Önerilir: bu düğümün ağ geçidinin trafiğe hizmet verdiği URL (Kontrol API değil). Pano'nun trafik kanalını denetlemesini ve bu düğümde rota testleri çalıştırmasını sağlar. Olmadan, trafik kanalı izlenmez.",
       "enabled": "Etkin",
       "enabledHint": "Devre dışı düğümler izlenmez",
       "disableWarning": "Bu düğüm artık izlenmeyecek veya küme sağlığında sayılmayacak.",
@@ -1488,7 +1488,7 @@
     "actionDelete": "Sil",
     "actionTest": "Bağlantıyı Test Et",
     "deleteTitle": "\"{{name}}\" düğümü silinsin mi?",
-    "deleteConfirm": "Bu düğüm izlemeden kaldırılacak. Veri Düzlemi çalışmaya devam edecek.",
+    "deleteConfirm": "Bu düğüm izlemeden kaldırılacak. Sunucu çalışmaya devam edecek.",
     "deleteSuccess": "Düğüm başarıyla silindi",
     "deleteFailed": "Düğüm silinirken hata oluştu",
     "createSuccess": "Düğüm başarıyla oluşturuldu",
@@ -1504,11 +1504,11 @@
     "clusterReason": {
       "noTraffic": "hiçbir düğüm trafik sunmuyor",
       "nodeDown": "bir düğüm bozulmuş veya erişilemez",
-      "drift": "bir düğümün yapılandırması control plane'den farklı"
+      "drift": "bir düğümün yapılandırması örneğin Admin API'sinden farklı"
     },
     "help": {
       "about": "{{column}} hakkında",
-      "state": "Erişilebilir, Control API'nin 2xx ile yanıt verdiği anlamına gelir. Data plane'in trafik sunduğunu kanıtlamaz: yalnızca bu düğümde bir rota testi belirli bir rotanın sunulduğunu kanıtlar.",
+      "state": "Erişilebilir, Control API'nin 2xx ile yanıt verdiği anlamına gelir. Düğümün trafik sunduğunu kanıtlamaz: yalnızca bu düğümde bir rota testi belirli bir rotanın sunulduğunu kanıtlar.",
       "gateway": "Up, gateway portunun 404 dahil bir HTTP yanıtı verdiği anlamına gelir: dinleyici çalışıyor, bu da rotaların çalıştığını kanıtlamaz. ERROR, TLS el sıkışmasının başarısız olduğu anlamına gelir.",
       "config": "Senkronize bir işarettir, kanıt değildir: bir farklılığı gösterir, nedenini değil. Yalnızca rotalar, servisler ve upstream'ler karşılaştırılır ve yalnızca etcd yapılandırma sağlayıcısıyla."
     },
@@ -1518,12 +1518,15 @@
       "gatewayTlsError": "Gateway'in TLS el sıkışması başarısız oldu: düğüme bir HTTP gateway URL'si ya da kullanılan adres için bir sertifika verin."
     },
     "cluster": {
-      "subtitle": "Geçerli örneğin data plane'leri ve durumları. Adresler burada gösterilmez.",
+      "subtitle": "Geçerli örneğin düğümleri ve durumları. Adresler burada gösterilmez.",
       "loadFailed": "Bu örneğin düğümleri okunamadı.",
       "noNodes": "Düğüm yok",
       "noNodesBody": "Bu örnekte gösterilecek düğüm yok.",
       "manage": "Düğümleri yönet",
       "card": "Küme"
-    }
+    },
+    "titleStandard": "Düğümler",
+    "standardHelp": "Standart küme: bu örneğin etcd kümesini ve önekini paylaşan her sunucuyu, kayıtlı olan dahil, bildirin. Kayıtlı sunucunun Admin API'si yapılandırma senkronizasyonu için referanstır.",
+    "standaloneHelp": "Tek sunucu. Bunu bir kümeye dönüştürmek için aynı etcd kümesini ve önekini paylaşan her sunucuyu, bu sunucu dahil, bildirin."
   }
 }

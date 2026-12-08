@@ -55,8 +55,8 @@
     "closeNavigation": "关闭导航",
     "collapseNavigation": "收起导航",
     "expandNavigation": "展开导航",
-    "clusterHealth": "数据面：{{state}}，{{healthy}}/{{total}} 个节点健康",
-    "clusterHealthWhy": "数据面：{{state}}，{{healthy}}/{{total}} 个节点健康（{{reason}}）",
+    "clusterHealth": "节点：{{state}}，{{healthy}}/{{total}} 个健康",
+    "clusterHealthWhy": "节点：{{state}}，{{healthy}}/{{total}} 个健康（{{reason}}）",
     "adminApiState": "Admin API：{{state}}"
   },
   "instanceGuard": {
@@ -100,12 +100,12 @@
     "fieldAdminKeyHintNew": "认证所需的 X-API-Key",
     "fieldAdminKeyPlaceholder": "输入 Admin 密钥",
     "fieldGatewayUrl": "网关地址",
-    "fieldGatewayUrlHint": "可选：流量的公共入口点，用于路由测试。标准模式：你的网关。解耦模式：Data Plane 前面的负载均衡器，或一个代表性 Data Plane（绝不是 Control Plane，因为它不提供流量）。没有则留空。",
+    "fieldGatewayUrlHint": "可选：流量的公共入口点，用于路由测试。标准模式：你的网关，或集群前面的负载均衡器。解耦模式：Data Plane 前面的负载均衡器，或一个代表性 Data Plane（绝不是 Control Plane，因为它不提供流量）。没有则留空。",
     "fieldControlUrl": "Control API 地址",
     "fieldControlUrlHint": "此网关提供 APISIX Control API 的地址（如果开放）。用于读取上游健康状态。APISIX 默认将其绑定到本地回环且不带任何认证，因此对外开放是一个需要慎重的选择。若未开放请留空。",
     "fieldControlUrlDecoupledHint": "实例为多节点（Multi-node）时不会读取：其健康检查运行在数据面而非控制面，因此不显示上游健康状态。该地址会保留，实例改回 Standard 后重新生效。",
     "fieldType": "部署类型",
-    "fieldTypeHint": "标准：单一网关。多节点（解耦）：控制平面管理独立的数据平面节点。",
+    "fieldTypeHint": "标准：单一网关，或共享同一 etcd 前缀的多个完整网关组成的集群（将它们声明为节点）。多节点（解耦）：控制平面管理独立的数据平面节点。",
     "typeStandard": "标准",
     "typeDecoupled": "多节点（解耦）",
     "decoupledHelp": "Admin API 地址必须指向集群的控制平面。数据平面节点将在节点标签页中单独管理。",
@@ -1371,7 +1371,8 @@
     "loadFailedTitle": "错误",
     "loadFailed": "加载 Dashboard 概览失败",
     "uncountedInstances": "以下数量的网关资源未能完整统计，因此上方至少有一项总数偏少：{{count}}",
-    "adminApi": "Admin API"
+    "adminApi": "Admin API",
+    "typeStandardCluster": "标准集群"
   },
   "nodes": {
     "title": "数据平面节点",
@@ -1379,7 +1380,6 @@
     "editNode": "编辑节点",
     "noNodes": "未配置节点",
     "noNodesBody": "添加数据平面节点以监控其健康状况和配置同步。",
-    "decoupledOnly": "节点仅适用于解耦实例",
     "status": {
       "unknown": "未知",
       "healthy": "健康",
@@ -1419,7 +1419,7 @@
       "controlApiUrl": "控制 API URL",
       "controlApiUrlHint": "此节点的控制 API 可访问的 URL",
       "gatewayUrl": "网关 URL",
-      "gatewayUrlHint": "推荐：此节点网关提供流量服务的 URL（数据平面网关，而非控制 API）。它使仪表板能够检查流量通道并在此节点上运行路由测试。若为空，则不会监控流量通道。",
+      "gatewayUrlHint": "推荐：此节点网关提供流量服务的 URL（而非控制 API）。它使仪表板能够检查流量通道并在此节点上运行路由测试。若为空，则不会监控流量通道。",
       "enabled": "已启用",
       "enabledHint": "已禁用的节点不会被监控",
       "disableWarning": "此节点将不再被监控或计入集群健康状况。",
@@ -1488,7 +1488,7 @@
     "actionDelete": "删除",
     "actionTest": "测试连接",
     "deleteTitle": "删除节点\"{{name}}\"？",
-    "deleteConfirm": "此节点将从监控中移除。数据平面本身将继续运行。",
+    "deleteConfirm": "此节点将从监控中移除。服务器本身将继续运行。",
     "deleteSuccess": "节点已成功删除",
     "deleteFailed": "删除节点失败",
     "createSuccess": "节点已成功创建",
@@ -1504,11 +1504,11 @@
     "clusterReason": {
       "noTraffic": "没有节点在处理流量",
       "nodeDown": "有节点降级或不可达",
-      "drift": "有节点的配置与控制面不一致"
+      "drift": "有节点的配置与实例的 Admin API 不一致"
     },
     "help": {
       "about": "关于{{column}}",
-      "state": "可达表示 Control API 返回 2xx。这不能证明数据面在处理流量：只有在该节点上进行路由测试，才能证明某条路由可用。",
+      "state": "可达表示 Control API 返回 2xx。这不能证明该节点在处理流量：只有在该节点上进行路由测试，才能证明某条路由可用。",
       "gateway": "Up 表示网关端口返回了任意 HTTP 响应（包括 404）：监听器在运行，但不能证明路由可用。ERROR 表示 TLS 握手失败。",
       "config": "已同步只是提示，不是证明：它表明存在差异，而不说明原因。只比较路由、服务和上游，且仅适用于 etcd 配置提供者。"
     },
@@ -1518,12 +1518,15 @@
       "gatewayTlsError": "网关的 TLS 握手失败：请为该节点配置 HTTP 网关地址，或为所用地址配置证书。"
     },
     "cluster": {
-      "subtitle": "当前实例的数据面及其状态。此处不显示地址。",
+      "subtitle": "当前实例的节点及其状态。此处不显示地址。",
       "loadFailed": "无法读取此实例的节点。",
       "noNodes": "没有节点",
       "noNodesBody": "该实例没有可显示的节点。",
       "manage": "管理节点",
       "card": "集群"
-    }
+    },
+    "titleStandard": "节点",
+    "standardHelp": "标准集群：请声明共享此实例 etcd 集群和前缀的每台服务器，包括已注册的那台。已注册服务器的 Admin API 是配置同步的基准。",
+    "standaloneHelp": "单台服务器。要将其组成集群，请声明共享同一 etcd 集群和前缀的每台服务器，包括这一台。"
   }
 }

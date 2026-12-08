@@ -929,23 +929,22 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 			health.Status = "Connected"
 		}
 
-		// Add cluster health for decoupled instances
-		if inst.Type == models.InstanceTypeDecoupled {
-			nodes, err := h.nodeService.ListNodes(c.Request.Context(), inst.ID)
-			if err == nil {
-				summary := services.SummarizeCluster(nodes, h.nodeStatusCache, inst.ID)
-				health.NodesActiveCount = summary.NodesActiveCount
-				health.NodeDisabledCount = summary.NodeDisabledCount
-				health.NodesHealthy = summary.NodesHealthy
-				health.NodesDegraded = summary.NodesDegraded
-				health.NodesUnreachable = summary.NodesUnreachable
-				health.NodesUnknown = summary.NodesUnknown
-				health.ClusterHealth = summary.ClusterHealth
-				health.ClusterReason = summary.ClusterReason
-				// Per-node states for the overview's expandable CP row
-				// (spec v3.0 §6.9): read-only, no URLs, no actions.
-				health.Nodes = services.BuildInstanceNodeHealths(nodes, h.nodeStatusCache, inst.ID)
-			}
+		// Cluster health: always for a decoupled instance, and for a standard
+		// one once it carries nodes (a standard cluster).
+		nodes, err := h.nodeService.ListNodes(c.Request.Context(), inst.ID)
+		if err == nil && (len(nodes) > 0 || inst.IsControlPlaneOnly()) {
+			summary := services.SummarizeCluster(nodes, h.nodeStatusCache, inst.ID)
+			health.NodesActiveCount = summary.NodesActiveCount
+			health.NodeDisabledCount = summary.NodeDisabledCount
+			health.NodesHealthy = summary.NodesHealthy
+			health.NodesDegraded = summary.NodesDegraded
+			health.NodesUnreachable = summary.NodesUnreachable
+			health.NodesUnknown = summary.NodesUnknown
+			health.ClusterHealth = summary.ClusterHealth
+			health.ClusterReason = summary.ClusterReason
+			// Per-node states for the overview's expandable CP row
+			// (spec v3.0 §6.9): read-only, no URLs, no actions.
+			health.Nodes = services.BuildInstanceNodeHealths(nodes, h.nodeStatusCache, inst.ID)
 		}
 
 		healthResults = append(healthResults, health)
