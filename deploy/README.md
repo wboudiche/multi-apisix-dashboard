@@ -74,11 +74,12 @@ the dashboard itself. Not the Admin port 9180, which has no routes.
 In APISIX's decoupled mode, one control plane (CP) holds the Admin API and
 the data planes (DP) serve the traffic. You register the CP as the instance,
 with the deployment type **Decoupled cluster**, and tell the dashboard where
-its DPs are, its **nodes** (super admin only):
+its DPs are, its **nodes** (super admin only), in the **Node discovery** field:
 
-- **Entered by hand**: you declare each DP in the instance's **Nodes** tab.
-- **Found by DNS**: you give one DNS name, and each of its addresses is a node.
-  They come and go by themselves. This is the choice for
+- **Manual list** — you declare each DP in the instance's **Manage nodes**
+  page.
+- **Automatic: read from DNS** — you give one DNS name, and each of its
+  addresses is a node. They come and go by themselves. This is the choice for
   [Kubernetes](./kubernetes/).
 
 The dashboard then reads each DP's **Control API**. It never writes to it.

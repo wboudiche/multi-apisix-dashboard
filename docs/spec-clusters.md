@@ -80,7 +80,7 @@ Le formulaire pose jusqu'à trois questions :
 
 1. **Deployment Type** : Standard instance, Standard cluster ou Decoupled cluster.
 2. **Cluster**, pour un cluster standard : New cluster, ou un cluster standard déjà enregistré dont les serveurs sont saisis à la main.
-3. **Nodes**, pour un nouveau cluster : Entered by hand, ou Found by DNS.
+3. **Node discovery**, pour un nouveau cluster : Manual list (liste saisie à la main), ou Automatic: read from DNS (lue dans le DNS).
 
 | Choix | Ce qu'il faut saisir | Résultat |
 |---|---|---|
