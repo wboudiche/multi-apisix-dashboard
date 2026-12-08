@@ -567,17 +567,15 @@ func (p *NodePoller) forgetDrift(instanceID, nodeID string) {
 	}
 }
 
-// nodeFPResult holds one node's fetched fingerprints for the sync cycle.
-type nodeFPResult struct {
-	fingerprints map[string]string
-	maxes        map[string]int64
-	errs         map[string]error
-}
-
-// instance's admin key and serves /apisix/admin/<type>.
+// fetchAdminList fetches a resource list from the instance's Admin API, the
+// reference its nodes are compared to.
 func (p *NodePoller) fetchAdminList(ctx context.Context, instance *models.Instance, resourceType string) (revMap, error) {
-	url := strings.TrimRight(instance.AdminAPIURL, "/") + "/apisix/admin/" + resourceType
-	return p.fetchRevMap(ctx, url, instance.AdminKey)
+	resp, err := CallAdminAPI(ctx, BuildHTTPClient(p.guard), instance, AdminCall{Path: "/" + resourceType})
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return p.readRevMap(resp)
 }
 
 // fetchControlList fetches a resource list from a node's Control API, which
@@ -588,29 +586,30 @@ func (p *NodePoller) fetchControlList(ctx context.Context, node *models.Node, re
 	if err != nil {
 		return nil, err
 	}
-	return p.fetchRevMap(ctx, url, "")
+	return p.fetchRevMap(ctx, url)
 }
 
-// fetchRevMap downloads a resource listing and keeps each resource's id and
-// revision (spec v3.1 §3.7). Both wire shapes are accepted: an Admin API
-// object {"total":N,"list":[...]} and a bare Control API array, where an empty
-// listing is {} per the spike.
-func (p *NodePoller) fetchRevMap(ctx context.Context, url, apiKey string) (revMap, error) {
+// fetchRevMap downloads a resource listing from a node.
+func (p *NodePoller) fetchRevMap(ctx context.Context, url string) (revMap, error) {
 	client := BuildHTTPClient(p.guard)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	if apiKey != "" {
-		req.Header.Set("X-API-KEY", apiKey)
-	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	return p.readRevMap(resp)
+}
 
+// readRevMap reads a resource listing and keeps each resource's id and
+// revision (spec v3.1 §3.7). Both wire shapes are accepted: an Admin API
+// object {"total":N,"list":[...]} and a bare Control API array, where an empty
+// listing is {} per the spike.
+func (p *NodePoller) readRevMap(resp *http.Response) (revMap, error) {
 	// The size is a guard against an endless or absurd body, not a memory
 	// budget: the listing is decoded one entry at a time and only each
 	// entry's id and revision is kept, so memory follows the number of

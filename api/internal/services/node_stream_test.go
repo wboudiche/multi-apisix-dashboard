@@ -103,10 +103,10 @@ func TestFetchFingerprint_ChunkedTooLarge(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if _, err := newTestPoller(t, 1024, 2).fetchRevMap(context.Background(), server.URL, ""); !errors.Is(err, ErrTooLarge) {
+	if _, err := newTestPoller(t, 1024, 2).fetchRevMap(context.Background(), server.URL); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("want ErrTooLarge, got %v", err)
 	}
-	if list, err := newTestPoller(t, 1<<20, 2).fetchRevMap(context.Background(), server.URL, ""); err != nil || len(list) != 200 || list.maxRevision() != 199 {
+	if list, err := newTestPoller(t, 1<<20, 2).fetchRevMap(context.Background(), server.URL); err != nil || len(list) != 200 || list.maxRevision() != 199 {
 		t.Errorf("under the limit it must read whole: %d entries, %v", len(list), err)
 	}
 }
@@ -134,7 +134,7 @@ func TestFetchFingerprint_LargeListing(t *testing.T) {
 	// Under the race detector, which CI runs the suite with, this many entries
 	// take longer to decode than the test poller's three seconds.
 	poller.guard.TestTimeoutSec = 60
-	list, err := poller.fetchRevMap(context.Background(), server.URL, "")
+	list, err := poller.fetchRevMap(context.Background(), server.URL)
 	if err != nil {
 		t.Fatalf("a ~42 MiB listing must read under 64 MiB: %v", err)
 	}

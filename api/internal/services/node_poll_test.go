@@ -63,7 +63,7 @@ func TestFetchRevMap_Empty(t *testing.T) {
 	}))
 	defer server.Close()
 
-	list, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL, "")
+	list, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL)
 	if err != nil || len(list) != 0 {
 		t.Fatalf("an empty listing reads as no resource: %v, %v", list, err)
 	}
@@ -76,7 +76,7 @@ func TestFetchRevMap_WithItems(t *testing.T) {
 	}))
 	defer server.Close()
 
-	list, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL, "")
+	list, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestFetchRevMap_PrefersOrigModifiedIndex(t *testing.T) {
 	}))
 	defer server.Close()
 
-	list, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL, "")
+	list, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestFetchRevMap_TooLarge(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if _, err := newTestPoller(t, 100, 2).fetchRevMap(context.Background(), server.URL, ""); !errors.Is(err, ErrTooLarge) {
+	if _, err := newTestPoller(t, 100, 2).fetchRevMap(context.Background(), server.URL); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("expected ErrTooLarge, got %v", err)
 	}
 }
@@ -125,7 +125,7 @@ func TestFetchRevMap_InvalidJSON(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if _, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL, ""); err == nil {
+	if _, err := newTestPoller(t, 8388608, 2).fetchRevMap(context.Background(), server.URL); err == nil {
 		t.Error("expected an error for invalid JSON")
 	}
 }

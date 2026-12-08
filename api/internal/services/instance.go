@@ -326,18 +326,8 @@ func (s *InstanceService) GetInstanceDependencies(ctx context.Context, instance 
 // countAdminResource returns how many resources of the given type the instance's
 // Admin API reports. An error means the Admin API could not be read at all.
 func (s *InstanceService) countAdminResource(ctx context.Context, instance *models.Instance, resource string) (int, error) {
-	targetURL := strings.TrimRight(instance.AdminAPIURL, "/") + "/apisix/admin/" + resource
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return 0, err
-	}
-	if instance.AdminKey != "" {
-		req.Header.Set("X-API-Key", instance.AdminKey)
-	}
-
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: "/" + resource})
 	if err != nil {
 		return 0, err
 	}
@@ -447,20 +437,11 @@ func (s *InstanceService) TestConnection(ctx context.Context, instance *models.I
 	// service on the gateway - on a poll every thirty seconds, per reader -
 	// and a list past the read cap below came back truncated, which reads as
 	// "not an Admin API" for a gateway that is perfectly well (#288).
-	targetURL := strings.TrimRight(instance.AdminAPIURL, "/") +
-		"/apisix/admin/services?page=1&page_size=10"
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-
-	if instance.AdminKey != "" {
-		req.Header.Set("X-API-Key", instance.AdminKey)
-	}
+	path := "/services?page=1&page_size=10"
+	targetURL := AdminURL(instance, path)
 
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: path})
 	if err != nil {
 		return fmt.Errorf("connection failed: %w", err)
 	}

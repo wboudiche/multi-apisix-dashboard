@@ -23,7 +23,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
@@ -164,16 +163,7 @@ func fetchAdminList(ctx context.Context, instance *models.Instance, resource str
 	ctx, cancel := context.WithTimeout(ctx, serviceRouteCountLookupTimeout)
 	defer cancel()
 
-	url := strings.TrimRight(instance.AdminAPIURL, "/") + "/apisix/admin/" + resource
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	if instance.AdminKey != "" {
-		req.Header.Set("X-API-Key", instance.AdminKey)
-	}
-
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, instance, "/"+resource)
 	if err != nil {
 		return nil, err
 	}
