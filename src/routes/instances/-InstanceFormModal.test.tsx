@@ -97,6 +97,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('InstanceFormModal', () => {
+  it('keeps the password saved for the dashboard out of the admin key', () => {
+    show();
+
+    // Read by the browser: with "new-password" it does not fill in the
+    // login it saved, here or in the Admin API URL as its user name.
+    expect(screen.getByLabelText(/instances\.fieldAdminKey/)).toHaveAttribute(
+      'autocomplete',
+      'new-password'
+    );
+  });
+
   it('adds a server to the cluster it is opened for', async () => {
     show({ clusterId: 'c1' });
 

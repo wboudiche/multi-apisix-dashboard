@@ -724,6 +724,10 @@ const UsersPage = () => {
                   placeholder={t('users.fieldPasswordPlaceholder')}
                   required
                   type="password"
+                  // Another person's password, not the one the browser saved
+                  // for this site: without this it fills it in, and the
+                  // username above with the signed-in admin's.
+                  autoComplete="new-password"
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   leftSection={<IconKey width="16" height="16" />}
@@ -935,6 +939,8 @@ const UsersPage = () => {
             label={t('users.tempPassword')}
             placeholder={t('users.tempPasswordPlaceholder')}
             required
+            // The user's new password, not the signed-in admin's saved one.
+            autoComplete="new-password"
             data-autofocus
             value={resetPassword}
             onChange={(e) => setResetPassword(e.target.value)}

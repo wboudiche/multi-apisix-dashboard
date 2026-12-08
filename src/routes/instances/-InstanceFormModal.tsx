@@ -431,6 +431,11 @@ export const InstanceFormModal = ({
         placeholder={t('instances.fieldAdminKeyPlaceholder')}
         required={!editing}
         type="password"
+        // Not the dashboard's own password: without this the browser takes
+        // the form for a login and fills this with the password it saved,
+        // and the Admin API URL above with the user name. On an edit, saving
+        // would then replace the gateway's key.
+        autoComplete="new-password"
         value={formData.admin_key}
         onChange={(e) => setFormData({ ...formData, admin_key: e.target.value })}
       />
