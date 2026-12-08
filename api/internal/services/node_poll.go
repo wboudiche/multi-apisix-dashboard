@@ -59,11 +59,11 @@ type NodePoller struct {
 	driftCounts sync.Map
 	refPrev     sync.Map
 
-	// mu guards polled: the set of instances that already have a polling
-	// goroutine. Instances are re-scanned periodically so one registered
-	// after the backend started gets a poller too.
+	// mu guards polled: the instances that have a polling goroutine, and what
+	// stops it. Instances are re-scanned periodically so one registered after
+	// the backend started gets a poller too, and one deleted loses its own.
 	mu     sync.Mutex
-	polled map[string]bool
+	polled map[string]context.CancelFunc
 }
 
 // NewNodePoller creates a new node poller
@@ -80,7 +80,7 @@ func NewNodePoller(etcd *EtcdClient, cfg *config.Config, statusCache *cache.Node
 			BlockedCIDRs:   cfg.Node.BlockedCIDRs,
 		},
 		sem:    make(chan struct{}, cfg.Node.PollConcurrency),
-		polled: make(map[string]bool),
+		polled: make(map[string]context.CancelFunc),
 	}
 }
 
@@ -93,7 +93,11 @@ func (p *NodePoller) Start(ctx context.Context) {
 
 	// Immediate first scan, then periodic re-scan.
 	p.discoverInstances(ctx)
+	// Waited for like the pollers it starts: were it not, the last of those
+	// ending with its instance would end the wait while this adds another.
+	p.wg.Add(1)
 	go func() {
+		defer p.wg.Done()
 		interval, err := time.ParseDuration(p.cfg.Node.PollInterval)
 		if err != nil || interval <= 0 {
 			interval = 30 * time.Second
@@ -113,8 +117,8 @@ func (p *NodePoller) Start(ctx context.Context) {
 	p.wg.Wait()
 }
 
-// discoverInstances spawns a polling goroutine for every instance
-// that does not have one yet.
+// discoverInstances spawns a polling goroutine for every instance that does
+// not have one yet, and stops those of the instances that were deleted.
 func (p *NodePoller) discoverInstances(ctx context.Context) {
 	instances, err := p.listInstances(ctx)
 	if err != nil {
@@ -122,22 +126,38 @@ func (p *NodePoller) discoverInstances(ctx context.Context) {
 		return
 	}
 
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.polled == nil {
+		p.polled = make(map[string]context.CancelFunc)
+	}
+
+	registered := make(map[string]bool, len(instances))
 	for _, instance := range instances {
-		p.mu.Lock()
-		if p.polled == nil {
-			p.polled = make(map[string]bool)
-		}
-		_, exists := p.polled[instance.ID]
-		if !exists {
-			p.polled[instance.ID] = true
-		}
-		p.mu.Unlock()
-		if exists {
+		registered[instance.ID] = true
+		if _, exists := p.polled[instance.ID]; exists {
 			continue
 		}
+		instanceCtx, stop := context.WithCancel(ctx)
+		p.polled[instance.ID] = stop
 		p.wg.Add(1)
 		log.Printf("[poller] watching instance %s (%s)", instance.ID, instance.Name)
-		go p.pollInstance(ctx, instance.ID)
+		go func(instanceID string) {
+			defer p.wg.Done()
+			p.pollInstance(instanceCtx, instanceID)
+			// Once its last cycle is over, which would write it back.
+			if ctx.Err() == nil {
+				p.forgetInstance(instanceID)
+			}
+		}(instance.ID)
+	}
+
+	for id, stop := range p.polled {
+		if !registered[id] {
+			log.Printf("[poller] instance %s was deleted, no longer watched", id)
+			stop()
+			delete(p.polled, id)
+		}
 	}
 }
 
@@ -175,8 +195,6 @@ func (p *NodePoller) ProbeNodeNow(ctx context.Context, instanceID string, node *
 
 // pollInstance runs three independent tickers for one instance
 func (p *NodePoller) pollInstance(ctx context.Context, instanceID string) {
-	defer p.wg.Done()
-
 	pollInterval, err := time.ParseDuration(p.cfg.Node.PollInterval)
 	if err != nil || pollInterval <= 0 {
 		pollInterval = 30 * time.Second
@@ -220,10 +238,19 @@ func (p *NodePoller) pollInstance(ctx context.Context, instanceID string) {
 // returns once every node has been probed: a cycle boundary is a consistent
 // cache state, which is what cluster_health reads.
 func (p *NodePoller) runPollCycle(ctx context.Context, instanceID string) {
+	// Read before the list, so that a node missing from it was deleted: read
+	// after, it could be one created and probed in between.
+	gone := p.cache.GetAllForInstance(instanceID)
 	nodes, err := listInstanceNodes(ctx, p.store, instanceID)
 	if err != nil {
 		log.Printf("[poller] %s: failed to list nodes: %v", instanceID, err)
 		return
+	}
+	for _, node := range nodes {
+		delete(gone, node.ID)
+	}
+	for nodeID := range gone {
+		p.forgetNode(instanceID, nodeID)
 	}
 
 	var wg sync.WaitGroup
@@ -557,6 +584,22 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 				status.Config.Ahead = status.Config.Ahead || r.ahead
 			}
 		})
+	}
+}
+
+// forgetNode drops what is remembered of a deleted node.
+func (p *NodePoller) forgetNode(instanceID, nodeID string) {
+	p.cache.Delete(instanceID, nodeID)
+	p.forgetDrift(instanceID, nodeID)
+}
+
+// forgetInstance drops what is remembered of a deleted instance.
+func (p *NodePoller) forgetInstance(instanceID string) {
+	for nodeID := range p.cache.GetAllForInstance(instanceID) {
+		p.forgetNode(instanceID, nodeID)
+	}
+	for _, resourceType := range []string{"routes", "services", "upstreams"} {
+		p.refPrev.Delete(instanceID + "/" + resourceType)
 	}
 }
 
