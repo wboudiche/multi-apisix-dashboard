@@ -159,7 +159,7 @@ test('says that a node cannot be reached', async ({ page }) => {
   }).toPass({ timeout: 20000 });
 });
 
-test('a standard instance reads as a cluster from two nodes on', async ({ page }) => {
+test('a standard instance reads as a cluster from its first node on', async ({ page }) => {
   const instance = await createInstance('standard', 'standard');
   const row = adminPom.rowByText(page, instance.name);
 
@@ -167,7 +167,6 @@ test('a standard instance reads as a cluster from two nodes on', async ({ page }
   await expect(page.getByText(i18n.t('nodes.standaloneHelp'))).toBeVisible();
 
   await declareNode(instance.id, 'one');
-  await declareNode(instance.id, 'two');
   await page.reload();
   await expect(page.getByText(i18n.t('nodes.standardHelp'))).toBeVisible();
 
@@ -175,7 +174,80 @@ test('a standard instance reads as a cluster from two nodes on', async ({ page }
   await expect(row.getByText(i18n.t('overview.typeStandardCluster'), { exact: true })).toBeVisible();
   // From the row, the way back to its nodes.
   await row.getByRole('button', { name: i18n.t('nodes.instance.manageNodes') }).click();
-  await expect(nodesPom.getNodeRow(page, 'two')).toBeVisible();
+  await expect(nodesPom.getNodeRow(page, 'one')).toBeVisible();
+});
+
+test('registers a cluster with its first server, and adds another from its frame', async ({
+  page,
+}) => {
+  const name = `${PREFIX}-cluster`;
+  // The cluster's Admin API is also its first server's, and a server's is
+  // refused on loopback: not one of the dead ports.
+  const adminApiUrl = `http://founder.${NOWHERE}:9180`;
+  const first = randomId('founder');
+  const second = randomId('joiner');
+
+  await adminPom.toInstances(page);
+  await page.getByRole('button', { name: i18n.t('instances.addInstance') }).first().click();
+  const form = nodesPom.getDialog(page);
+  const field = (label: string) => form.getByRole('textbox', { name: label, exact: true });
+  await field(i18n.t('instances.fieldType')).click();
+  await page.getByRole('option', { name: i18n.t('instances.typeStandardCluster') }).click();
+  await field(i18n.t('instances.fieldName')).fill(name);
+  await field(i18n.t('instances.fieldAdminUrl')).fill(adminApiUrl);
+  await form.getByLabel(i18n.t('instances.fieldAdminKey')).fill('unused-by-this-spec');
+  const founder = form.getByRole('group', { name: i18n.t('instances.firstNode') });
+  await founder.getByRole('textbox', { name: i18n.t('instances.nodeName') }).fill(first);
+  await founder
+    .getByRole('textbox', { name: i18n.t('nodes.form.controlApiUrl') })
+    .fill(nodeUrl(first));
+  await form.getByRole('button', { name: i18n.t('instances.createInstance') }).click();
+  await expect(form).toBeHidden();
+
+  const row = adminPom.rowByText(page, name);
+  await expect(row.getByText(i18n.t('overview.typeStandardCluster'), { exact: true })).toBeVisible();
+  const server = (named: string) => page.getByTestId('cluster-server').filter({ hasText: named });
+  await expect(server(first)).toContainText(adminApiUrl);
+
+  // From the frame, the form is on that cluster already.
+  await page.getByRole('button', { name: `${i18n.t('nodes.addNode')}: ${name}` }).click();
+  await expect(field(i18n.t('instances.fieldCluster'))).toHaveValue(name);
+  await field(i18n.t('instances.nodeName')).fill(second);
+  await field(i18n.t('nodes.form.controlApiUrl')).fill(nodeUrl(second));
+  await form.getByRole('button', { name: i18n.t('nodes.addNode'), exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(server(second)).toBeVisible();
+  await expect(server(first)).toBeVisible();
+});
+
+test('refuses a server the Admin API of another instance', async ({ page }) => {
+  const cluster = await createInstance('in-use', 'standard');
+  await declareNode(cluster.id, 'member');
+  // Not on loopback, where a server's Admin API is refused before this is
+  // looked at.
+  const other = { name: `${PREFIX}-elsewhere`, admin_api_url: `http://elsewhere.${NOWHERE}:9180` };
+  await apiFetch('/api/v1/instances', await adminToken(), {
+    method: 'POST',
+    json: { ...other, admin_key: 'unused-by-this-spec' },
+  });
+
+  await adminPom.toInstances(page);
+  await page.getByRole('button', { name: i18n.t('instances.addInstance') }).first().click();
+  const form = nodesPom.getDialog(page);
+  const field = (label: string) => form.getByRole('textbox', { name: label, exact: true });
+  // The other way in: the add form, and the cluster picked in it.
+  await field(i18n.t('instances.fieldType')).click();
+  await page.getByRole('option', { name: i18n.t('instances.typeStandardCluster') }).click();
+  await field(i18n.t('instances.fieldCluster')).click();
+  await page.getByRole('option', { name: cluster.name, exact: true }).click();
+  await field(i18n.t('instances.nodeName')).fill('intruder');
+  await field(i18n.t('nodes.form.controlApiUrl')).fill(nodeUrl('intruder'));
+  await field(i18n.t('nodes.form.adminApiUrl')).fill(other.admin_api_url);
+  await form.getByRole('button', { name: i18n.t('nodes.addNode'), exact: true }).click();
+
+  await expect(
+    form.getByText(i18n.t('nodes.conflicts.adminApiInUse', { name: other.name }))
+  ).toBeVisible();
 });
 
 test('a viewer reads the state of the nodes and no address', async ({ browser }) => {

@@ -103,11 +103,11 @@
     "fieldGatewayUrlHint": "Optional: the public entry point of the traffic, used for route testing. Standard mode: your gateway, or the load balancer in front of your cluster. Decoupled mode: the load balancer in front of your Data Planes, or one representative Data Plane (never the Control Plane, which does not serve traffic). Leave empty if you have none.",
     "fieldControlUrl": "Control API URL",
     "fieldControlUrlHint": "Where this gateway serves APISIX's Control API, if it exposes one. Used to read upstream health. APISIX binds it to loopback by default and it carries no authentication, so exposing it is a deliberate choice. Leave empty if it does not.",
-    "fieldControlUrlDecoupledHint": "Not read while the instance is Multi-node: its health checks run on the data planes, not on the control plane, so upstream health is not shown. Kept, so that it applies again if the instance goes back to Standard.",
+    "fieldControlUrlDecoupledHint": "Not read for a decoupled cluster: its health checks run on the data planes, not on the control plane, so upstream health is not shown. Kept, so that it applies again if the instance goes back to Standard.",
     "fieldType": "Deployment Type",
-    "fieldTypeHint": "Standard: one gateway, or a cluster of full gateways sharing the same etcd prefix (declare them as nodes). Multi-node (Decoupled): Control Plane manages separate Data Plane nodes.",
-    "typeStandard": "Standard",
-    "typeDecoupled": "Multi-node (Decoupled)",
+    "fieldTypeHint": "Standard instance: a single gateway. Standard cluster: several full gateways that share the same etcd. Decoupled cluster: a Control Plane that manages separate Data Planes.",
+    "typeStandard": "Standard instance",
+    "typeDecoupled": "Decoupled cluster",
     "decoupledHelp": "The Admin API URL must point to your cluster's Control Plane. Data Plane nodes will be managed separately in the Nodes tab.",
     "hasNodesError": "Cannot change to Standard while nodes exist. Delete all nodes first.",
     "successTitle": "Success",
@@ -126,7 +126,18 @@
       "notRead": "Not read: the dashboard ran out of time for this refresh",
       "unreadable": "Could not read the Admin API"
     },
-    "activeManagerFor": "Active manager: {{name}}"
+    "activeManagerFor": "Active manager: {{name}}",
+    "typeStandardCluster": "Standard cluster",
+    "fieldCluster": "Cluster",
+    "fieldClusterHint": "Create a cluster, or add a server to one that is already registered.",
+    "newCluster": "New cluster",
+    "firstNode": "First node",
+    "firstNodeHint": "The server that the Admin API URL above belongs to. Its Control API is also the cluster's.",
+    "nodeName": "Node name",
+    "clusterCreated": "The cluster is created, but not its first node. Correct it and try again, or add it later from the list.",
+    "dropNodesTitle": "Remove the nodes of \"{{name}}\"?",
+    "dropNodesBody": "A standard instance has no nodes: the ones declared here are removed from the dashboard. The servers themselves keep running.",
+    "dropNodesConfirm": "Remove nodes and save"
   },
   "proxyError": {
     "title": "Cannot reach {{name}}",
@@ -1525,7 +1536,8 @@
     "malformedResponse": "The server did not answer with data for {{- url}}. The dashboard may be behind a misconfigured proxy.",
     "refreshFailed": "Could not renew your session: {{- reason}}. Your sign-in is still valid — try again.",
     "probeBusy": "The dashboard is already running as many outbound tests as it allows at once. Try again in a moment.",
-    "probeBusyCaller": "You already have as many outbound tests running as one account may. Wait for one to finish."
+    "probeBusyCaller": "You already have as many outbound tests running as one account may. Wait for one to finish.",
+    "writeOutcomeUnknown": "The change was sent, but the gateway did not answer: it may or may not be saved. Check before trying again."
   },
   "labelFilter": {
     "add": "Add to filter",
@@ -1629,7 +1641,6 @@
     "columnInstance": "Gateway Instance",
     "columnInstanceType": "Instance Type",
     "typeStandard": "Standard",
-    "typeMultiNode": "Multi-Node",
     "columnConnectivity": "Connectivity",
     "columnClusterHealth": "Cluster Health",
     "columnLastCheck": "Last Check",
@@ -1640,10 +1651,11 @@
     "loadFailed": "Failed to load dashboard overview",
     "uncountedInstances": "Gateways whose resources could not be fully counted, so at least one total above is short: {{count}}",
     "adminApi": "Admin API",
-    "typeStandardCluster": "Standard cluster"
+    "typeStandardCluster": "Standard cluster",
+    "typeDecoupledCluster": "Decoupled cluster"
   },
   "nodes": {
-    "title": "Data Plane Nodes",
+    "title": "Nodes",
     "addNode": "Add Node",
     "editNode": "Edit Node",
     "noNodes": "No nodes configured",
@@ -1681,7 +1693,7 @@
     },
     "form": {
       "name": "Name",
-      "namePlaceholder": "e.g., DP Node 1",
+      "namePlaceholder": "e.g., Node 1",
       "description": "Description",
       "descriptionPlaceholder": "Optional description",
       "controlApiUrl": "Control API URL",
@@ -1692,7 +1704,9 @@
       "enabledHint": "Disabled nodes are not supervised",
       "disableWarning": "This node will no longer be supervised or counted in cluster health.",
       "enableWarning": "This node will be included in supervision and health checks.",
-      "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed"
+      "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed",
+      "adminApiUrl": "Admin API URL",
+      "adminApiUrlHint": "Optional: lets the dashboard configure the cluster through this server when another one is down. It must accept the cluster's admin key."
     },
     "drawer": {
       "general": "General",
@@ -1737,7 +1751,10 @@
     },
     "conflicts": {
       "duplicateName": "A node named \"{{name}}\" already exists in this instance.",
-      "duplicateUrl": "This Control API URL is already used by node \"{{name}}\"."
+      "duplicateUrl": "This Control API URL is already used by node \"{{name}}\".",
+      "adminApiInUse": "This Admin API is already used by \"{{name}}\".",
+      "differentConfiguration": "This Admin API does not have the same configuration as the cluster. Check that this server uses the same etcd.",
+      "limitReached": "This instance already has as many nodes as it may have."
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} nodes · {{disabled}} disabled",
@@ -1793,8 +1810,22 @@
       "manage": "Manage nodes",
       "card": "Cluster"
     },
-    "titleStandard": "Nodes",
     "standardHelp": "Standard cluster: declare every server that shares this instance's etcd cluster and prefix, the registered one included. The registered server's Admin API is the reference for configuration sync.",
-    "standaloneHelp": "Single server. To make it a cluster, declare every server that shares the same etcd cluster and prefix, this one included."
+    "standaloneHelp": "Single server. To make it a cluster, declare every server that shares the same etcd cluster and prefix, this one included.",
+    "titleDecoupled": "Data Plane Nodes",
+    "columnAdminApi": "Admin API",
+    "adminApi": {
+      "up": "Up",
+      "down": "Down",
+      "keyRefused": "Key refused",
+      "notVerified": "Not verified",
+      "different": "Different configuration",
+      "upHint": "It answers, and the dashboard can configure the cluster through it.",
+      "downHint": "It does not answer.",
+      "keyRefusedHint": "It refuses the cluster's admin key.",
+      "notVerifiedHint": "It answers, but the dashboard has not been able to check yet that it has the cluster's configuration. It is not used.",
+      "differentHint": "It does not have the cluster's configuration. It is not used: check that this server uses the same etcd."
+    },
+    "deleteClusterAdminApi": "The cluster's Admin API is this server's: edit the instance to give it another one."
   }
 }

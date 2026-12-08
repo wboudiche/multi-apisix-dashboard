@@ -33,6 +33,7 @@
   --border-light: #DEE2E6;
   --border-medium: #CED4DA;
   --border-focus: #F8423F;
+  --cluster-frame: #7c8db5;
 
   /* Shadows for depth */
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -385,6 +386,51 @@ table tbody tr:hover {
 
 table tbody tr:last-child td {
   border-bottom: none !important;
+}
+
+/* A standard cluster and its servers, in one frame (clusters spec §3.1). Drawn
+   by the cells: a table row has no border of its own, and the last column is
+   painted over what passes under it. */
+table tbody tr.cluster-frame td {
+  border-bottom: none !important;
+}
+
+table tbody tr.cluster-frame td:first-child {
+  border-left: 2px solid var(--cluster-frame) !important;
+}
+
+table tbody tr.cluster-frame td:last-child {
+  border-right: 2px solid var(--cluster-frame) !important;
+}
+
+table tbody tr.cluster-frame-start td {
+  border-top: 2px solid var(--cluster-frame) !important;
+}
+
+table tbody tr.cluster-frame-start td:first-child {
+  border-top-left-radius: var(--radius-md);
+}
+
+table tbody tr.cluster-frame-start td:last-child {
+  border-top-right-radius: var(--radius-md);
+}
+
+table tbody tr.cluster-frame-end td {
+  border-bottom: 2px solid var(--cluster-frame) !important;
+}
+
+table tbody tr.cluster-frame-end td:first-child {
+  border-bottom-left-radius: var(--radius-md);
+}
+
+table tbody tr.cluster-frame-end td:last-child {
+  border-bottom-right-radius: var(--radius-md);
+}
+
+/* The rows of servers are lines of the cluster's, not rows of the list. */
+table tbody tr.cluster-frame:not(.cluster-frame-start) td {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
 }
 
 /* ===== Inputs ===== */

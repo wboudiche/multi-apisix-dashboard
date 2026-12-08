@@ -44,19 +44,21 @@ import relativeTime from 'dayjs/plugin/relativeTime';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { instanceApi } from '@/apis/instances';
+import { deploymentOf, instanceApi } from '@/apis/instances';
 import {
   type CreateNodeRequest,
-  getNodeConflict,
-  NODE_CONFLICT,
   nodeApi,
   type NodeWithStatus,
   type SavedNode,
 } from '@/apis/nodes';
+import { AdminApiBadge } from '@/components/AdminApiBadge';
 import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
+import { nodeRefusal } from '@/config/node-refusal';
 import { usePermission } from '@/hooks/usePermission';
 import { describeError } from '@/utils/api-error';
+import { nodeUrlError, sameAddress } from '@/utils/node-url';
+import { useOverflowX } from '@/utils/useOverflowX';
 import IconPlus from '~icons/material-symbols/add';
 import IconDelete from '~icons/material-symbols/delete-forever-outline';
 import IconEdit from '~icons/material-symbols/edit-outline';
@@ -107,9 +109,10 @@ function NodesPage() {
   const { isSuperAdmin } = usePermission();
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
+  const [scrollRef, overflowing] = useOverflowX<HTMLDivElement>();
   const [editingNode, setEditingNode] = useState<NodeWithStatus | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<NodeWithStatus | null>(null);
-  const [selectedNode, setSelectedNode] = useState<NodeWithStatus | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Get instance ID from route params
   const { id: instanceId } = useParams({ from: '/instances/$id/nodes/' });
@@ -126,6 +129,8 @@ function NodesPage() {
     queryKey: ['nodes', instanceId],
     queryFn: () => nodeApi.list(instanceId),
     enabled: !!instanceId,
+    // As often as the states are read.
+    refetchInterval: 30_000,
   });
 
   const form = useForm<CreateNodeRequest>({
@@ -134,40 +139,15 @@ function NodesPage() {
       description: '',
       control_api_url: '',
       gateway_url: '',
+      admin_api_url: '',
       enabled: true,
     },
     validate: {
       name: (value) => (!value ? t('form.error.required') : null),
-      control_api_url: (value) => {
-        if (!value) return t('form.error.required');
-        try {
-          const url = new URL(value);
-          if (!['http:', 'https:'].includes(url.protocol)) {
-            return t('form.error.invalidUrl');
-          }
-          if (url.username || url.password) {
-            return t('nodes.form.noCredentialsInUrl');
-          }
-        } catch {
-          return t('form.error.invalidUrl');
-        }
-        return null;
-      },
-      gateway_url: (value) => {
-        if (!value) return null;
-        try {
-          const url = new URL(value);
-          if (!['http:', 'https:'].includes(url.protocol)) {
-            return t('form.error.invalidUrl');
-          }
-          if (url.username || url.password) {
-            return t('nodes.form.noCredentialsInUrl');
-          }
-        } catch {
-          return t('form.error.invalidUrl');
-        }
-        return null;
-      },
+      control_api_url: (value) =>
+        value ? nodeUrlError(t, value) : t('form.error.required'),
+      gateway_url: (value) => nodeUrlError(t, value),
+      admin_api_url: (value) => nodeUrlError(t, value),
     },
   });
 
@@ -189,30 +169,17 @@ function NodesPage() {
     onSuccess: (saved) => {
       notifySaved(saved, t('nodes.createSuccess'));
       queryClient.invalidateQueries({ queryKey: ['nodes', instanceId] });
+      // Its first node makes a single instance a cluster.
+      queryClient.invalidateQueries({ queryKey: ['instances'] });
       setFormOpen(false);
       form.reset();
     },
     onError: (error) => {
-      const conflict = getNodeConflict(error);
-      if (conflict?.code === NODE_CONFLICT.duplicateName) {
-        notifications.show({
-          title: t('nodes.createFailed'),
-          message: t('nodes.conflicts.duplicateName', { name: conflict.conflicting_node }),
-          color: 'red',
-        });
-      } else if (conflict?.code === NODE_CONFLICT.duplicateURL) {
-        notifications.show({
-          title: t('nodes.createFailed'),
-          message: t('nodes.conflicts.duplicateUrl', { name: conflict.conflicting_node }),
-          color: 'red',
-        });
-      } else {
-        notifications.show({
-          title: t('nodes.createFailed'),
-          message: describeError(error, t('nodes.createFailed')),
-          color: 'red',
-        });
-      }
+      notifications.show({
+        title: t('nodes.createFailed'),
+        message: nodeRefusal(t, error, t('nodes.createFailed')),
+        color: 'red',
+      });
     },
   });
 
@@ -229,7 +196,7 @@ function NodesPage() {
     onError: (error) => {
       notifications.show({
         title: t('nodes.updateFailed'),
-        message: describeError(error, t('nodes.updateFailed')),
+        message: nodeRefusal(t, error, t('nodes.updateFailed')),
         color: 'red',
       });
     },
@@ -282,6 +249,7 @@ function NodesPage() {
         description: node.description,
         control_api_url: node.control_api_url,
         gateway_url: node.gateway_url,
+        admin_api_url: node.admin_api_url ?? '',
         enabled: node.enabled,
       });
     } else {
@@ -311,8 +279,9 @@ function NodesPage() {
   }
 
   // Every instance may carry nodes. On a standard one they are the servers of
-  // a standard cluster, the registered server included: a cluster starts at two.
+  // a standard cluster, the registered server included.
   const isDecoupled = instance?.type === 'decoupled';
+  const hasAdminApis = instance?.type === 'standard';
 
   // Field bindings, read outside the JSX: the names are form keys, not prose.
   const fieldProps = {
@@ -320,6 +289,7 @@ function NodesPage() {
     description: form.getInputProps('description'),
     controlApiUrl: form.getInputProps('control_api_url'),
     gatewayUrl: form.getInputProps('gateway_url'),
+    adminApiUrl: form.getInputProps('admin_api_url'),
     enabled: form.getInputProps('enabled', { type: 'checkbox' }),
   };
 
@@ -328,7 +298,7 @@ function NodesPage() {
       <Stack gap="md">
         <Group justify="space-between">
           <Title order={2}>
-            {isDecoupled ? t('nodes.title') : t('nodes.titleStandard')}
+            {isDecoupled ? t('nodes.titleDecoupled') : t('nodes.title')}
           </Title>
           <Button leftSection={<IconPlus />} onClick={() => handleOpenForm()}>
             {t('nodes.addNode')}
@@ -337,7 +307,9 @@ function NodesPage() {
 
         {instance && !isDecoupled && !isLoading && (
           <Alert color="blue">
-            {nodes.length >= 2 ? t('nodes.standardHelp') : t('nodes.standaloneHelp')}
+            {deploymentOf(instance) === 'standardCluster'
+              ? t('nodes.standardHelp')
+              : t('nodes.standaloneHelp')}
           </Alert>
         )}
 
@@ -356,12 +328,18 @@ function NodesPage() {
           </Paper>
         ) : (
           <Paper withBorder>
-            <Table.ScrollContainer minWidth={800}>
+            <Table.ScrollContainer
+              ref={scrollRef}
+              data-overflowing={overflowing}
+              minWidth={800}
+              type="native"
+            >
               <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>{t('nodes.columnName')}</Table.Th>
                     <Table.Th>{t('nodes.columnControlApi')}</Table.Th>
+                    {hasAdminApis && <Table.Th>{t('nodes.columnAdminApi')}</Table.Th>}
                     <Table.Th>
                       <ColumnTitle title={t('nodes.columnGateway')} help={t('nodes.help.gateway')} />
                     </Table.Th>
@@ -372,7 +350,7 @@ function NodesPage() {
                       <ColumnTitle title={t('nodes.columnConfig')} help={t('nodes.help.config')} />
                     </Table.Th>
                     <Table.Th>{t('nodes.columnPlugins')}</Table.Th>
-                    <Table.Th>{t('nodes.columnActions')}</Table.Th>
+                    <Table.Th className="sticky-actions">{t('nodes.columnActions')}</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -385,7 +363,7 @@ function NodesPage() {
                       <Table.Tr
                         key={node.id}
                         style={{ cursor: 'pointer', opacity: isDisabled ? 0.6 : 1 }}
-                        onClick={() => setSelectedNode(node)}
+                        onClick={() => setSelectedId(node.id)}
                       >
                         <Table.Td>
                           <Stack gap={0}>
@@ -402,6 +380,20 @@ function NodesPage() {
                             {node.control_api_url}
                           </Text>
                         </Table.Td>
+                        {hasAdminApis && (
+                          <Table.Td>
+                            <Text size="sm" c="dimmed">
+                              {node.admin_api_url}
+                            </Text>
+                            <AdminApiBadge
+                              state={
+                                node.admin_api_url
+                                  ? node.status?.admin_api_state
+                                  : 'not_configured'
+                              }
+                            />
+                          </Table.Td>
+                        )}
                         <Table.Td>
                           <Text size="sm" c="dimmed">
                             {node.gateway_url || '—'}
@@ -452,8 +444,8 @@ function NodesPage() {
                             <Badge color="gray">{t('nodes.plugins.na')}</Badge>
                           )}
                         </Table.Td>
-                        <Table.Td>
-                          <Group gap="xs">
+                        <Table.Td className="sticky-actions">
+                          <Group gap="xs" wrap="nowrap">
                             <Tooltip label={t('nodes.actionTest')}>
                               <ActionIcon
                                 aria-label={t('nodes.actionTest')}
@@ -549,6 +541,16 @@ function NodesPage() {
               {...fieldProps.gatewayUrl}
             />
 
+            {hasAdminApis && (
+              <TextInput
+                label={t('nodes.form.adminApiUrl')}
+                /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
+                placeholder="https://node1.example.com:9180"
+                description={t('nodes.form.adminApiUrlHint')}
+                {...fieldProps.adminApiUrl}
+              />
+            )}
+
             <Box>
               <Switch
                 label={t('nodes.form.enabled')}
@@ -589,6 +591,9 @@ function NodesPage() {
       >
         <Stack gap="md">
           <Text>{t('nodes.deleteConfirm')}</Text>
+          {hasAdminApis && sameAddress(deleteTarget?.admin_api_url, instance?.admin_api_url) && (
+            <Alert color="orange">{t('nodes.deleteClusterAdminApi')}</Alert>
+          )}
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setDeleteTarget(null)}>
               {t('form.btn.cancel')}
@@ -605,7 +610,10 @@ function NodesPage() {
       </Modal>
 
       {/* Node Detail Drawer */}
-      <NodeDrawer node={selectedNode} onClose={() => setSelectedNode(null)} />
+      <NodeDrawer
+        node={nodes.find((node) => node.id === selectedId) ?? null}
+        onClose={() => setSelectedId(null)}
+      />
     </Container>
   );
 }

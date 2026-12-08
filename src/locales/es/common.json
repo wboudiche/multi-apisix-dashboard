@@ -107,11 +107,11 @@
     "fieldGatewayUrlHint": "Opcional: el punto de entrada público del tráfico, usado para probar rutas. Modo estándar: su pasarela, o el balanceador de carga frente a su clúster. Modo desacoplado: el balanceador de carga frente a sus Data Planes, o un Data Plane representativo (nunca el Control Plane, que no sirve tráfico). Déjelo vacío si no tiene ninguno.",
     "fieldControlUrl": "URL de la API de control",
     "fieldControlUrlHint": "Dónde sirve esta pasarela la API de control de APISIX, si expone una. Se usa para leer el estado de los upstreams. APISIX la enlaza a la interfaz local de forma predeterminada y no lleva autenticación propia, así que exponerla es una decisión deliberada. Déjalo vacío si no la expone.",
-    "fieldControlUrlDecoupledHint": "No se lee mientras la instancia es Multi-node: sus health checks se ejecutan en los data planes, no en el control plane, así que la salud de los upstreams no se muestra. Se conserva y vuelve a aplicarse si la instancia vuelve a Standard.",
+    "fieldControlUrlDecoupledHint": "No se lee en un clúster desacoplado: sus health checks se ejecutan en los data planes, no en el control plane, así que la salud de los upstreams no se muestra. Se conserva y vuelve a aplicarse si la instancia vuelve a ser estándar.",
     "fieldType": "Tipo de despliegue",
-    "fieldTypeHint": "Estándar: una pasarela, o un clúster de pasarelas completas que comparten el mismo prefijo etcd (decláralas como nodos). Multi-nodo (Desacoplado): Control Plane gestiona nodos Data Plane separados.",
-    "typeStandard": "Estándar",
-    "typeDecoupled": "Multi-nodo (Desacoplado)",
+    "fieldTypeHint": "Instancia estándar: una sola pasarela. Clúster estándar: varias pasarelas completas que comparten el mismo etcd. Clúster desacoplado: un Control Plane que gestiona Data Planes separados.",
+    "typeStandard": "Instancia estándar",
+    "typeDecoupled": "Clúster desacoplado",
     "decoupledHelp": "La URL de la API de administración debe apuntar al Control Plane de tu clúster. Los nodos Data Plane se gestionarán por separado en la pestaña Nodos.",
     "hasNodesError": "No se puede cambiar a Estándar mientras existan nodos. Elimina primero todos los nodos.",
     "successTitle": "Éxito",
@@ -181,7 +181,18 @@
       "notRead": "No leído: el panel se quedó sin tiempo en esta actualización",
       "unreadable": "No se pudo leer la Admin API"
     },
-    "activeManagerFor": "Gestor activo: {{name}}"
+    "activeManagerFor": "Gestor activo: {{name}}",
+    "typeStandardCluster": "Clúster estándar",
+    "fieldCluster": "Clúster",
+    "fieldClusterHint": "Cree un clúster, o añada un servidor a uno ya registrado.",
+    "newCluster": "Nuevo clúster",
+    "firstNode": "Primer nodo",
+    "firstNodeHint": "El servidor al que pertenece la URL de la API de administración de arriba. Su Control API es también la del clúster.",
+    "nodeName": "Nombre del nodo",
+    "clusterCreated": "El clúster se ha creado, pero no su primer nodo. Corríjalo y vuelva a intentarlo, o añádalo más tarde desde la lista.",
+    "dropNodesTitle": "¿Quitar los nodos de «{{name}}»?",
+    "dropNodesBody": "Una instancia estándar no tiene nodos: los declarados aquí se quitan del panel. Los servidores siguen funcionando.",
+    "dropNodesConfirm": "Quitar los nodos y guardar"
   },
   "login": {
     "adminNote": "Las cuentas las crea tu administrador.",
@@ -1555,7 +1566,8 @@
     "notFound": "No encontrado.",
     "generic": "La petición ha fallado ({{status}}).",
     "malformedResponse": "El servidor no ha respondido con datos para {{- url}}. Puede que el panel esté detrás de un proxy mal configurado.",
-    "refreshFailed": "No se ha podido renovar tu sesión: {{- reason}}. Tu inicio de sesión sigue siendo válido — inténtalo de nuevo."
+    "refreshFailed": "No se ha podido renovar tu sesión: {{- reason}}. Tu inicio de sesión sigue siendo válido — inténtalo de nuevo.",
+    "writeOutcomeUnknown": "El cambio se envió, pero la pasarela no respondió: puede que se haya guardado o puede que no. Compruébelo antes de volver a intentarlo."
   },
   "teams": {
     "title": "Equipos",
@@ -1635,17 +1647,17 @@
     "columnDiagnostic": "Diagnóstico",
     "columnInstanceType": "Tipo de instancia",
     "typeStandard": "Standard",
-    "typeMultiNode": "Multi-Node",
     "logError": "Error",
     "stable": "Estable",
     "loadFailedTitle": "Error",
     "loadFailed": "No se ha podido cargar el resumen del panel",
     "uncountedInstances": "Pasarelas cuyos recursos no se han podido contar por completo, así que al menos un total de arriba se queda corto: {{count}}",
     "adminApi": "Admin API",
-    "typeStandardCluster": "Clúster estándar"
+    "typeStandardCluster": "Clúster estándar",
+    "typeDecoupledCluster": "Clúster desacoplado"
   },
   "nodes": {
-    "title": "Nodos del Plano de Datos",
+    "title": "Nodos",
     "addNode": "Agregar Nodo",
     "editNode": "Editar Nodo",
     "noNodes": "No hay nodos configurados",
@@ -1683,7 +1695,7 @@
     },
     "form": {
       "name": "Nombre",
-      "namePlaceholder": "ej., Nodo DP 1",
+      "namePlaceholder": "ej., Nodo 1",
       "description": "Descripción",
       "descriptionPlaceholder": "Descripción opcional",
       "controlApiUrl": "URL de Control API",
@@ -1694,7 +1706,9 @@
       "enabledHint": "Los nodos deshabilitados no se supervisan",
       "disableWarning": "Este nodo ya no será supervisado ni contado en la salud del clúster.",
       "enableWarning": "Este nodo se incluirá en la supervisión y verificaciones de salud.",
-      "noCredentialsInUrl": "Las URLs con credenciales (user:pass@) no están permitidas"
+      "noCredentialsInUrl": "Las URLs con credenciales (user:pass@) no están permitidas",
+      "adminApiUrl": "URL de la API de administración",
+      "adminApiUrlHint": "Opcional: permite al panel configurar el clúster a través de este servidor cuando otro está caído. Debe aceptar la clave de administración del clúster."
     },
     "drawer": {
       "general": "General",
@@ -1739,7 +1753,10 @@
     },
     "conflicts": {
       "duplicateName": "Ya existe un nodo llamado \"{{name}}\" en esta instancia.",
-      "duplicateUrl": "Esta URL de Control API ya está en uso por el nodo \"{{name}}\"."
+      "duplicateUrl": "Esta URL de Control API ya está en uso por el nodo \"{{name}}\".",
+      "adminApiInUse": "«{{name}}» ya usa esta API de administración.",
+      "differentConfiguration": "Esta API de administración no tiene la misma configuración que el clúster. Compruebe que este servidor usa el mismo etcd.",
+      "limitReached": "Esta instancia ya tiene el máximo de nodos permitido."
     },
     "instance": {
       "clusterSummary": "{{active}}/{{total}} nodos · {{disabled}} deshabilitados",
@@ -1795,8 +1812,22 @@
       "manage": "Gestionar nodos",
       "card": "Clúster"
     },
-    "titleStandard": "Nodos",
     "standardHelp": "Clúster estándar: declare cada servidor que comparte el clúster etcd y el prefijo de esta instancia, incluido el registrado. La Admin API del servidor registrado es la referencia para la sincronización de la configuración.",
-    "standaloneHelp": "Servidor único. Para convertirlo en un clúster, declare cada servidor que comparte el mismo clúster etcd y el mismo prefijo, incluido este."
+    "standaloneHelp": "Servidor único. Para convertirlo en un clúster, declare cada servidor que comparte el mismo clúster etcd y el mismo prefijo, incluido este.",
+    "titleDecoupled": "Nodos del Plano de Datos",
+    "columnAdminApi": "API de administración",
+    "adminApi": {
+      "up": "Up",
+      "down": "Down",
+      "keyRefused": "Clave rechazada",
+      "notVerified": "Sin verificar",
+      "different": "Configuración distinta",
+      "upHint": "Responde, y el panel puede configurar el clúster a través de ella.",
+      "downHint": "No responde.",
+      "keyRefusedHint": "Rechaza la clave de administración del clúster.",
+      "notVerifiedHint": "Responde, pero el panel aún no ha podido comprobar que tiene la configuración del clúster. No se usa.",
+      "differentHint": "No tiene la configuración del clúster. No se usa: compruebe que este servidor usa el mismo etcd."
+    },
+    "deleteClusterAdminApi": "La API de administración del clúster es la de este servidor: edite la instancia para darle otra."
   }
 }

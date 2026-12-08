@@ -20,7 +20,7 @@ import axios from 'axios';
 import { parseRecordList } from '@/utils/list-shape';
 
 import { apiClient } from './client';
-import type { ClusterHealth } from './nodes';
+import type { AdminApiState, ClusterHealth } from './nodes';
 
 export type Instance = {
   id: string;
@@ -51,7 +51,40 @@ export type Instance = {
    * compatibility.
    */
   type: 'standard' | 'decoupled';
+  /**
+   * Where the nodes come from: none for a gateway on its own, static for a
+   * cluster whose nodes are entered by hand. Absent from an older backend.
+   */
+  node_source?: NodeSource;
 };
+
+export type NodeSource = 'none' | 'static';
+
+/** What kind of deployment an instance is. */
+export type Deployment = 'standard' | 'standardCluster' | 'decoupled';
+
+/** Undefined for an answer without a type, from an older backend. */
+export const deploymentOf = (instance: {
+  type?: 'standard' | 'decoupled';
+  node_source?: NodeSource;
+}): Deployment | undefined => {
+  switch (instance.type) {
+    case 'decoupled':
+      return 'decoupled';
+    case 'standard':
+      return (instance.node_source ?? 'none') === 'none' ? 'standard' : 'standardCluster';
+    default:
+      return undefined;
+  }
+};
+
+/** What is sent to make an instance one. */
+export const deploymentFields = (
+  deployment: Deployment
+): Required<Pick<CreateInstanceRequest, 'type' | 'node_source'>> => ({
+  type: deployment === 'decoupled' ? 'decoupled' : 'standard',
+  node_source: deployment === 'standard' ? 'none' : 'static',
+});
 
 /**
  * What still references an instance, reported by the backend when a delete is
@@ -76,6 +109,7 @@ export const INSTANCE_CONFLICT = {
   duplicateAdminAPIURL: 'duplicate_admin_api_url',
   hasDependencies: 'instance_has_dependencies',
   hasNodes: 'instance_has_nodes',
+  adminApiInUse: 'admin_api_in_use',
 } as const;
 
 export type InstanceConflict = {
@@ -103,6 +137,8 @@ export type InstanceHealth = {
   // (Control Plane + Data Plane nodes). The overview renders it as a friendly
   // label in the instance-type column. Absent from an older backend.
   type?: 'standard' | 'decoupled';
+  // As an instance's. Absent from an older backend.
+  node_source?: NodeSource;
   // Unknown: the refresh did not get to this gateway - it ran out of the
   // budget for the round - so nothing is known about it. Not the same as
   // reached and unwell (#330).
@@ -143,6 +179,10 @@ export type InstanceNodeHealth = {
   plugins_state?: string;
   disabled_at: string | null;
   disabled_reminder: boolean;
+  // The Admin API of a server of a standard cluster: for the super admin, in
+  // the health of the instance list only.
+  admin_api_url?: string;
+  admin_api_state?: AdminApiState;
 };
 
 export type CreateInstanceRequest = {
@@ -154,6 +194,12 @@ export type CreateInstanceRequest = {
   control_api_url?: string;
   is_active?: boolean;
   type?: 'standard' | 'decoupled';
+  node_source?: NodeSource;
+};
+
+/** On an update, `drop_static_nodes` confirms that the nodes are to go. */
+export type UpdateInstanceRequest = Partial<CreateInstanceRequest> & {
+  drop_static_nodes?: boolean;
 };
 
 /** A role a team member holds: per team, since #394. */
@@ -228,7 +274,7 @@ export const instanceApi = {
   // Update an instance. `force` confirms past a duplicate Admin API URL.
   update: async (
     id: string,
-    data: Partial<CreateInstanceRequest>,
+    data: UpdateInstanceRequest,
     force = false
   ): Promise<Instance> => {
     const response = await apiClient.put<Instance>(`/api/v1/instances/${id}`, data, {
@@ -294,10 +340,3 @@ export const instanceApi = {
     return parseRecordList<UserInstanceRole>(response.data);
   },
 };
-
-/**
- * An instance with at least two declared nodes, disabled ones counted. One
- * node on a standard instance is a server alone, not a cluster.
- */
-export const isCluster = (health?: InstanceHealth): boolean =>
-  (health?.nodes_active_count ?? 0) + (health?.node_disabled_count ?? 0) >= 2;
