@@ -14,363 +14,258 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { permission } from '@e2e/pom/permission';
 import { randomId } from '@e2e/utils/common';
 import { getFixtures } from '@e2e/utils/fixtures';
 import { e2eReq } from '@e2e/utils/req';
 import { test } from '@e2e/utils/test';
-import { uiGoto } from '@e2e/utils/ui';
-import { expect, type Page } from '@playwright/test';
+import { uiCell, uiGoto } from '@e2e/utils/ui';
+import { i18n } from '@e2e/utils/ui/i18n';
+import { expect, type Locator, type Page } from '@playwright/test';
 
+import type { ClusterNode, InstanceCluster } from '@/apis/cluster';
+import type { RouteTestRequest, RouteTestResultItem } from '@/apis/route-test';
 import { API_ROUTES } from '@/config/constant';
 
-import type { NodeWithStatus } from '@/apis/nodes';
-import type { RouteTestMultiResponse } from '@/apis/route-test';
-
+/**
+ * The Test Route drawer, aimed at one node of the instance or at all of them.
+ *
+ * The nodes and the answers are written here rather than real: what one node
+ * answers and another does not is the whole subject, and the e2e stack has one
+ * gateway per instance. What the backend does with each target is held by its
+ * own tests (route_test_handler_test.go).
+ */
 const ROUTE_ID = randomId('e2e-route-test-per-node');
-const ROUTE_PATH = `/${ROUTE_ID}`;
+// Owned by dev_user's team: a developer opens no other.
+const DEV_ROUTE_ID = randomId('e2e-route-test-per-node-dev');
 
-const toEtcdVersion = {
-  plugins: { 'proxy-rewrite': { uri: '/version' } },
-  upstream: { type: 'roundrobin', nodes: { 'etcd:2379': 1 } },
-};
+const target = (key: 'label' | 'instanceGateway' | 'specificNode' | 'selectNode') =>
+  i18n.t(`form.routeTest.targetSelector.${key}`);
+const allNodes = (count: number) => i18n.t('form.routeTest.targetSelector.allNodes', { count });
 
 test.beforeAll(async () => {
-  await e2eReq.put(`${API_ROUTES}/${ROUTE_ID}`, {
-    name: ROUTE_ID,
-    uri: ROUTE_PATH,
+  const route = (id: string) => ({
+    name: id,
+    uri: `/${id}`,
     methods: ['GET', 'POST'],
-    ...toEtcdVersion,
+    upstream: { type: 'roundrobin', nodes: { 'etcd:2379': 1 } },
+  });
+  await e2eReq.put(`${API_ROUTES}/${ROUTE_ID}`, route(ROUTE_ID));
+  await e2eReq.put(`${API_ROUTES}/${DEV_ROUTE_ID}`, route(DEV_ROUTE_ID), {
+    headers: { 'X-Team-ID': getFixtures().backendTeamId },
   });
 });
 
 test.afterAll(async () => {
-  await e2eReq.delete(`${API_ROUTES}/${ROUTE_ID}`).catch(() => null);
+  for (const id of [ROUTE_ID, DEV_ROUTE_ID]) {
+    await e2eReq.delete(`${API_ROUTES}/${id}`).catch(() => null);
+  }
 });
+
+const node = (id: string, over: Partial<ClusterNode> = {}): ClusterNode => ({
+  id,
+  name: `node-${id}`,
+  enabled: true,
+  state: 'healthy',
+  gateway_state: 'up',
+  control_reachable: true,
+  config_state: 'in_sync',
+  plugins_state: 'same',
+  disabled_at: null,
+  disabled_reminder: false,
+  has_gateway: true,
+  ...over,
+});
+
+/** The instance has these nodes, whatever it really has. */
+const withNodes = (page: Page, nodes: ClusterNode[]) =>
+  page.route('**/api/v1/instances/*/cluster', (route) =>
+    route.fulfill({
+      json: {
+        instance_id: getFixtures().localInstanceId,
+        type: 'standard',
+        cluster_health: 'healthy',
+        nodes_active_count: nodes.length,
+        node_disabled_count: 0,
+        nodes_healthy: nodes.length,
+        nodes_degraded: 0,
+        nodes_unreachable: 0,
+        nodes_unknown: 0,
+        nodes,
+      } satisfies InstanceCluster,
+    })
+  );
+
+const result = (id: string, over: Partial<RouteTestResultItem> = {}): RouteTestResultItem => ({
+  target: 'node',
+  node_id: id,
+  node_name: `node-${id}`,
+  status: 200,
+  status_text: 'OK',
+  headers: {},
+  body: `answered by ${id}`,
+  duration_ms: 12,
+  ...over,
+});
+
+/** The route test answers with these results. Gives back what it was asked. */
+const answering = async (page: Page, results: RouteTestResultItem[]) => {
+  const asked: RouteTestRequest[] = [];
+  await page.route('**/api/v1/test-route', (route) => {
+    asked.push(route.request().postDataJSON() as RouteTestRequest);
+    return route.fulfill({ json: { results } });
+  });
+  return asked;
+};
 
 const openDrawer = async (page: Page, routeId = ROUTE_ID) => {
   await uiGoto(page, '/routes/detail/$id', { id: routeId });
-  await page.getByRole('button', { name: 'Test Route' }).click();
+  await page.getByRole('button', { name: i18n.t('form.routeTest.title') }).click();
   const drawer = page.getByRole('dialog');
-  await expect(drawer.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+  await expect(sendBtn(drawer)).toBeVisible();
   return drawer;
 };
 
-const mockNodes = (page: Page, nodes: Partial<NodeWithStatus>[]) => {
-  const fx = getFixtures();
-  page.route('**/api/v1/nodes**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        nodes: nodes.map((n) => ({
-          id: n.id ?? 'n1',
-          instance_id: n.instance_id ?? fx.localInstanceId,
-          name: n.name ?? 'node-1',
-          description: n.description ?? '',
-          control_api_url: n.control_api_url ?? 'http://node1:9180',
-          gateway_url: n.gateway_url ?? '',
-          enabled: n.enabled ?? true,
-          disabled_at: n.disabled_at ?? null,
-          created_at: n.created_at ?? new Date().toISOString(),
-          updated_at: n.updated_at ?? new Date().toISOString(),
-          status: n.status ?? {},
-        })),
-      }),
-    });
-  });
-};
+const sendBtn = (drawer: Locator) =>
+  drawer.getByRole('button', { name: i18n.t('form.routeTest.send'), exact: true });
 
-const mockTestRoute = (page: Page, response: RouteTestMultiResponse) => {
-  page.route('**/api/v1/test-route', async (route) => {
-    if (route.request().method() === 'POST') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(response),
-      });
-    } else {
-      await route.continue();
-    }
-  });
-};
+const radio = (drawer: Locator, name: string) => drawer.getByRole('radio', { name });
 
-test.describe('Route Test per Node', () => {
-  test('shows target selector when instance has testable nodes', async ({ page }) => {
-    mockNodes(page, [
-      { id: 'n1', name: 'node-1', gateway_url: 'http://node1:9080', enabled: true },
-      { id: 'n2', name: 'node-2', gateway_url: 'http://node2:9080', enabled: true },
-    ]);
+/** The rows of the results, without the one that names the columns. */
+const resultRow = (drawer: Locator, nodeName: string) =>
+  drawer.getByRole('row').filter({ has: uiCell(drawer.page(), nodeName) });
 
-    const drawer = await openDrawer(page);
+const divergence = (drawer: Locator) =>
+  drawer.getByText(i18n.t('form.routeTest.results.divergence'), { exact: true });
 
-    // Assert the target selector is visible
-    await expect(drawer.getByText('form.routeTest.targetSelector.label')).toBeVisible();
+test('offers the gateway of the instance, one node or all of them', async ({ page }) => {
+  await withNodes(page, [node('a'), node('b')]);
 
-    // Assert 3 radio options are visible
-    await expect(
-      drawer.getByRole('radio', { name: /Instance Gateway|form\.routeTest\.targetSelector\.instanceGateway/i })
-    ).toBeVisible();
-    await expect(
-      drawer.getByRole('radio', { name: /Specific Node|form\.routeTest\.targetSelector\.specificNode/i })
-    ).toBeVisible();
-    await expect(
-      drawer.getByRole('radio', { name: /All Nodes|form\.routeTest\.targetSelector\.allNodes/i })
-    ).toBeVisible();
-  });
+  const drawer = await openDrawer(page);
 
-  test('does not show target selector when no nodes have gateway_url', async ({ page }) => {
-    mockNodes(page, [
-      { id: 'n1', name: 'node-1', gateway_url: '', enabled: true },
-      { id: 'n2', name: 'node-2', gateway_url: '', enabled: true },
-    ]);
+  // The instance's own gateway unless asked otherwise, as before nodes existed.
+  await expect(radio(drawer, target('instanceGateway'))).toBeChecked();
+  await expect(radio(drawer, target('specificNode'))).not.toBeChecked();
+  await expect(radio(drawer, allNodes(2))).not.toBeChecked();
+});
 
-    const drawer = await openDrawer(page);
+test('offers no choice when no node can be tested', async ({ page }) => {
+  await withNodes(page, [node('a', { has_gateway: false }), node('b', { enabled: false })]);
+  const read = page.waitForResponse('**/api/v1/instances/*/cluster');
 
-    // Assert target selector is NOT visible
-    await expect(drawer.getByText('form.routeTest.targetSelector.label')).toHaveCount(0);
-  });
+  const drawer = await openDrawer(page);
+  // Not before the nodes are read: until then there is no choice either way.
+  await read;
 
-  test('selecting Specific Node shows node dropdown', async ({ page }) => {
-    mockNodes(page, [
-      { id: 'n1', name: 'node-1', gateway_url: 'http://node1:9080', enabled: true },
-      { id: 'n2', name: 'node-2', gateway_url: 'http://node2:9080', enabled: true },
-    ]);
+  await expect(drawer.getByText(target('label'), { exact: true })).toHaveCount(0);
+});
 
-    const drawer = await openDrawer(page);
+test('sends the test to the node that is picked', async ({ page }) => {
+  await withNodes(page, [
+    node('off', { enabled: false }),
+    node('a'),
+    node('no-gateway', { has_gateway: false }),
+    node('b'),
+  ]);
+  const asked = await answering(page, [result('b')]);
+  const drawer = await openDrawer(page);
 
-    // Click 'Specific Node' radio
-    const specificNodeRadio = drawer.getByRole('radio', {
-      name: /Specific Node|form\.routeTest\.targetSelector\.specificNode/i,
-    });
-    await specificNodeRadio.click();
+  // The first one that can be tested is picked at once: "one node" with no
+  // node would be a target the backend refuses.
+  await radio(drawer, target('specificNode')).check();
+  const nodeSelect = drawer.getByPlaceholder(target('selectNode'));
+  await expect(nodeSelect).toHaveValue('node-a');
 
-    // Assert the node dropdown/select is visible
-    await expect(
-      drawer.getByPlaceholder(/Select|form\.routeTest\.targetSelector\.selectNode/i)
-    ).toBeVisible();
-  });
+  await nodeSelect.click();
+  // The two that can be tested, and neither of the two that cannot.
+  await expect(page.getByRole('option')).toHaveText(['node-a', 'node-b']);
+  await page.getByRole('option', { name: 'node-b' }).click();
+  await sendBtn(drawer).click();
 
-  test('All Nodes option is disabled for POST method', async ({ page }) => {
-    mockNodes(page, [
-      { id: 'n1', name: 'node-1', gateway_url: 'http://node1:9080', enabled: true },
-      { id: 'n2', name: 'node-2', gateway_url: 'http://node2:9080', enabled: true },
-    ]);
+  await expect(resultRow(drawer, 'node-b')).toContainText('200');
+  await expect(resultRow(drawer, 'node-b')).toContainText('answered by b');
+  expect(asked.map((request) => request.target)).toEqual([{ type: 'node', node_id: 'b' }]);
+});
 
-    const drawer = await openDrawer(page);
+test('warns when the nodes do not answer alike', async ({ page }) => {
+  await withNodes(page, [node('a'), node('b')]);
+  const asked = await answering(page, [
+    result('a'),
+    result('b', { status: 503, status_text: 'Service Unavailable', body: '' }),
+  ]);
+  const drawer = await openDrawer(page);
 
-    // Set method to POST
-    const methodInput = drawer.getByRole('textbox', { name: 'HTTP Methods' });
-    await methodInput.click();
-    await page.getByRole('option', { name: 'POST' }).click();
+  await radio(drawer, allNodes(2)).check();
+  await sendBtn(drawer).click();
 
-    // Assert 'All Nodes' radio is disabled
-    const allNodesRadio = drawer.getByRole('radio', {
-      name: /All Nodes|form\.routeTest\.targetSelector\.allNodes/i,
-    });
-    await expect(allNodesRadio).toBeDisabled();
-  });
+  await expect(resultRow(drawer, 'node-a')).toContainText('200');
+  await expect(resultRow(drawer, 'node-b')).toContainText('503');
+  await expect(divergence(drawer)).toBeVisible();
+  expect(asked.map((request) => request.target)).toEqual([{ type: 'all_nodes' }]);
+});
 
-  test('tests route on specific node and shows results table', async ({ page }) => {
-    mockNodes(page, [
-      { id: 'n1', name: 'node-1', gateway_url: 'http://node1:9080', enabled: true },
-      { id: 'n2', name: 'node-2', gateway_url: 'http://node2:9080', enabled: true },
-    ]);
+test('gives no warning when every node answers alike', async ({ page }) => {
+  await withNodes(page, [node('a'), node('b')]);
+  // Not the same body: the status alone is compared.
+  await answering(page, [result('a'), result('b')]);
+  const drawer = await openDrawer(page);
 
-    mockTestRoute(page, {
-      results: [
-        {
-          target: 'node',
-          node_id: 'n1',
-          node_name: 'node-1',
-          status: 200,
-          status_text: 'OK',
-          headers: {},
-          body: 'OK',
-          duration_ms: 42,
-        },
-      ],
-    });
+  await radio(drawer, allNodes(2)).check();
+  await sendBtn(drawer).click();
 
-    const drawer = await openDrawer(page);
+  await expect(resultRow(drawer, 'node-b')).toContainText('200');
+  await expect(divergence(drawer)).toHaveCount(0);
+});
 
-    // Select 'Specific Node'
-    await drawer
-      .getByRole('radio', { name: /Specific Node|form\.routeTest\.targetSelector\.specificNode/i })
-      .click();
+test('says which node was skipped', async ({ page }) => {
+  await withNodes(page, [node('a'), node('b', { enabled: false })]);
+  await answering(page, [
+    result('a'),
+    result('b', { status: 0, status_text: '', body: '', skipped_reason: 'node_disabled' }),
+  ]);
+  const drawer = await openDrawer(page);
 
-    // Pick 'node-1'
-    const nodeSelect = drawer.getByPlaceholder(/Select|form\.routeTest\.targetSelector\.selectNode/i);
-    await nodeSelect.click();
-    await page.getByRole('option', { name: 'node-1' }).click();
+  // One node that can be tested, so "all of them" is one.
+  await radio(drawer, allNodes(1)).check();
+  await sendBtn(drawer).click();
 
-    // Click Send
-    await drawer.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(resultRow(drawer, 'node-a')).toContainText('200');
+  await expect(resultRow(drawer, 'node-b')).toContainText(
+    i18n.t('form.routeTest.results.skipped')
+  );
+});
 
-    // Assert results table is visible with 1 row
-    await expect(drawer.getByRole('table')).toBeVisible({ timeout: 10000 });
-    const tableRows = drawer.getByRole('row');
-    // Including header row, should have 2 rows total
-    await expect(tableRows).toHaveCount(2);
+test('does not offer all nodes for a method that changes something', async ({ page }) => {
+  await withNodes(page, [node('a'), node('b')]);
+  const drawer = await openDrawer(page);
+  await expect(radio(drawer, allNodes(2))).toBeEnabled();
 
-    // Assert status 200 badge visible
-    await expect(drawer.getByRole('cell').filter({ hasText: '200' })).toBeVisible();
+  // It would run once per node.
+  await drawer.getByRole('textbox', { name: i18n.t('form.routes.methods') }).click();
+  await page.getByRole('option', { name: 'POST' }).click();
 
-    // Assert no divergence banner (only 1 result)
-    await expect(drawer.getByText(/divergence|Divergence/i)).toHaveCount(0);
-  });
+  await expect(radio(drawer, allNodes(2))).toBeDisabled();
+  // One node is one request, whatever the method.
+  await expect(radio(drawer, target('specificNode'))).toBeEnabled();
+});
 
-  test('tests route on all nodes and shows divergence banner when statuses differ', async ({
-    page,
-  }) => {
-    mockNodes(page, [
-      { id: 'n1', name: 'node-1', gateway_url: 'http://node1:9080', enabled: true },
-      { id: 'n2', name: 'node-2', gateway_url: 'http://node2:9080', enabled: true },
-    ]);
+test('offers a developer one node, and not all of them', async ({ browser }) => {
+  // loginAs and switchInstance reload the page more than once.
+  test.setTimeout(90_000);
+  const { dev } = getFixtures().users;
 
-    mockTestRoute(page, {
-      results: [
-        {
-          target: 'node',
-          node_id: 'n1',
-          node_name: 'node-1',
-          status: 200,
-          status_text: 'OK',
-          headers: {},
-          body: 'OK',
-          duration_ms: 42,
-        },
-        {
-          target: 'node',
-          node_id: 'n2',
-          node_name: 'node-2',
-          status: 503,
-          status_text: 'Service Unavailable',
-          headers: {},
-          body: '',
-          duration_ms: 15,
-        },
-      ],
-    });
+  const context = await browser.newContext({ storageState: undefined });
+  try {
+    const page = await context.newPage();
+    await withNodes(page, [node('a'), node('b')]);
+    await permission.loginAs(page, dev.username, dev.password);
+    await permission.switchInstance(page, 'Local APISIX');
 
-    const drawer = await openDrawer(page);
+    const drawer = await openDrawer(page, DEV_ROUTE_ID);
 
-    // Select 'All Nodes' (GET method by default)
-    await drawer
-      .getByRole('radio', { name: /All Nodes|form\.routeTest\.targetSelector\.allNodes/i })
-      .click();
-
-    // Click Send
-    await drawer.getByRole('button', { name: 'Send', exact: true }).click();
-
-    // Assert results table has 2 rows (plus header)
-    await expect(drawer.getByRole('table')).toBeVisible({ timeout: 10000 });
-    const tableRows = drawer.getByRole('row');
-    await expect(tableRows).toHaveCount(3);
-
-    // Assert divergence banner is visible
-    await expect(
-      drawer.getByText(/divergence|Divergence|form\.routeTest\.results\.divergence/i)
-    ).toBeVisible();
-  });
-
-  test('divergence banner absent when all nodes return same status', async ({ page }) => {
-    mockNodes(page, [
-      { id: 'n1', name: 'node-1', gateway_url: 'http://node1:9080', enabled: true },
-      { id: 'n2', name: 'node-2', gateway_url: 'http://node2:9080', enabled: true },
-    ]);
-
-    mockTestRoute(page, {
-      results: [
-        {
-          target: 'node',
-          node_id: 'n1',
-          node_name: 'node-1',
-          status: 200,
-          status_text: 'OK',
-          headers: {},
-          body: 'OK1',
-          duration_ms: 42,
-        },
-        {
-          target: 'node',
-          node_id: 'n2',
-          node_name: 'node-2',
-          status: 200,
-          status_text: 'OK',
-          headers: {},
-          body: 'OK2',
-          duration_ms: 38,
-        },
-      ],
-    });
-
-    const drawer = await openDrawer(page);
-
-    // Select 'All Nodes'
-    await drawer
-      .getByRole('radio', { name: /All Nodes|form\.routeTest\.targetSelector\.allNodes/i })
-      .click();
-
-    // Click Send
-    await drawer.getByRole('button', { name: 'Send', exact: true }).click();
-
-    // Wait for results
-    await expect(drawer.getByRole('table')).toBeVisible({ timeout: 10000 });
-
-    // Assert divergence banner is NOT visible
-    await expect(
-      drawer.getByText(/divergence|Divergence|form\.routeTest\.results\.divergence/i)
-    ).toHaveCount(0);
-  });
-
-  test('shows error badge for skipped node', async ({ page }) => {
-    mockNodes(page, [
-      { id: 'n1', name: 'node-1', gateway_url: 'http://node1:9080', enabled: true },
-      { id: 'n2', name: 'node-2', gateway_url: 'http://node2:9080', enabled: false },
-    ]);
-
-    mockTestRoute(page, {
-      results: [
-        {
-          target: 'node',
-          node_id: 'n1',
-          node_name: 'node-1',
-          status: 200,
-          status_text: 'OK',
-          headers: {},
-          body: 'OK',
-          duration_ms: 42,
-        },
-        {
-          target: 'node',
-          node_id: 'n2',
-          node_name: 'node-2',
-          status: 0,
-          status_text: '',
-          headers: {},
-          body: '',
-          duration_ms: 0,
-          skipped_reason: 'node_disabled',
-        },
-      ],
-    });
-
-    const drawer = await openDrawer(page);
-
-    // Select 'All Nodes'
-    await drawer
-      .getByRole('radio', { name: /All Nodes|form\.routeTest\.targetSelector\.allNodes/i })
-      .click();
-
-    // Click Send
-    await drawer.getByRole('button', { name: 'Send', exact: true }).click();
-
-    // Wait for results
-    await expect(drawer.getByRole('table')).toBeVisible({ timeout: 10000 });
-
-    // Assert a 'Skipped' badge is visible in the results table
-    await expect(
-      drawer.getByRole('cell').filter({ hasText: /Skipped|form\.routeTest\.results\.skipped/i })
-    ).toBeVisible();
-  });
+    await expect(radio(drawer, target('specificNode'))).toBeVisible();
+    await expect(radio(drawer, allNodes(2))).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
 });

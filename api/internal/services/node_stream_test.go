@@ -130,7 +130,11 @@ func TestFetchFingerprint_LargeListing(t *testing.T) {
 	}))
 	defer server.Close()
 
-	list, err := newTestPoller(t, 64<<20, 2).fetchRevMap(context.Background(), server.URL, "")
+	poller := newTestPoller(t, 64<<20, 2)
+	// Under the race detector, which CI runs the suite with, this many entries
+	// take longer to decode than the test poller's three seconds.
+	poller.guard.TestTimeoutSec = 60
+	list, err := poller.fetchRevMap(context.Background(), server.URL, "")
 	if err != nil {
 		t.Fatalf("a ~42 MiB listing must read under 64 MiB: %v", err)
 	}
