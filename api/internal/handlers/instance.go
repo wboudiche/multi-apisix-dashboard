@@ -89,9 +89,10 @@ type CreateInstanceRequest struct {
 	// Deployment type, spec v3.0 §3.7: standard (default) or decoupled. The
 	// dashboard cannot detect the architecture, so it is declared.
 	Type string `json:"type"`
-	// NodeSource is none (default) or static for a standard instance, which
-	// static makes a cluster; a decoupled one is always a cluster.
+	// NodeSource is none (default), static or dns for a standard instance,
+	// which the last two make a cluster; a decoupled one is always a cluster.
 	NodeSource string `json:"node_source"`
+	nodeDNSFields
 	// A pointer so that an omitted is_active can be defaulted rather than read
 	// as false. An inactive instance cannot be proxied to at all (see
 	// ProxyRequest), so registering one without saying otherwise used to
@@ -121,10 +122,48 @@ type UpdateInstanceRequest struct {
 	// nodes are attached (spec v3.0 §4).
 	Type *string `json:"type"`
 	// NodeSource, as in CreateInstanceRequest; nil leaves it alone. A cluster
-	// that has nodes is made a single instance only with DropStaticNodes,
-	// which deletes them.
+	// that has nodes entered by hand is made a single instance, or one whose
+	// nodes are found by DNS, only with DropStaticNodes, which deletes them.
 	NodeSource      *string `json:"node_source"`
 	DropStaticNodes bool    `json:"drop_static_nodes"`
+	nodeDNSFields
+}
+
+// nodeDNSFields is how the nodes of an instance are found by DNS, in a request:
+// see models.Instance. nil leaves what the instance has.
+type nodeDNSFields struct {
+	NodeDNS            *string `json:"node_dns"`
+	NodeDNSScheme      *string `json:"node_dns_scheme"`
+	NodeDNSGatewayPort *int    `json:"node_dns_gateway_port"`
+}
+
+// applyTo writes the fields onto an instance, whose node source is settled: one
+// whose nodes are not found by DNS has none. An error is the caller's mistake.
+func (f nodeDNSFields) applyTo(instance *models.Instance) error {
+	if !instance.NodesFromDNS() {
+		instance.HideNodeDNS()
+		return nil
+	}
+	if f.NodeDNS != nil {
+		instance.NodeDNS = strings.TrimSpace(*f.NodeDNS)
+	}
+	if f.NodeDNSScheme != nil {
+		instance.NodeDNSScheme = *f.NodeDNSScheme
+	}
+	if f.NodeDNSGatewayPort != nil {
+		instance.NodeDNSGatewayPort = *f.NodeDNSGatewayPort
+	}
+	if instance.NodeDNSScheme == "" {
+		instance.NodeDNSScheme = models.NodeDNSSchemeHTTP
+	}
+	if instance.NodeDNSScheme != models.NodeDNSSchemeHTTP && instance.NodeDNSScheme != models.NodeDNSSchemeHTTPS {
+		return errors.New("node_dns_scheme must be http or https")
+	}
+	if instance.NodeDNSGatewayPort < 0 || instance.NodeDNSGatewayPort > 65535 {
+		return errors.New("node_dns_gateway_port must be a port, from 1 to 65535")
+	}
+	_, _, err := services.SplitNodeDNS(instance.NodeDNS)
+	return err
 }
 
 // nodeSourceFor is the node source an instance of this type is given, from the
@@ -141,10 +180,10 @@ func nodeSourceFor(instanceType, asked string) (string, error) {
 			return "", errors.New("a decoupled instance is always a cluster: node_source cannot be none")
 		}
 		return asked, nil
-	case models.NodeSourceStatic:
+	case models.NodeSourceStatic, models.NodeSourceDNS:
 		return asked, nil
 	}
-	return "", errors.New("node_source must be none or static")
+	return "", errors.New("node_source must be none, static or dns")
 }
 
 // applyControlAPIURL writes an update's control API address onto an instance:
@@ -336,6 +375,10 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 		// A newly registered instance is active unless the caller says not to.
 		IsActive: req.IsActive == nil || *req.IsActive,
 	}
+	if err := req.nodeDNSFields.applyTo(instance); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	if err := h.instanceService.CreateInstance(c.Request.Context(), instance); err != nil {
 		if errors.Is(err, services.ErrDuplicateInstanceName) {
@@ -351,6 +394,15 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 	// Don't return admin key in response
 	instance.AdminKey = ""
 	c.JSON(http.StatusCreated, InstanceResponse{Instance: instance, ConnectionWarning: warning})
+}
+
+// trimInstance takes away what a role may not read of an instance: its key, for
+// everyone, and where its nodes are, for anyone but a super admin.
+func trimInstance(instance *models.Instance, role string) {
+	instance.AdminKey = ""
+	if role != models.RoleSuperAdmin {
+		instance.HideNodeDNS()
+	}
 }
 
 // ListInstances lists all instances
@@ -369,7 +421,7 @@ func (h *InstanceHandler) ListInstances(c *gin.Context) {
 		// Super admin sees all
 		for _, i := range instances {
 			h.resolveNodeSource(c.Request.Context(), i)
-			i.AdminKey = ""
+			trimInstance(i, role)
 		}
 		c.JSON(http.StatusOK, instances)
 		return
@@ -391,7 +443,7 @@ func (h *InstanceHandler) ListInstances(c *gin.Context) {
 	for _, i := range instances {
 		if allowedIDs[i.ID] {
 			h.resolveNodeSource(c.Request.Context(), i)
-			i.AdminKey = ""
+			trimInstance(i, role)
 			filtered = append(filtered, i)
 		}
 	}
@@ -420,7 +472,7 @@ func (h *InstanceHandler) GetInstance(c *gin.Context) {
 	}
 
 	h.resolveNodeSource(c.Request.Context(), instance)
-	instance.AdminKey = ""
+	trimInstance(instance, middleware.GetRole(c))
 	c.JSON(http.StatusOK, instance)
 }
 
@@ -572,7 +624,7 @@ func (h *InstanceHandler) refusesServerAdminAPI(c *gin.Context, adminURL, instan
 // saved: deleted, or left without an Admin API. Not ok: the refusal was
 // answered.
 func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Instance, req *UpdateInstanceRequest) (dropNodes, dropAdminAPIs, ok bool) {
-	if req.Type == nil && req.NodeSource == nil {
+	if req.Type == nil && req.NodeSource == nil && req.nodeDNSFields == (nodeDNSFields{}) {
 		return false, false, true
 	}
 	wasDecoupled := instance.IsControlPlaneOnly()
@@ -585,7 +637,7 @@ func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Insta
 		return false, false, false
 	}
 
-	nodes, err := h.nodeService.ListNodes(c.Request.Context(), instance.ID)
+	nodes, err := h.nodeService.StoredNodes(c.Request.Context(), instance.ID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return false, false, false
@@ -596,7 +648,7 @@ func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Insta
 	asked := ""
 	if req.NodeSource != nil {
 		asked = *req.NodeSource
-	} else if instanceType == instanceTypeOf(instance) {
+	} else if instanceType == instanceTypeOf(instance) || instance.NodesFromDNS() {
 		asked = instance.Source(hasNodes)
 	}
 	source, err := nodeSourceFor(instanceType, asked)
@@ -606,17 +658,22 @@ func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Insta
 	}
 
 	becomesStandard := wasDecoupled && instanceType == models.InstanceTypeStandard
-	leavesCluster := source == models.NodeSourceNone && instance.IsCluster(hasNodes)
-	if hasNodes && (becomesStandard || (leavesCluster && !req.DropStaticNodes)) {
+	// The nodes entered by hand are of use to no other source.
+	leavesNodes := hasNodes && source != models.NodeSourceStatic
+	if hasNodes && (becomesStandard || (leavesNodes && !req.DropStaticNodes)) {
 		c.JSON(http.StatusConflict, gin.H{
-			"error": "instance still has nodes attached; remove them before switching to standard",
+			"error": "instance still has nodes attached; remove them first",
 			"code":  instanceHasNodesCode,
 		})
 		return false, false, false
 	}
 
 	instance.Type, instance.NodeSource = instanceType, source
-	return hasNodes && leavesCluster, !wasDecoupled && instance.IsControlPlaneOnly(), true
+	if err := req.nodeDNSFields.applyTo(instance); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return false, false, false
+	}
+	return leavesNodes, !wasDecoupled && instance.IsControlPlaneOnly(), true
 }
 
 // settleNodes does what a saved instance asks of its nodes. Those of an
@@ -637,7 +694,7 @@ func (h *InstanceHandler) resolveNodeSource(ctx context.Context, instance *model
 	if instance.NodeSource != "" {
 		return
 	}
-	nodes, _ := h.nodeService.ListNodes(ctx, instance.ID)
+	nodes, _ := h.nodeService.StoredNodes(ctx, instance.ID)
 	instance.NodeSource = instance.Source(len(nodes) > 0)
 }
 
@@ -1078,20 +1135,13 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 			health.Status = "Connected"
 		}
 
-		// Cluster health: always for a decoupled instance, and for a standard
-		// one once it carries nodes (a standard cluster).
-		nodes, err := h.nodeService.ListNodes(c.Request.Context(), inst.ID)
+		// Cluster health: always for a decoupled instance or one whose nodes are
+		// found by DNS, and for another once it carries nodes.
+		list, err := h.nodeService.NodesOf(c.Request.Context(), inst)
+		nodes := list.Nodes
 		health.NodeSource = inst.Source(len(nodes) > 0)
-		if err == nil && (len(nodes) > 0 || inst.IsControlPlaneOnly()) {
-			summary := services.SummarizeCluster(nodes, h.nodeStatusCache, inst.ID)
-			health.NodesActiveCount = summary.NodesActiveCount
-			health.NodeDisabledCount = summary.NodeDisabledCount
-			health.NodesHealthy = summary.NodesHealthy
-			health.NodesDegraded = summary.NodesDegraded
-			health.NodesUnreachable = summary.NodesUnreachable
-			health.NodesUnknown = summary.NodesUnknown
-			health.ClusterHealth = summary.ClusterHealth
-			health.ClusterReason = summary.ClusterReason
+		if err == nil && list.IsCluster(inst) {
+			health.SetCluster(list.Summarize(h.nodeStatusCache, inst.ID))
 			// Per-node states for the overview's expandable CP row
 			// (spec v3.0 §6.9): read-only, no URLs, no actions.
 			health.Nodes = services.BuildInstanceNodeHealths(nodes, h.nodeStatusCache, inst.ID)

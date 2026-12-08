@@ -111,7 +111,8 @@ func TestNodeHandler_UpdateAdminAPI(t *testing.T) {
 // TestApplyDeployment — clusters spec §3.3.
 func TestApplyDeployment(t *testing.T) {
 	const std, dec = models.InstanceTypeStandard, models.InstanceTypeDecoupled
-	const none, static = models.NodeSourceNone, models.NodeSourceStatic
+	const none, static, dns = models.NodeSourceNone, models.NodeSourceStatic, models.NodeSourceDNS
+	toDNS := nodeDNSFields{NodeDNS: new("dp.test:9090")}
 	str := func(s string) *string { return &s }
 	for _, tt := range []struct {
 		name         string
@@ -140,6 +141,15 @@ func TestApplyDeployment(t *testing.T) {
 		{"decoupled without a source", dec, static, false, UpdateInstanceRequest{NodeSource: str(none)}, 400, dec, static, false, false},
 		{"an unknown type", std, none, false, UpdateInstanceRequest{Type: str("x")}, 400, std, none, false, false},
 		{"an unknown source", std, none, false, UpdateInstanceRequest{NodeSource: str("x")}, 400, std, none, false, false},
+		{"a gateway to DNS", std, none, false, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS}, 0, std, dns, false, false},
+		{"a cluster to DNS", std, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS}, 409, std, static, false, false},
+		{"a cluster to DNS, confirmed", std, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS, DropStaticNodes: true}, 0, std, dns, true, false},
+		{"decoupled to DNS", dec, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS}, 409, dec, static, false, false},
+		{"decoupled to DNS, confirmed", dec, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS, DropStaticNodes: true}, 0, dec, dns, true, false},
+		{"decoupled by DNS to a standard cluster", dec, dns, false, UpdateInstanceRequest{Type: str(std), nodeDNSFields: toDNS}, 0, std, dns, false, false},
+		{"a standard cluster by DNS to decoupled", std, dns, false, UpdateInstanceRequest{Type: str(dec), nodeDNSFields: toDNS}, 0, dec, dns, false, true},
+		{"DNS to nodes by hand", dec, dns, false, UpdateInstanceRequest{NodeSource: str(static)}, 0, dec, static, false, false},
+		{"DNS to a gateway", std, dns, false, UpdateInstanceRequest{NodeSource: str(none)}, 0, std, none, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			store := newFakeInstanceStore()
@@ -174,6 +184,8 @@ func TestNodeSourceFor(t *testing.T) {
 		{models.InstanceTypeDecoupled, "", models.NodeSourceStatic, false},
 		{models.InstanceTypeDecoupled, "none", "", true},
 		{models.InstanceTypeStandard, "x", "", true},
+		{models.InstanceTypeStandard, "dns", "dns", false},
+		{models.InstanceTypeDecoupled, "dns", "dns", false},
 	} {
 		if got, err := nodeSourceFor(tt.typ, tt.asked); got != tt.want || (err != nil) != tt.bad {
 			t.Errorf("%s, %q: got %q, %v", tt.typ, tt.asked, got, err)

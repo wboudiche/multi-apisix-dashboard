@@ -19,7 +19,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
@@ -44,6 +46,9 @@ const (
 	differentConfigurationCode = "different_configuration"
 	// adminAPINotAllowedCode: a data plane has no Admin API.
 	adminAPINotAllowedCode = "admin_api_not_allowed"
+	// nodesFromDNSCode: the nodes of the instance are found by DNS, and are
+	// not to be edited.
+	nodesFromDNSCode = "nodes_from_dns"
 )
 
 // NodeHandler handles node-related HTTP requests
@@ -58,6 +63,8 @@ type NodeHandler struct {
 	// admin compares the Admin API given to a server with its cluster's (nil
 	// in some tests: it is then left unverified).
 	admin adminComparer
+	// concurrency is how many nodes are tested at once.
+	concurrency int
 }
 
 // adminComparer says whether an Admin API holds a cluster's configuration
@@ -223,6 +230,7 @@ func NewNodeHandler(nodeService *services.NodeService, instanceService instanceG
 		},
 		statusCache: statusCache,
 		poller:      poller,
+		concurrency: max(1, cfg.Node.PollConcurrency),
 	}
 }
 
@@ -232,6 +240,17 @@ func (h *NodeHandler) getValidInstance(c *gin.Context) *models.Instance {
 	instance, err := h.instanceService.GetInstance(c.Request.Context(), instanceID)
 	if err != nil || instance == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Instance not found"})
+		return nil
+	}
+	return instance
+}
+
+// getEditableInstance is getValidInstance for a request that changes nodes:
+// those found by DNS are not to be.
+func (h *NodeHandler) getEditableInstance(c *gin.Context) *models.Instance {
+	instance := h.getValidInstance(c)
+	if instance.NodesFromDNS() {
+		h.handleNodeError(c, services.ErrNodesFromDNS)
 		return nil
 	}
 	return instance
@@ -250,14 +269,14 @@ func (h *NodeHandler) ListNodes(c *gin.Context) {
 		return
 	}
 
-	nodes, err := h.nodeService.ListNodes(c.Request.Context(), instance.ID)
+	list, err := h.nodeService.NodesOf(c.Request.Context(), instance)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	out := make([]nodeWithStatus, 0, len(nodes))
-	for _, n := range nodes {
+	out := make([]nodeWithStatus, 0, len(list.Nodes))
+	for _, n := range list.Nodes {
 		out = append(out, h.withStatus(instance.ID, n))
 	}
 
@@ -272,7 +291,7 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		return
 	}
 
-	instance := h.getValidInstance(c)
+	instance := h.getEditableInstance(c)
 	if instance == nil {
 		return
 	}
@@ -357,7 +376,7 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 		return
 	}
 
-	instance := h.getValidInstance(c)
+	instance := h.getEditableInstance(c)
 	if instance == nil {
 		return
 	}
@@ -434,7 +453,7 @@ func (h *NodeHandler) DeleteNode(c *gin.Context) {
 		return
 	}
 
-	instance := h.getValidInstance(c)
+	instance := h.getEditableInstance(c)
 	if instance == nil {
 		return
 	}
@@ -485,6 +504,61 @@ func (h *NodeHandler) TestNodeConnection(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
+// resolvedNode is an address found by DNS, and whether its Control API answers.
+type resolvedNode struct {
+	Address   string `json:"address"`
+	Reachable bool   `json:"reachable"`
+	Error     string `json:"error,omitempty"`
+}
+
+// ResolveNodes finds the nodes a DNS name would give an instance, before it is
+// saved (clusters spec §5.1). A 200 whatever was found, with the problem in it
+// when nothing was.
+func (h *NodeHandler) ResolveNodes(c *gin.Context) {
+	if middleware.GetRole(c) != models.RoleSuperAdmin {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+	var req nodeDNSFields
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	instance := &models.Instance{NodeSource: models.NodeSourceDNS}
+	if err := req.applyTo(instance); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	ctx := c.Request.Context()
+	list := h.nodeService.DNS().Resolve(ctx, instance)
+	found := make([]resolvedNode, len(list.Nodes))
+	slots := make(chan struct{}, h.concurrency)
+	var wg sync.WaitGroup
+	for i, node := range list.Nodes {
+		if address, err := url.Parse(node.ControlAPIURL); err == nil {
+			found[i].Address = address.Hostname()
+		}
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			// The only error is a disabled node's.
+			result, err := h.nodeService.TestNodeConnection(ctx, node, h.guard)
+			if err != nil {
+				return
+			}
+			found[i].Reachable, found[i].Error = result.Reachable, result.Error
+		})
+	}
+	wg.Wait()
+	c.JSON(http.StatusOK, gin.H{
+		"nodes":    found,
+		"left_out": list.LeftOut,
+		"problem":  list.Problem,
+		"detail":   list.Detail,
+	})
+}
+
 // handleNodeError maps service errors to HTTP responses
 func (h *NodeHandler) handleNodeError(c *gin.Context, err error) {
 	switch {
@@ -521,6 +595,11 @@ func (h *NodeHandler) handleNodeError(c *gin.Context, err error) {
 		})
 	case errors.Is(err, services.ErrAdminAPIInUse):
 		c.JSON(http.StatusConflict, adminAPIInUseBody(err))
+	case errors.Is(err, services.ErrNodesFromDNS):
+		c.JSON(http.StatusConflict, gin.H{
+			"error": err.Error(),
+			"code":  nodesFromDNSCode,
+		})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	}

@@ -16,6 +16,7 @@
 package services
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -25,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/netguard"
 )
 
@@ -182,6 +184,16 @@ func BuildHTTPClient(guard NodeGuard) *http.Client {
 		// Never follow redirects
 		CheckRedirect: noRedirect,
 	}
+}
+
+// nodeClient is BuildHTTPClient for the Control API of a node: its certificate
+// is for the name the node was found from, if it was.
+func nodeClient(guard NodeGuard, node *models.Node) *http.Client {
+	client := BuildHTTPClient(guard)
+	if node.TLSName != "" {
+		client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{ServerName: node.TLSName}
+	}
+	return client
 }
 
 // guardedTransport opens connections the guard allows, and no other: the

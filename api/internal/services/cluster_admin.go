@@ -67,9 +67,10 @@ func NewClusterAdmin(store NodeStore, cfg *config.Config) *ClusterAdmin {
 }
 
 // hasServers says an instance may have other servers to be configured through:
-// the data planes of a decoupled one have no Admin API.
+// the data planes of a decoupled one have no Admin API, and the admin key is
+// never sent to an address found by DNS.
 func hasServers(instance *models.Instance) bool {
-	return instance.ID != "" && !instance.IsControlPlaneOnly() && instance.NodeSource != models.NodeSourceNone
+	return instance.ID != "" && !instance.IsControlPlaneOnly() && !instance.NodesFromDNS() && instance.NodeSource != models.NodeSourceNone
 }
 
 // sameAdminAPI says two addresses are those of one Admin API.
@@ -88,7 +89,7 @@ func (a *ClusterAdmin) targets(ctx context.Context, client *http.Client, instanc
 		return []adminTarget{own}
 	}
 	// Not read is the same as none: its own can be tried whatever happens.
-	nodes, _ := listInstanceNodes(ctx, a.store, instance.ID)
+	nodes, _ := listStoredNodes(ctx, a.store, instance.ID)
 	targets := make([]adminTarget, 0, len(nodes)+1)
 	ownIsDisabled := false
 	for _, node := range slices.Backward(nodes) {

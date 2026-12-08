@@ -73,6 +73,34 @@ type NodePoller struct {
 	// adminDiffers counts, per "instance/node", how many syncs in a row a
 	// server's Admin API gave another configuration than the cluster's.
 	adminDiffers sync.Map
+
+	// dns finds the nodes of the instances that take them from it; nil until
+	// WithDNS, and every node is a stored one then.
+	dns *DNSNodes
+}
+
+// WithDNS has the poller supervise the nodes found by DNS.
+func (p *NodePoller) WithDNS(dns *DNSNodes) *NodePoller {
+	p.dns = dns
+	return p
+}
+
+// listNodes is the nodes of an instance. Those found by DNS are as they were
+// last found, unless ask has them found again.
+func (p *NodePoller) listNodes(ctx context.Context, instanceID string, ask bool) ([]*models.Node, error) {
+	if p.dns != nil {
+		instance, err := p.getInstance(ctx, instanceID)
+		if err != nil {
+			return nil, err
+		}
+		if instance.NodesFromDNS() {
+			if ask {
+				return p.dns.Refresh(ctx, instance).Nodes, nil
+			}
+			return p.dns.Nodes(ctx, instance).Nodes, nil
+		}
+	}
+	return listStoredNodes(ctx, p.store, instanceID)
 }
 
 // adminDifferences is how many differing syncs in a row take a server out of
@@ -264,7 +292,7 @@ func (p *NodePoller) runPollCycle(ctx context.Context, instanceID string) {
 	// Read before the list, so that a node missing from it was deleted: read
 	// after, it could be one created and probed in between.
 	gone := p.cache.GetAllForInstance(instanceID)
-	nodes, err := listInstanceNodes(ctx, p.store, instanceID)
+	nodes, err := p.listNodes(ctx, instanceID, true)
 	if err != nil {
 		log.Printf("[poller] %s: failed to list nodes: %v", instanceID, err)
 		return
@@ -474,7 +502,7 @@ func (p *NodePoller) computeNodeState(controlReachable bool, gatewayState models
 // probeReachability checks if the Control API responds
 func (p *NodePoller) probeReachability(ctx context.Context, node *models.Node) (reachable bool, latencyMs int64, err error) {
 	start := time.Now()
-	client := BuildHTTPClient(p.guard)
+	client := nodeClient(p.guard, node)
 
 	url, err := NodeEndpoint(node.ControlAPIURL, "/v1/healthcheck")
 	if err != nil {
@@ -537,7 +565,7 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 		return
 	}
 
-	nodes, err := listInstanceNodes(ctx, p.store, instanceID)
+	nodes, err := p.listNodes(ctx, instanceID, false)
 	if err != nil {
 		return
 	}
@@ -751,6 +779,9 @@ func (p *NodePoller) forgetInstance(instanceID string) {
 	if p.admin != nil {
 		p.admin.forget(instanceID)
 	}
+	if p.dns != nil {
+		p.dns.forget(instanceID)
+	}
 }
 
 // forgetDrift drops a node's drift counters, for every type, and its Admin
@@ -787,12 +818,12 @@ func (p *NodePoller) fetchControlList(ctx context.Context, node *models.Node, re
 	if err != nil {
 		return nil, err
 	}
-	return p.fetchRevMap(ctx, url)
+	return p.fetchRevMap(ctx, node, url)
 }
 
 // fetchRevMap downloads a resource listing from a node.
-func (p *NodePoller) fetchRevMap(ctx context.Context, url string) (revMap, error) {
-	client := BuildHTTPClient(p.guard)
+func (p *NodePoller) fetchRevMap(ctx context.Context, node *models.Node, url string) (revMap, error) {
+	client := nodeClient(p.guard, node)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -1061,7 +1092,7 @@ func (p *NodePoller) cumulativeConfigState(routes, services, upstreams models.Co
 // informative only: a divergence (expected during a rolling upgrade) never
 // degrades cluster_health (spec v3.0 §3.6).
 func (p *NodePoller) runSchemaCycle(ctx context.Context, instanceID string) {
-	nodes, _ := listInstanceNodes(ctx, p.store, instanceID)
+	nodes, _ := p.listNodes(ctx, instanceID, false)
 
 	var mu sync.Mutex
 	fingerprints := make(map[string]string, len(nodes))
@@ -1116,7 +1147,7 @@ func (p *NodePoller) fetchSchemaFingerprint(ctx context.Context, node *models.No
 	if err != nil {
 		return ""
 	}
-	client := BuildHTTPClient(p.guard)
+	client := nodeClient(p.guard, node)
 
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	resp, err := client.Do(req)

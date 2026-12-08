@@ -76,14 +76,16 @@ type NodeService struct {
 	// poller writes to it too (SetAdminAPIVerified), and must not bring back a
 	// node just deleted, nor undo an edit.
 	records sync.Mutex
+	// dns finds the nodes of the instances that take them from it.
+	dns *DNSNodes
 }
+
+// DNS is what finds the nodes of the instances that take them from DNS.
+func (s *NodeService) DNS() *DNSNodes { return s.dns }
 
 // NewNodeService creates a new node service
 func NewNodeService(etcd *EtcdClient, cfg *config.Config) *NodeService {
-	return &NodeService{
-		store: etcd,
-		cfg:   cfg,
-	}
+	return NewNodeServiceWithStore(etcd, cfg)
 }
 
 // NewNodeServiceWithStore builds a NodeService over any store — the seam the
@@ -92,6 +94,7 @@ func NewNodeServiceWithStore(store NodeStore, cfg *config.Config) *NodeService {
 	return &NodeService{
 		store: store,
 		cfg:   cfg,
+		dns:   NewDNSNodes(cfg),
 	}
 }
 
@@ -115,14 +118,34 @@ func nodeIndexKey(instanceID, kind, value string) string {
 	return fmt.Sprintf("%s__idx_%s/%s", models.KeyPrefixNodes+instanceID+"/", kind, hex.EncodeToString(sum[:]))
 }
 
-// ListNodes returns all nodes for an instance, index keys excluded
+// ListNodes returns all nodes for an instance
 func (s *NodeService) ListNodes(ctx context.Context, instanceID string) ([]*models.Node, error) {
-	return listInstanceNodes(ctx, s.store, instanceID)
+	var instance models.Instance
+	if err := s.store.GetJSON(ctx, models.KeyPrefixInstances+instanceID, &instance); err != nil {
+		return nil, err
+	}
+	instance.ID = instanceID
+	list, err := s.NodesOf(ctx, &instance)
+	return list.Nodes, err
 }
 
-// listInstanceNodes is the one reading of an instance's nodes: what the pages
-// show and what the poller supervises are the same list.
-func listInstanceNodes(ctx context.Context, store NodeStore, instanceID string) ([]*models.Node, error) {
+// NodesOf is the one reading of an instance's nodes: what the pages show and
+// what the poller supervises are the same list.
+func (s *NodeService) NodesOf(ctx context.Context, instance *models.Instance) (NodeList, error) {
+	if instance.NodesFromDNS() {
+		return s.dns.Nodes(ctx, instance), nil
+	}
+	nodes, err := s.StoredNodes(ctx, instance.ID)
+	return NodeList{Nodes: nodes}, err
+}
+
+// StoredNodes returns the nodes of an instance that were entered by hand.
+func (s *NodeService) StoredNodes(ctx context.Context, instanceID string) ([]*models.Node, error) {
+	return listStoredNodes(ctx, s.store, instanceID)
+}
+
+// listStoredNodes returns the stored nodes of an instance, index keys excluded.
+func listStoredNodes(ctx context.Context, store NodeStore, instanceID string) ([]*models.Node, error) {
 	return listNodesUnder(ctx, store, models.KeyPrefixNodes+instanceID+"/")
 }
 
@@ -170,6 +193,23 @@ func nodeListLess(a, b *models.Node) bool {
 
 // GetNode returns a single node by ID
 func (s *NodeService) GetNode(ctx context.Context, instanceID, nodeID string) (*models.Node, error) {
+	var instance models.Instance
+	if err := s.store.GetJSON(ctx, models.KeyPrefixInstances+instanceID, &instance); err != nil {
+		return nil, err
+	}
+	if !instance.NodesFromDNS() {
+		return s.storedNode(ctx, instanceID, nodeID)
+	}
+	for _, node := range s.dns.Nodes(ctx, &instance).Nodes {
+		if node.ID == nodeID {
+			return node, nil
+		}
+	}
+	return nil, ErrNodeNotFound
+}
+
+// storedNode returns a node entered by hand.
+func (s *NodeService) storedNode(ctx context.Context, instanceID, nodeID string) (*models.Node, error) {
 	var node models.Node
 	if err := s.store.GetJSON(ctx, nodeKey(instanceID, nodeID), &node); err != nil {
 		return nil, err
@@ -228,8 +268,12 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 		return err
 	}
 
+	if instance.NodesFromDNS() {
+		return ErrNodesFromDNS
+	}
+
 	// 2. Check node count limit
-	existing, err := s.ListNodes(ctx, instanceID)
+	existing, err := s.StoredNodes(ctx, instanceID)
 	if err != nil {
 		return err
 	}
@@ -308,7 +352,7 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 // nodeConflict reads the node holding a claimed slot to name it in the
 // conflict error.
 func (s *NodeService) nodeConflict(ctx context.Context, instanceID, holderID string, sentinel error) error {
-	holder, err := s.GetNode(ctx, instanceID, holderID)
+	holder, err := s.storedNode(ctx, instanceID, holderID)
 	name := holderID
 	if err == nil && holder != nil {
 		name = holder.Name
@@ -322,7 +366,7 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	defer s.records.Unlock()
 
 	// Get stored node
-	stored, err := s.GetNode(ctx, instanceID, node.ID)
+	stored, err := s.storedNode(ctx, instanceID, node.ID)
 	if err != nil {
 		return err
 	}
@@ -405,7 +449,7 @@ func (s *NodeService) SetAdminAPIVerified(ctx context.Context, instanceID, nodeI
 	s.records.Lock()
 	defer s.records.Unlock()
 
-	node, err := s.GetNode(ctx, instanceID, nodeID)
+	node, err := s.storedNode(ctx, instanceID, nodeID)
 	if errors.Is(err, ErrNodeNotFound) {
 		return nil
 	}
@@ -430,7 +474,7 @@ func (s *NodeService) ForgetVerifiedAdminAPIs(ctx context.Context, instanceID st
 	s.records.Lock()
 	defer s.records.Unlock()
 
-	nodes, err := s.ListNodes(ctx, instanceID)
+	nodes, err := s.StoredNodes(ctx, instanceID)
 	if err != nil {
 		return err
 	}
@@ -503,7 +547,7 @@ func (s *NodeService) DisableNode(ctx context.Context, instanceID, nodeID string
 	s.records.Lock()
 	defer s.records.Unlock()
 
-	node, err := s.GetNode(ctx, instanceID, nodeID)
+	node, err := s.storedNode(ctx, instanceID, nodeID)
 	if err != nil {
 		return err
 	}
@@ -521,7 +565,7 @@ func (s *NodeService) EnableNode(ctx context.Context, instanceID, nodeID string)
 	s.records.Lock()
 	defer s.records.Unlock()
 
-	node, err := s.GetNode(ctx, instanceID, nodeID)
+	node, err := s.storedNode(ctx, instanceID, nodeID)
 	if err != nil {
 		return err
 	}
@@ -539,7 +583,7 @@ func (s *NodeService) DeleteNode(ctx context.Context, instanceID, nodeID string)
 	defer s.records.Unlock()
 
 	// Verify node exists and belongs to instance
-	node, err := s.GetNode(ctx, instanceID, nodeID)
+	node, err := s.storedNode(ctx, instanceID, nodeID)
 	if err != nil {
 		return err
 	}
@@ -588,7 +632,7 @@ func (s *NodeService) TestNodeConnection(ctx context.Context, node *models.Node,
 	}
 
 	// Build HTTP client with security guard
-	client := BuildHTTPClient(guard)
+	client := nodeClient(guard, node)
 
 	// Probe the fixed Control API healthcheck path (paths are rebuilt, never
 	// taken from user input — spec v3.0 §5.4)
