@@ -458,3 +458,41 @@ func TestNodeHandler_CreateNode_LimitReached(t *testing.T) {
 		t.Errorf("expected 409 node_limit_reached, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// ctxProber hands the context of the immediate probe to the test, once the
+// test says the request is over.
+type ctxProber struct {
+	requestDone chan struct{}
+	err         chan error
+}
+
+func (p *ctxProber) ProbeNodeNow(ctx context.Context, _ string, _ *models.Node) {
+	<-p.requestDone
+	p.err <- ctx.Err()
+}
+
+// TestNodeHandler_ImmediateProbeOutlivesRequest: the probe of a new node runs
+// after the response, when the request's context is already cancelled.
+func TestNodeHandler_ImmediateProbeOutlivesRequest(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+	prober := &ctxProber{requestDone: make(chan struct{}), err: make(chan error, 1)}
+	handler.poller = prober
+
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	ctx, cancel := context.WithCancel(context.Background())
+	c.Request = httptest.NewRequest(http.MethodPost, "/instances/inst-1/nodes",
+		strings.NewReader(`{"name":"DP1","control_api_url":"http://dp1:9090"}`)).WithContext(ctx)
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set(middleware.RoleKey, models.RoleSuperAdmin)
+	c.Params = gin.Params{{Key: "id", Value: "inst-1"}}
+
+	handler.CreateNode(c)
+	cancel()
+	close(prober.requestDone)
+
+	if err := <-prober.err; err != nil {
+		t.Fatalf("the probe's context ended with the request: %v", err)
+	}
+}

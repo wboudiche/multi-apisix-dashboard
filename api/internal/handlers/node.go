@@ -219,7 +219,8 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 
 	// Spec v3.0 §5.5: a freshly created node is probed immediately.
 	if h.poller != nil {
-		go h.poller.ProbeNodeNow(c.Request.Context(), instance.ID, &node)
+		// The probe outlives the request, whose context ends with the response.
+		go h.poller.ProbeNodeNow(context.WithoutCancel(c.Request.Context()), instance.ID, &node)
 	}
 
 	// Test connection
@@ -327,7 +328,8 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 	}
 
 	if h.poller != nil && (urlsChanged || reEnabled) {
-		go h.poller.ProbeNodeNow(c.Request.Context(), instance.ID, &node)
+		// The probe outlives the request, whose context ends with the response.
+		go h.poller.ProbeNodeNow(context.WithoutCancel(c.Request.Context()), instance.ID, &node)
 	}
 
 	c.JSON(http.StatusOK, h.withStatus(instance.ID, &node))
