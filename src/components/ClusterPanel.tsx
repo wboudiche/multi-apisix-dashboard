@@ -16,14 +16,17 @@
  */
 import { Alert, Group, Loader, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
 import { hasCluster, type InstanceCluster } from '@/apis/cluster';
+import { deploymentOf } from '@/apis/instances';
 import { ClusterHealthBadge } from '@/components/ClusterHealthBadge';
 import { ClusterNodesTable } from '@/components/ClusterNodesTable';
 import { clusterReasonLabel } from '@/config/cluster-reason';
 import { useClusterQuery } from '@/hooks/useClusterQuery';
 import { usePermission } from '@/hooks/usePermission';
+import { instancesAtom } from '@/stores/instance';
 
 /**
  * The cluster line of one instance: its state, the healthy nodes out of the
@@ -60,8 +63,8 @@ export const ClusterSummaryLine = ({ cluster }: { cluster: InstanceCluster }) =>
  * What every role on an instance may read of its cluster, from
  * GET /instances/:id/cluster (spec v3.1 §6): the cluster line and a table of
  * node states with no address. For an instance with no node it says so, and
- * points the super admin to where nodes are declared; for one whose nodes DNS
- * should have given, it says why it has none.
+ * points the super admin to where those of a cluster are declared; for one
+ * whose nodes DNS should have given, it says why it has none.
  */
 export const ClusterPanel = ({
   instanceId,
@@ -74,6 +77,9 @@ export const ClusterPanel = ({
   const { t } = useTranslation();
   const { isSuperAdmin } = usePermission();
   const { data: cluster, isPending, isError } = useClusterQuery(instanceId);
+  const instance = useAtomValue(instancesAtom).find((i) => i.id === instanceId);
+  // A gateway on its own has none to declare (clusters spec §3.3).
+  const takesNodes = instance !== undefined && deploymentOf(instance) !== 'standard';
 
   if (!instanceId) return null;
   if (isPending) return hideWhenEmpty ? null : <Loader size="sm" />;
@@ -92,7 +98,7 @@ export const ClusterPanel = ({
         <Text size="sm" c="dimmed">
           {t('nodes.cluster.noNodesBody')}
         </Text>
-        {isSuperAdmin && (
+        {isSuperAdmin && takesNodes && (
           <Text size="sm">
             <Link to="/instances">{t('nodes.cluster.manage')}</Link>
           </Text>

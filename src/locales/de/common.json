@@ -1675,6 +1675,7 @@
   "nodes": {
     "title": "Knoten",
     "addNode": "Knoten hinzufügen",
+    "addNodeTo": "Knoten zu {{name}} hinzufügen",
     "editNode": "Knoten bearbeiten",
     "noNodes": "Keine Knoten konfiguriert",
     "noNodesBody": "Fügen Sie Data Plane Knoten hinzu, um deren Zustand und Konfigurationssynchronisierung zu überwachen.",

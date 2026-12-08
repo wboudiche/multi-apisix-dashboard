@@ -17,9 +17,12 @@
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render as rtlRender, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getDefaultStore } from 'jotai';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ClusterNode, InstanceCluster } from '@/apis/cluster';
+import type { Instance } from '@/apis/instances';
+import { instancesAtom } from '@/stores/instance';
 
 import { ClusterPanel } from './ClusterPanel';
 
@@ -85,7 +88,12 @@ const render = (data: InstanceCluster, props: { hideWhenEmpty?: boolean } = {}) 
   );
 };
 
+/** The instance as the header lists it. */
+const register = (kind: Pick<Instance, 'type' | 'node_source'>) =>
+  getDefaultStore().set(instancesAtom, [{ id: 'cp', ...kind } as Instance]);
+
 describe('ClusterPanel', () => {
+  beforeEach(() => register({ type: 'decoupled', node_source: 'static' }));
   afterEach(() => {
     cleanup();
     isSuperAdmin = false;
@@ -111,6 +119,17 @@ describe('ClusterPanel', () => {
     isSuperAdmin = true;
     render(cluster([], { cluster_health: 'absent' }));
     expect(screen.getByRole('link').getAttribute('href')).toBe('/instances');
+  });
+
+  it.each([
+    ['none', 0],
+    ['static', 1],
+  ] as const)('points to where nodes are declared only if it may have some: %s', (source, links) => {
+    isSuperAdmin = true;
+    register({ type: 'standard', node_source: source });
+    render(cluster([], { type: 'standard', cluster_health: 'absent' }));
+    expect(screen.getByTestId('cluster-empty')).toBeTruthy();
+    expect(screen.queryAllByRole('link')).toHaveLength(links);
   });
 
   it.each([true, false])('says why DNS gave no node, hidden when empty: %s', (hideWhenEmpty) => {

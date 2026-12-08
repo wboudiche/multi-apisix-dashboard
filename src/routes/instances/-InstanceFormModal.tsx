@@ -143,6 +143,8 @@ export const InstanceFormModal = ({
     ? (created ?? clusters.find((c) => c.id === target) ?? null)
     : null;
   const joining = cluster !== null;
+  // From the cluster's frame, there is nothing to choose: it is that one.
+  const chosen = clusterId !== undefined && joining;
   const hasNodes = deployment !== 'standard' && !joining;
   const findsNodes = hasNodes && byDNS;
   const founding = inCluster && !joining && !findsNodes;
@@ -323,8 +325,8 @@ export const InstanceFormModal = ({
 
   const title = editing
     ? t('instances.editTitle')
-    : joining
-      ? t('nodes.addNode')
+    : cluster
+      ? t('nodes.addNodeTo', { name: cluster.name })
       : t('instances.addTitle');
 
   const serverFields = (
@@ -522,11 +524,12 @@ export const InstanceFormModal = ({
         }}
       >
         <Stack gap="md" mt="md">
-          {created ? (
+          {created && (
             <Alert variant="light" color="orange" icon={<IconWarning width="16" height="16" />}>
               {t('instances.clusterCreated')}
             </Alert>
-          ) : (
+          )}
+          {!created && !chosen && (
             <Select
               label={t('instances.fieldType')}
               description={t('instances.fieldTypeHint')}
@@ -540,7 +543,7 @@ export const InstanceFormModal = ({
               onChange={(value) => setDeployment((value ?? 'standard') as Deployment)}
             />
           )}
-          {inCluster && !created && clusters.length > 0 && (
+          {inCluster && !created && !chosen && clusters.length > 0 && (
             <Select
               label={t('instances.fieldCluster')}
               description={t('instances.fieldClusterHint')}

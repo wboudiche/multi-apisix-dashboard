@@ -1675,6 +1675,7 @@
   "nodes": {
     "title": "Nodes",
     "addNode": "Add Node",
+    "addNodeTo": "Add a node to {{name}}",
     "editNode": "Edit Node",
     "noNodes": "No nodes configured",
     "noNodesBody": "Add Data Plane nodes to supervise their health and configuration sync.",

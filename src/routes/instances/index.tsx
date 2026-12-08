@@ -500,8 +500,9 @@ const InstancesPage = () => {
           <Table.Tbody>
             {instances.map((instance, index) => {
               const isActive = currentInstanceId === instance.id;
+              const deployment = deploymentOf(instance);
               // Its servers follow it, in one frame with it.
-              const framed = deploymentOf(instance) === 'standardCluster';
+              const framed = deployment === 'standardCluster';
               const servers = health[instance.id]?.nodes ?? [];
               // Nothing follows it: it closes the frame as well.
               const frameEnds = framed && nodesFromDNS(instance) && servers.length === 0;
@@ -585,17 +586,21 @@ const InstancesPage = () => {
                   </Table.Td>
                   <Table.Td className="sticky-actions" style={{ textAlign: 'right' }}>
                     <Group gap="xs" justify="flex-end" wrap="nowrap">
-                      <Tooltip label={t('nodes.instance.manageNodes')}>
-                        <RouteActionIconBtn
-                          variant="light"
-                          color="grape"
-                          aria-label={t('nodes.instance.manageNodes')}
-                          to="/instances/$id/nodes"
-                          params={{ id: instance.id }}
-                        >
-                          <IconLan width="18" height="18" />
-                        </RouteActionIconBtn>
-                      </Tooltip>
+                      {/* A gateway on its own has no nodes: a first one would
+                          make it a cluster without a word (clusters spec §3.3). */}
+                      {deployment !== 'standard' && (
+                        <Tooltip label={t('nodes.instance.manageNodes')}>
+                          <RouteActionIconBtn
+                            variant="light"
+                            color="grape"
+                            aria-label={t('nodes.instance.manageNodes')}
+                            to="/instances/$id/nodes"
+                            params={{ id: instance.id }}
+                          >
+                            <IconLan width="18" height="18" />
+                          </RouteActionIconBtn>
+                        </Tooltip>
+                      )}
                       <Tooltip label={t('instances.actionTest')}>
                         <ActionIcon
                           variant="light"

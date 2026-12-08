@@ -70,7 +70,7 @@ Il n'y a pas de case « Kubernetes » : la seule différence est de saisir les s
 
 - La première ligne du cadre est le cluster, avec ses boutons d'aujourd'hui. Il n'a qu'un bouton « Active Manager » : modifier un serveur, c'est modifier tout le cluster.
 - Dessous, une ligne par serveur : son nom, son Admin API et si elle répond, son état, sa synchronisation. Un serveur désactivé est grisé.
-- **+ Add Node** ajoute un serveur. Cette ligne n'existe pas quand les serveurs viennent du DNS.
+- **+ Add Node** ajoute un serveur à ce cluster : le formulaire ne demande ni le type ni le cluster. Cette ligne n'existe pas quand les serveurs viennent du DNS.
 - Un cluster sans serveur garde son cadre : le type est déclaré, il ne dépend plus du nombre de nœuds.
 - La liste se met à jour toutes les 30 secondes.
 
@@ -98,7 +98,7 @@ Si le cluster est créé mais pas son premier serveur (nom refusé, par exemple)
 
 | Action | Règle |
 |---|---|
-| Instance standard → cluster standard | Possible à tout moment, en changeant le type ou en ajoutant un premier nœud |
+| Instance standard → cluster standard | Possible à tout moment, en changeant le type. « Manage nodes » n'est pas proposé sur une instance standard, qui n'a pas de nœuds : en ajouter un en ferait un cluster sans prévenir |
 | Cluster découplé → standard | Refusé tant qu'il a des nœuds, comme aujourd'hui |
 | Serveurs à la main → DNS, ou retour à une instance seule | Supprime du dashboard les serveurs déclarés, après confirmation |
 | Supprimer le serveur dont l'Admin API est celle du cluster | La confirmation prévient qu'il faut en donner une autre au cluster |

@@ -1677,6 +1677,7 @@
   "nodes": {
     "title": "Nodos",
     "addNode": "Agregar Nodo",
+    "addNodeTo": "Agregar un nodo a {{name}}",
     "editNode": "Editar Nodo",
     "noNodes": "No hay nodos configurados",
     "noNodesBody": "Agregue nodos del Plano de Datos para supervisar su salud y sincronización de configuración.",
