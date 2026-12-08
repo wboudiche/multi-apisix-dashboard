@@ -927,6 +927,8 @@
         "latency": "Latenz",
         "bodyPreview": "Antwortvorschau",
         "error": "Fehler",
+        "errorTimeout": "Der Knoten hat zu lange für die Antwort gebraucht.",
+        "errorUnreachable": "Der Knoten war nicht erreichbar, oder seine Antwort wurde abgebrochen.",
         "skipped": "Übersprungen",
         "divergence": "Divergenz erkannt",
         "divergenceDetails": "Antwortstatuscodes unterscheiden sich zwischen Knoten — dies kann auf ein Konfigurationsproblem hinweisen.",

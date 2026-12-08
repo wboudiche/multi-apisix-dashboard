@@ -32,7 +32,10 @@ export type RouteTestResultItem = {
   headers: Record<string, string>;
   body: string;
   duration_ms: number;
+  /** The error itself. On a node it quotes its address: the super admin's only. */
   error?: string;
+  /** Why there was no answer, for every role. */
+  error_code?: string;
   skipped_reason?: string;
 };
 

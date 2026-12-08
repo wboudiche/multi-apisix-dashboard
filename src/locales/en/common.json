@@ -333,6 +333,8 @@
         "latency": "Latency",
         "bodyPreview": "Response Preview",
         "error": "Error",
+        "errorTimeout": "The node took too long to answer.",
+        "errorUnreachable": "The node could not be reached, or its answer was cut short.",
         "skipped": "Skipped",
         "divergence": "Divergence detected",
         "divergenceDetails": "Response status codes differ across nodes — this may indicate a config propagation issue.",

@@ -386,6 +386,7 @@ func (h *RouteTestHandler) testRouteTargeted(c *gin.Context, instance *models.In
 	}
 
 	// For node target, validate node exists and is enabled BEFORE other checks
+	var targetNode *models.Node
 	if req.Target.Type == "node" {
 		if req.Target.NodeID == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "node_id is required when target type is node"})
@@ -401,6 +402,8 @@ func (h *RouteTestHandler) testRouteTargeted(c *gin.Context, instance *models.In
 			})
 			return
 		}
+
+		targetNode = node
 
 		// Check if node is enabled - 409 as per spec
 		if !node.Enabled {
@@ -527,8 +530,50 @@ func (h *RouteTestHandler) testRouteTargeted(c *gin.Context, instance *models.In
 		return
 	}
 
+	// The address of a node is the super admin's to read.
+	if targetNode != nil && middleware.GetRole(c) != models.RoleSuperAdmin {
+		for i := range results {
+			hideNodeAddress(&results[i], targetNode)
+		}
+	}
+
 	c.JSON(http.StatusOK, models.RouteTestResponse{Results: results})
 }
+
+// hideNodeAddress takes a node's address out of the result of a test on it:
+// the error, which quotes it, leaving its code, and a redirect to the host the
+// request named, which is the node's own.
+func hideNodeAddress(result *models.RouteTestResult, node *models.Node) {
+	if result.Error != "" && result.ErrorCode == "" {
+		result.ErrorCode = models.RouteTestErrorUnreachable
+	}
+	result.Error = ""
+
+	location, err := url.Parse(result.Headers["Location"])
+	if err != nil {
+		delete(result.Headers, "Location")
+		return
+	}
+	gateway, err := url.Parse(node.GatewayURL)
+	if location.Host != "" && (err != nil || strings.EqualFold(location.Hostname(), gateway.Hostname())) {
+		location.Scheme, location.Host = "", ""
+		result.Headers["Location"] = location.String()
+	}
+}
+
+// routeTestErrorCode says why a request got no answer, without its address.
+func routeTestErrorCode(err error) string {
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		return models.RouteTestErrorTimeout
+	}
+	return models.RouteTestErrorUnreachable
+}
+
+// maxRouteTestBody is how much of an answer a targeted test keeps. The page
+// previews a hundred characters of it, and a test on all nodes holds one
+// answer per node.
+const maxRouteTestBody = 1 << 20 // 1 MiB
 
 // testRouteOnInstance tests the route against the instance gateway
 func (h *RouteTestHandler) testRouteOnInstance(ctx context.Context, instance *models.Instance, req *TestRouteRequest, parsedPath *url.URL) []models.RouteTestResult {
@@ -700,18 +745,20 @@ func (h *RouteTestHandler) executeRouteTest(ctx context.Context, gatewayURL stri
 		return models.RouteTestResult{
 			DurationMs: durationMs,
 			Error:      fmt.Sprintf("request failed: %v", err),
+			ErrorCode:  routeTestErrorCode(err),
 		}
 	}
 	defer resp.Body.Close()
 
 	// Read response body
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxRouteTestBody))
 	if err != nil {
 		return models.RouteTestResult{
 			Status:     resp.StatusCode,
 			StatusText: http.StatusText(resp.StatusCode),
 			DurationMs: durationMs,
 			Error:      fmt.Sprintf("failed to read response body: %v", err),
+			ErrorCode:  routeTestErrorCode(err),
 		}
 	}
 

@@ -185,4 +185,25 @@ describe('RouteTestResults', () => {
     const { container } = render(<RouteTestResults results={errorResults} />);
     expect(container.textContent).toContain('Connection timeout');
   });
+
+  it('says why a node did not answer to those its address is kept from', () => {
+    const failed = { ...mockResults[0], status: 0, body: '' };
+    const { container } = render(
+      <RouteTestResults
+        results={[
+          { ...failed, error_code: 'timeout' },
+          { ...failed, error_code: 'unreachable' },
+          { ...failed, error_code: 'a code from a newer backend' },
+          { ...failed, error_code: 'unreachable', error: 'dial tcp: refused' },
+        ]}
+      />
+    );
+    const shown = [...container.querySelectorAll('tbody tr td:last-child')].map((td) => td.textContent);
+    expect(shown).toEqual([
+      'form.routeTest.results.errorTimeout',
+      'form.routeTest.results.errorUnreachable',
+      'form.routeTest.results.errorUnreachable',
+      'dial tcp: refused',
+    ]);
+  });
 });

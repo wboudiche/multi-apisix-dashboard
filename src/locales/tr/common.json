@@ -927,6 +927,8 @@
         "latency": "Gecikme",
         "bodyPreview": "Yanıt Önizlemesi",
         "error": "Hata",
+        "errorTimeout": "Düğümün yanıt vermesi çok uzun sürdü.",
+        "errorUnreachable": "Düğüme ulaşılamadı veya yanıtı yarıda kesildi.",
         "skipped": "Atlandı",
         "divergence": "Farklılık tespit edildi",
         "divergenceDetails": "Yanıt durum kodları düğümler arasında farklılık gösteriyor — bu bir yapılandırma yayılma sorununu gösterebilir.",

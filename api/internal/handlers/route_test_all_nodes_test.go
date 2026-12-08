@@ -16,10 +16,13 @@
 package handlers
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
@@ -137,5 +140,85 @@ func TestRouteTest_OneNodeWithoutGateway(t *testing.T) {
 	}
 	if rec := run("ghost"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), models.ErrorCodeNodeNotFound) {
 		t.Errorf("want 404 %s, got %d %s", models.ErrorCodeNodeNotFound, rec.Code, rec.Body.String())
+	}
+}
+
+// TestRouteTest_NodeAddressIsTheSuperAdmins: whoever else tests a route on a
+// node reads its name and why it failed, never its address.
+func TestRouteTest_NodeAddressIsTheSuperAdmins(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	stopped := httptest.NewServer(http.NotFoundHandler())
+	stopped.Close()
+	hung := newMockGateway(t, http.StatusOK, "", 1500*time.Millisecond)
+	cut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.Write([]byte("short"))
+	}))
+	t.Cleanup(cut.Close)
+	redirects := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://"+r.Host+"/elsewhere?a=b")
+		w.WriteHeader(http.StatusMovedPermanently)
+	}))
+	t.Cleanup(redirects.Close)
+
+	admin := newMockAdminAPI(t, map[string]apisixRoute{"route1": {URI: "/test"}})
+	instance := &models.Instance{ID: "instance1", AdminAPIURL: admin.URL}
+
+	for _, tt := range []struct {
+		name, gateway, code, location string
+	}{
+		{"stopped", stopped.URL, models.RouteTestErrorUnreachable, ""},
+		{"hung", hung.URL, models.RouteTestErrorTimeout, ""},
+		{"cut short", cut.URL, models.RouteTestErrorUnreachable, ""},
+		{"unreadable address", "http://127.0.0.1:%zz", models.RouteTestErrorUnreachable, ""},
+		{"redirecting", redirects.URL, "", "/elsewhere?a=b"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			node := &models.Node{ID: "node1", InstanceID: "instance1", Name: "N1", Enabled: true, GatewayURL: tt.gateway}
+			handler := newTestHandler(
+				&mockOwnerReader{owners: map[string]string{"instance1:routes:route1": "team-a"}},
+				&mockNodeReader{nodes: map[string]*models.Node{"instance1:node1": node}},
+				&mockConfigReader{pollTimeout: 1})
+			handler.clientBuilder = &realClientBuilder{}
+			run := func(role string) (models.RouteTestResult, string) {
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Request = httptest.NewRequest(http.MethodPost, "/test-route", nil)
+				c.Set(middleware.RoleKey, role)
+				c.Set(middleware.UserInstanceKey, &models.UserInstance{Role: role, TeamIDs: []string{"team-a"}})
+				handler.testRouteTargeted(c, instance, &TestRouteRequest{
+					RouteID: "route1", Method: http.MethodGet, Path: "/test",
+					Target: &models.RouteTestTarget{Type: "node", NodeID: "node1"},
+				})
+				var body models.RouteTestResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || len(body.Results) != 1 {
+					t.Fatalf("role %s: want one result, got %d %s", role, rec.Code, rec.Body.String())
+				}
+				return body.Results[0], rec.Body.String()
+			}
+
+			for _, role := range []string{models.RoleDeveloper, models.RoleInstanceAdmin} {
+				result, body := run(role)
+				if strings.Contains(body, "127.0.0.1") {
+					t.Errorf("role %s reads the node's address: %s", role, body)
+				}
+				if result.ErrorCode != tt.code || result.Headers["Location"] != tt.location || result.NodeName != "N1" {
+					t.Errorf("role %s: got %s", role, body)
+				}
+			}
+			if result, body := run(models.RoleSuperAdmin); !strings.Contains(body, "127.0.0.1") && result.Error == "" {
+				t.Errorf("the super admin must read the detail, got %s", body)
+			}
+		})
+	}
+}
+
+// TestRouteTest_AnswerIsBounded: an answer is kept up to a limit.
+func TestRouteTest_AnswerIsBounded(t *testing.T) {
+	gw := newMockGateway(t, http.StatusOK, strings.Repeat("x", maxRouteTestBody+10), 0)
+	result := newTestHandler(&mockOwnerReader{}, &mockNodeReader{}, &mockConfigReader{}).
+		executeRouteTest(context.Background(), gw.URL, &TestRouteRequest{Method: http.MethodGet}, mustParsePath("/test"))
+	if result.Error != "" || len(result.Body) != maxRouteTestBody {
+		t.Errorf("want %d bytes, got %d, error %q", maxRouteTestBody, len(result.Body), result.Error)
 	}
 }
