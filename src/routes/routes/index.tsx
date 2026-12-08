@@ -42,7 +42,7 @@ import { useTranslation } from 'react-i18next';
 
 import { getRouteListQueryOptions, useRouteList } from '@/apis/hooks';
 import { teamsQueryOptions } from '@/apis/queries';
-import { RouteAnchor, RouteLinkBtn } from '@/components/Btn';
+import { RouteAnchor, RouteLink } from '@/components/Btn';
 import { BatchDeleteBtn } from '@/components/page/BatchDeleteBtn';
 import { DeleteResourceBtn } from '@/components/page/DeleteResourceBtn';
 import { ImportRoutesModal } from '@/components/page/ImportRoutesModal';
@@ -53,7 +53,7 @@ import { RawJsonDrawer } from '@/components/page/RawJsonDrawer';
 import type { RouteFilters } from '@/components/page/RoutesFilterBar';
 import { RoutesFilterBar } from '@/components/page/RoutesFilterBar';
 import { RouteTestDrawer } from '@/components/page/RouteTestDrawer';
-import { ToAddPageBtn } from '@/components/page/ToAddPageBtn';
+import { ToDetailPageBtn } from '@/components/page/ToAddPageBtn';
 import { API_ROUTES } from '@/config/constant';
 import { queryClient } from '@/config/global';
 import { req } from '@/config/req';
@@ -70,17 +70,22 @@ import { downloadOpenAPI, routesToOpenAPI } from '@/utils/openapi-export';
 import { ownerOf } from '@/utils/owner';
 import { extractSoapAction } from '@/utils/soap-route';
 import { isResourceEnabled } from '@/utils/status';
-import { proxyFailureText } from '@/utils/team-refusal';
+import { useOverflowX } from '@/utils/useOverflowX';
+import { usePaginationControlProps } from '@/utils/usePaginationControlProps';
 import { useSearchParams } from '@/utils/useSearchParams';
 import type { ListPageKeys } from '@/utils/useTablePagination';
-import IconArrowDropDown from '~icons/material-symbols/arrow-drop-down';
+import IconPlus from '~icons/material-symbols/add';
+import IconOffline from '~icons/material-symbols/cloud-off-outline';
 import IconCode from '~icons/material-symbols/code';
 import IconCopy from '~icons/material-symbols/content-copy-outline';
 import IconDelete from '~icons/material-symbols/delete-outline';
 import IconExport from '~icons/material-symbols/download';
+import IconMoreHoriz from '~icons/material-symbols/more-horiz';
 import IconPlayArrow from '~icons/material-symbols/play-arrow';
+import IconPublish from '~icons/material-symbols/publish';
 import IconRefresh from '~icons/material-symbols/refresh';
 import IconSettings from '~icons/material-symbols/settings-outline';
+import IconTune from '~icons/material-symbols/tune';
 import IconUpload from '~icons/material-symbols/upload';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -98,11 +103,27 @@ export type RouteListProps = {
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+// The widths a column keeps between: room enough to read, no more than a
+// long value needs to be told apart. Past the most, a badge ends in an
+// ellipsis and shows the whole on hover; minWidth 0 lets it, against the
+// table cells' max-content rule.
+const PATH_BADGE = { maxWidth: 280, minWidth: 0 };
+// Text past its maximum wraps, inside a word when it has to: a generated
+// name, an id, a list of hosts.
+const WRAP = { overflowWrap: 'break-word' } as const;
+const LABEL_BADGE = { maxWidth: 240, minWidth: 0 };
+const TEAM_BADGE = { maxWidth: 200, minWidth: 0 };
+const NAME_CELL = { minWidth: 160 };
+const PATH_CELL = { minWidth: 140 };
+const LABEL_CELL = { minWidth: 160 };
+const TEAM_CELL = { minWidth: 120 };
+
 export const RouteList = (props: RouteListProps) => {
   const { routeKey, data, isLoading, refetch, setParams, visibleColumns, listKey } = props;
   const { params: rawParams } = useSearchParams(routeKey);
   const params = rawParams as { page?: number; page_size?: number };
   const { t } = useTranslation();
+  const paginationControlProps = usePaginationControlProps();
   const { isAdmin, canCreate, canWriteResource, canWriteOwner } = usePermission();
   const [currentInstanceId] = useAtom(currentInstanceIdAtom);
   const [jsonDrawerOpen, setJsonDrawerOpen] = useState(false);
@@ -274,29 +295,12 @@ export const RouteList = (props: RouteListProps) => {
     }
   }, [jsonDrawerData, t, refetch]);
 
+  // Whether the table scrolls: its pinned actions are set off only then.
+  const [scrollRef, overflowing] = useOverflowX<HTMLDivElement>();
+  // A duplicate opens the quick route page on the route's settings. It used
+  // to post an identical copy at once, published, answering on the
+  // original's path beside it before anyone chose where it should go.
   const navigate = useNavigate();
-  const handleDuplicate = useCallback(async (record: Record<string, unknown>) => {
-    try {
-      const body = { ...record };
-      delete body.id;
-      delete body.create_time;
-      delete body.update_time;
-      body.name = `${record.name || ''} (copy)`;
-      const res = await req.post(API_ROUTES, body);
-      const newId = res.data?.value?.id;
-      if (newId) {
-        await navigate({ to: '/routes/detail/$id', params: { id: newId } });
-      }
-    } catch (err: unknown) {
-      notifications.show({
-        // The sentence first, the reason under it: axios fills `message` on
-        // every network failure, so a fallback behind it was never read.
-        title: t('routes.list.duplicateFailed'),
-        message: proxyFailureText(err),
-        color: 'red',
-      });
-    }
-  }, [navigate, t]);
 
   /**
    * Publishes a route, or takes it offline.
@@ -353,7 +357,7 @@ export const RouteList = (props: RouteListProps) => {
   return (
     <Paper className="Card-root" p={0}>
       {someSelected && (
-        <Group justify="space-between" px="lg" py="xs" style={{ background: 'var(--mantine-color-blue-0, #e7f5ff)', borderBottom: '1px solid #eee' }}>
+        <Group justify="space-between" px="lg" py="xs" style={{ background: 'var(--mantine-color-blue-light)', borderBottom: '1px solid var(--border-light)' }}>
           <Text size="sm" fw={500}>{t('form.json.selectedCount', { count: selectedIds.length })}</Text>
           <Group gap="xs">
             <BatchDeleteBtn
@@ -377,6 +381,10 @@ export const RouteList = (props: RouteListProps) => {
         </Group>
       )}
       <ListWarningBanner warning={shownWarning} />
+      {/* Scrolled rather than clipped: with every column shown the table is
+          wider than the card, whose overflow is hidden, and the actions at its
+          end went out of reach. The actions column stays in view (sticky-actions). */}
+      <Table.ScrollContainer ref={scrollRef} data-overflowing={overflowing} minWidth={0} type="native">
       <Table horizontalSpacing="lg" verticalSpacing="md">
         <Table.Thead>
           <Table.Tr>
@@ -386,18 +394,21 @@ export const RouteList = (props: RouteListProps) => {
             {isVisible('host') && <Table.Th>{t('routes.list.headerHost')}</Table.Th>}
             {isVisible('path') && <Table.Th>{t('routes.list.headerPath')}</Table.Th>}
             {isVisible('upstream') && (
-              <Table.Th style={{ background: 'var(--mantine-color-blue-0)' }}>
+              <Table.Th style={{ background: 'var(--mantine-color-blue-light)' }}>
                 {t('routes.list.columnUpstream')}
               </Table.Th>
             )}
             {isVisible('desc') && <Table.Th>{t('routes.list.headerDescription')}</Table.Th>}
-            {isVisible('label') && <Table.Th>{t('routes.list.headerLabels')}</Table.Th>}
             {isVisible('version') && <Table.Th>{t('routes.list.headerVersion')}</Table.Th>}
+            {/* What a route is and where it stands first; labels, plugins and
+                the team after, where the table scrolls when the page is
+                narrow. */}
             {isVisible('status') && <Table.Th>{t('routes.list.headerStatus')}</Table.Th>}
             {isVisible('update_time') && <Table.Th>{t('routes.list.headerUpdateTime')}</Table.Th>}
+            {isVisible('label') && <Table.Th>{t('routes.list.headerLabels')}</Table.Th>}
             {isVisible('plugin') && <Table.Th>{t('routes.list.headerPlugin')}</Table.Th>}
             {isVisible('team') && <Table.Th>{t('routes.list.headerTeam')}</Table.Th>}
-            {isVisible('operation') && <Table.Th style={{ width: 1, whiteSpace: 'nowrap' }}>{t('routes.list.headerOperation')}</Table.Th>}
+            {isVisible('operation') && <Table.Th className="sticky-actions" style={{ width: 1, whiteSpace: 'nowrap' }}>{t('routes.list.headerOperation')}</Table.Th>}
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -405,6 +416,9 @@ export const RouteList = (props: RouteListProps) => {
           {data?.list.map((record: any, index: number) => {
             const writable =
               canWriteResource('routes') && canWriteOwner(ownerOf(record.value));
+            const teamLabel = record.value.__team_id
+              ? teamMap.get(record.value.__team_id) || record.value.__team_id
+              : '';
             return (
             <Table.Tr key={record.value.id} className={`stagger-${(index % 5) + 1}`}>
               <Table.Td>
@@ -422,9 +436,12 @@ export const RouteList = (props: RouteListProps) => {
                 />
               </Table.Td>
               {isVisible('name') && (
-                <Table.Td>
+                <Table.Td style={NAME_CELL}>
                   {record.value.name ? (
-                    <Text fw={600} size="sm">
+                    // Wrapped at a width, not as wide as the longest name: a
+                    // generated name 40 characters long took the room of the
+                    // columns the actions then covered.
+                    <Text fw={600} size="sm" maw={280} style={WRAP}>
                       {record.value.name}
                     </Text>
                   ) : (
@@ -432,7 +449,7 @@ export const RouteList = (props: RouteListProps) => {
                     // guarantee nothing if it rendered a dash for the routes
                     // that have none, so fall back to the id — always present,
                     // and styled like the ID column so it does not read as one.
-                    <Text size="xs" ff="monospace" c="dimmed">
+                    <Text size="xs" ff="monospace" c="dimmed" maw={280} style={WRAP}>
                       {record.value.id}
                     </Text>
                   )}
@@ -440,7 +457,7 @@ export const RouteList = (props: RouteListProps) => {
               )}
               {isVisible('id') && (
                 <Table.Td>
-                  <Text size="xs" ff="monospace" c="dimmed">
+                  <Text size="xs" ff="monospace" c="dimmed" maw={280} style={WRAP}>
                     {record.value.id}
                   </Text>
                 </Table.Td>
@@ -448,24 +465,26 @@ export const RouteList = (props: RouteListProps) => {
               {isVisible('host') && (
                 <Table.Td>
                   {record.value.host ? (
-                    <Text size="sm">{record.value.host}</Text>
+                    <Text size="sm" maw={280} style={WRAP}>{record.value.host}</Text>
                   ) : record.value.hosts && record.value.hosts.length > 0 ? (
-                    <Text size="sm">{record.value.hosts.join(', ')}</Text>
+                    <Text size="sm" maw={280} style={WRAP}>{record.value.hosts.join(', ')}</Text>
                   ) : (
                     <Text size="sm" c="dimmed">-</Text>
                   )}
                 </Table.Td>
               )}
               {isVisible('path') && (
-                <Table.Td>
+                <Table.Td style={PATH_CELL}>
                   {record.value.uri ? (
-                    <Badge variant="light" color="blue" radius="sm" ff="monospace">
+                    // A long path ends in an ellipsis at a width and reads
+                    // whole on hover; a short one, the usual, is unchanged.
+                    <Badge variant="light" color="blue" radius="sm" ff="monospace" tt="none" title={record.value.uri} style={PATH_BADGE}>
                       {record.value.uri}
                     </Badge>
                   ) : record.value.uris && record.value.uris.length > 0 ? (
                     <Group gap={4}>
                       {record.value.uris.map((uri: string, i: number) => (
-                        <Badge key={i} variant="light" color="blue" radius="sm" ff="monospace">
+                        <Badge key={i} variant="light" color="blue" radius="sm" ff="monospace" tt="none" title={uri} style={PATH_BADGE}>
                           {uri}
                         </Badge>
                       ))}
@@ -476,7 +495,7 @@ export const RouteList = (props: RouteListProps) => {
                 </Table.Td>
               )}
               {isVisible('upstream') && (
-                <Table.Td style={{ background: 'var(--mantine-color-blue-0)' }}>
+                <Table.Td style={{ background: 'var(--mantine-color-blue-light)' }}>
                   {(() => {
                     // What the proxy resolved for this row: the upstream it
                     // reaches, as a string whatever JSON type the id was
@@ -521,21 +540,6 @@ export const RouteList = (props: RouteListProps) => {
                   </Text>
                 </Table.Td>
               )}
-              {isVisible('label') && (
-                <Table.Td>
-                  {record.value.labels && Object.keys(record.value.labels).length > 0 ? (
-                    <Group gap={4}>
-                      {Object.entries(record.value.labels).map(([key, value]) => (
-                        <Badge key={key} variant="dot" size="sm" color="gray">
-                          {key}:{value as string}
-                        </Badge>
-                      ))}
-                    </Group>
-                  ) : (
-                    <Text size="sm" c="dimmed">-</Text>
-                  )}
-                </Table.Td>
-              )}
               {isVisible('version') && (
                 <Table.Td>
                   <Text size="sm" c="dimmed">-</Text>
@@ -557,12 +561,27 @@ export const RouteList = (props: RouteListProps) => {
                   </Text>
                 </Table.Td>
               )}
+              {isVisible('label') && (
+                <Table.Td style={LABEL_CELL}>
+                  {record.value.labels && Object.keys(record.value.labels).length > 0 ? (
+                    <Group gap={4}>
+                      {Object.entries(record.value.labels).map(([key, value]) => (
+                        <Badge key={key} variant="dot" size="sm" color="gray" tt="none" title={`${key}:${value as string}`} style={LABEL_BADGE}>
+                          {key}:{value as string}
+                        </Badge>
+                      ))}
+                    </Group>
+                  ) : (
+                    <Text size="sm" c="dimmed">-</Text>
+                  )}
+                </Table.Td>
+              )}
               {isVisible('plugin') && (
                 <Table.Td>
                   {record.value.plugins && Object.keys(record.value.plugins).length > 0 ? (
                     <Group gap={4}>
                       {Object.keys(record.value.plugins).map((pluginName) => (
-                        <Badge key={pluginName} variant="light" size="sm" color="blue">
+                        <Badge key={pluginName} variant="light" size="sm" color="blue" tt="none">
                           {pluginName}
                         </Badge>
                       ))}
@@ -573,10 +592,10 @@ export const RouteList = (props: RouteListProps) => {
                 </Table.Td>
               )}
               {isVisible('team') && (
-                <Table.Td>
+                <Table.Td style={TEAM_CELL}>
                   {record.value.__team_id ? (
-                    <Badge variant="light" color="teal" size="sm">
-                      {teamMap.get(record.value.__team_id) || record.value.__team_id}
+                    <Badge variant="light" color="teal" size="sm" title={teamLabel} style={TEAM_BADGE}>
+                      {teamLabel}
                     </Badge>
                   ) : (
                     <Text size="xs" c="dimmed" fs="italic">{t('noData')}</Text>
@@ -584,54 +603,50 @@ export const RouteList = (props: RouteListProps) => {
                 </Table.Td>
               )}
               {isVisible('operation') && (
-                <Table.Td>
+                <Table.Td className="sticky-actions">
                   <Group gap={8} wrap="nowrap">
-                    {canWriteOwner(ownerOf(record.value)) && (
-                      <Button
-                        size="xs"
-                        color={isResourceEnabled(record.value.status) ? 'orange' : 'green'}
-                        variant="filled"
-                        radius="sm"
-                        styles={{ root: { padding: '0 12px' } }}
-                        onClick={() =>
-                          handleSetStatus(
-                            record.value.id,
-                            isResourceEnabled(record.value.status) ? 0 : 1
-                          )
-                        }
-                      >
-                        {t(
-                          isResourceEnabled(record.value.status)
-                            ? 'routes.list.actionOffline'
-                            : 'routes.list.actionPublish'
-                        )}
-                      </Button>
-                    )}
-                    {/* The same link either way - the detail page is where a
-                        route is read as well as edited - but named and weighted
-                        for what the account may actually do there. "Configure",
-                        in the primary blue, promised an edit that every field
-                        would refuse to save and the proxy would answer 403 to
-                        (#188). Light rather than the neutral default: this is
-                        still the row's primary action for a viewer, and the
-                        default variant is what the "More" button beside it
-                        wears. */}
-                    <RouteLinkBtn
+                    {/* Configure, or View for an account that may only read
+                        it (#188): the row's primary action either way. */}
+                    <ToDetailPageBtn
+                      mode="button"
+                      size="xs"
+                      resource="routes"
+                      allowed={canWriteOwner(ownerOf(record.value))}
                       to="/routes/detail/$id"
                       params={{ id: record.value.id }}
-                      size="xs"
-                      color="blue"
-                      variant={writable ? 'filled' : 'light'}
-                      radius="sm"
-                      styles={{ root: { padding: '0 12px' } }}
-                    >
-                      {t(writable ? 'form.btn.configure' : 'form.btn.view')}
-                    </RouteLinkBtn>
-                    <Menu shadow="md" width={160}>
+                    />
+                    {/* Configure and one menu: the status toggle beside them
+                        made the pinned column 300px wide, over five columns
+                        of the table. The Status column says which it is. */}
+                    <Menu shadow="md" width={180} position="bottom-end">
                       <Menu.Target>
-                        <Button size="xs" variant="default" radius="sm" rightSection={<IconArrowDropDown width="14" height="14" />}>{t('routes.list.actionMore')}</Button>
+                        <ActionIcon variant="default" size="md" aria-label={t('routes.list.actionMore')}>
+                          <IconMoreHoriz width="18" height="18" />
+                        </ActionIcon>
                       </Menu.Target>
                       <Menu.Dropdown>
+                        {/* Writes, offered as the route test is: to those who
+                            may write routes and this one's team. */}
+                        {writable && (<>
+                          <Menu.Item
+                            leftSection={
+                              isResourceEnabled(record.value.status)
+                                ? <IconOffline width="14" height="14" />
+                                : <IconPublish width="14" height="14" />
+                            }
+                            color={isResourceEnabled(record.value.status) ? 'orange' : 'green'}
+                            onClick={() =>
+                              handleSetStatus(record.value.id, isResourceEnabled(record.value.status) ? 0 : 1)
+                            }
+                          >
+                            {t(
+                              isResourceEnabled(record.value.status)
+                                ? 'routes.list.actionOffline'
+                                : 'routes.list.actionPublish'
+                            )}
+                          </Menu.Item>
+                          <Menu.Divider />
+                        </>)}
                         {/* The backend keeps the route test for those who can
                             write routes on the instance: it sends a request
                             of any method through the gateway (#307). */}
@@ -660,18 +675,18 @@ export const RouteList = (props: RouteListProps) => {
                         {canCreate && (
                           <Menu.Item
                             leftSection={<IconCopy width="14" height="14" />}
-                            onClick={() => handleDuplicate(record.value)}
+                            onClick={() => void navigate({ to: '/routes/quick', search: { from: record.value.id } })}
                           >
                             {t('form.json.duplicate')}
                           </Menu.Item>
                         )}
-                        {canWriteOwner(ownerOf(record.value)) && (<>
+                        {writable && (<>
                           <Menu.Divider />
                           {/* The same confirmation every other delete opens,
                               worn as a menu item: it names the route, and it
                               invalidates the caches other pages read. */}
                           <DeleteResourceBtn
-                            allowed={canWriteOwner(ownerOf(record.value))}
+                            allowed={writable}
                             name={t('routes.singular')}
                             target={record.value.id}
                             api={`${API_ROUTES}/${record.value.id}`}
@@ -717,9 +732,11 @@ export const RouteList = (props: RouteListProps) => {
           )}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
 
-      <Group justify="flex-end" p="md" style={{ borderTop: '1px solid #eee' }}>
+      <Group justify="flex-end" p="md" style={{ borderTop: '1px solid var(--border-light)' }}>
         <Pagination
+          getControlProps={paginationControlProps}
           total={Math.ceil((data?.total || 0) / (params.page_size || 10))}
           value={params.page || 1}
           onChange={(page) => setParams({ page })}
@@ -808,19 +825,19 @@ function RouteComponent() {
     { label: t('routes.list.headerPath'), value: 'path' },
     { label: t('routes.list.columnUpstream'), value: 'upstream' },
     { label: t('routes.list.headerDescription'), value: 'desc' },
-    { label: t('routes.list.headerLabels'), value: 'label' },
     { label: t('routes.list.headerVersion'), value: 'version' },
     { label: t('routes.list.headerStatus'), value: 'status' },
     { label: t('routes.list.headerUpdateTime'), value: 'update_time' },
+    { label: t('routes.list.headerLabels'), value: 'label' },
     { label: t('routes.list.headerPlugin'), value: 'plugin' },
     { label: t('routes.list.headerTeam'), value: 'team' },
   ];
 
-  const DEFAULT_COLUMNS = ['name', 'path', 'upstream', 'label', 'status', 'update_time', 'plugin', 'team', 'operation'];
+  const DEFAULT_COLUMNS = ['name', 'path', 'upstream', 'status', 'update_time', 'label', 'plugin', 'team', 'operation'];
   const [visibleColumns, setVisibleColumns] = useState<string[]>(DEFAULT_COLUMNS);
 
   return (
-    <Box className="animate-fade-in-up" bg="#f0f2f5" style={{ minHeight: '100vh', width: '100%' }}>
+    <Box className="animate-fade-in-up" bg="var(--bg-primary)" style={{ minHeight: '100vh', width: '100%' }}>
       <PageHeader title={t('sources.routes')} />
 
       <RoutesFilterBar
@@ -832,14 +849,37 @@ function RouteComponent() {
         upstreamOptions={upstreamOptions}
       />
 
-      <Paper p="md" radius="sm" shadow="sm" w="100%" style={{ borderTop: '2px solid #F8423F' }}>
+      <Paper p="md" radius="sm" shadow="sm" w="100%" style={{ borderTop: '2px solid var(--brand)' }}>
         <Group justify="flex-end" mb="md" align="center">
           <Group gap="sm">
-            <ToAddPageBtn
-              label={t('form.btn.create')}
-              to="/routes/add"
-              color="blue"
-            />
+            {/* Two ways to make a route, both in sight and both links: a
+                path and a destination on one page, or the advanced form
+                for everything else. The quick one hands over to the
+                advanced form too, with what was typed. */}
+            {canCreate && (
+              <Button
+                component={RouteLink}
+                to="/routes/quick"
+                size="sm"
+                leftSection={<IconPlus width="18" height="18" />}
+              >
+                {t('routes.list.quickRoute')}
+              </Button>
+            )}
+            {canCreate && (
+              // A link, not a button that navigates: it can be opened in a
+              // tab of its own, and says where it goes. RouteLinkBtn renders
+              // a <button> with no href, so it cannot be either.
+              <Button
+                component={RouteLink}
+                to="/routes/add"
+                variant="default"
+                size="sm"
+                leftSection={<IconTune width="16" height="16" />}
+              >
+                {t('routes.list.advancedRoute')}
+              </Button>
+            )}
             {canCreate && (
               <Button
                 variant="default"

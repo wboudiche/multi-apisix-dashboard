@@ -58,6 +58,7 @@ import IconMenu from '~icons/material-symbols/menu';
 import IconMenuOpen from '~icons/material-symbols/menu-open';
 
 import { LanguageMenu } from './LanguageMenu';
+import { ThemeMenu } from './ThemeMenu';
 
 /** How often the header re-probes every gateway it is allowed to see. */
 const HEALTH_POLL_INTERVAL_MS = 30_000;
@@ -163,6 +164,8 @@ const TeamSwitcher: FC<TeamSwitcherProps> = ({ teams, isAdmin }) => {
     return (
       <Select
         data-testid="team-switcher"
+        // A name of its own: the placeholder is no label to a screen reader.
+        aria-label={t('header.teamSwitcher')}
         placeholder={t('header.allTeams')}
         data={teamData}
         value={currentTeamId}
@@ -411,6 +414,7 @@ export const Header: FC<HeaderProps> = (props) => {
               <ClusterHealthDot health={currentHealth} />
               <Select
                 data-testid="instance-switcher"
+                aria-label={t('header.selectInstance')}
                 placeholder={t('header.selectInstance')}
                 data={instanceData}
                 value={currentInstanceId}
@@ -428,6 +432,7 @@ export const Header: FC<HeaderProps> = (props) => {
             <TeamSwitcher teams={switcherTeams} isAdmin={isAdmin} />
           )}
 
+          <ThemeMenu />
           <LanguageMenu />
 
           {/* User Menu */}
@@ -450,7 +455,7 @@ export const Header: FC<HeaderProps> = (props) => {
                         below, understating what it may do on the dashboard's
                         own authorization surface (#324). */}
                     {effectiveRole && (
-                      <Text size="10px" c="dimmed" style={{ marginTop: -4 }}>
+                      <Text size="xs" c="dimmed" style={{ marginTop: -4 }}>
                         {roleLabel(t, effectiveRole)}
                       </Text>
                     )}

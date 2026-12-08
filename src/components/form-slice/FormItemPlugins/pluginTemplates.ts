@@ -69,19 +69,19 @@ export const PLUGIN_TEMPLATES: PluginTemplate[] = [
   // --- Authentication ---
   {
     plugin: 'key-auth',
-    config: { header: 'apikey', query: 'apikey', hide_credentials: false },
+    config: { header: 'apikey', query: 'apikey', hide_credentials: true },
   },
   {
     plugin: 'basic-auth',
-    config: { hide_credentials: false },
+    config: { hide_credentials: true },
   },
   {
     plugin: 'jwt-auth',
-    config: { header: 'authorization', query: 'jwt', hide_credentials: false },
+    config: { header: 'authorization', query: 'jwt', hide_credentials: true },
   },
   {
     plugin: 'hmac-auth',
-    config: { hide_credentials: false, signed_headers: ['date'] },
+    config: { hide_credentials: true, signed_headers: ['date'] },
   },
   {
     plugin: 'ldap-auth',
@@ -101,8 +101,6 @@ export const PLUGIN_TEMPLATES: PluginTemplate[] = [
       client_id: 'your-client-id',
       client_secret: 'your-client-secret',
       discovery: 'https://your-provider/.well-known/openid-configuration',
-      scope: 'openid profile',
-      redirect_uri: '/callback',
     },
   },
   {

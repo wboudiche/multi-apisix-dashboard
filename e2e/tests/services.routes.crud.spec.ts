@@ -38,7 +38,10 @@ test.describe.configure({ mode: 'serial' });
 
 const serviceName = randomId('test-service');
 const routeName = randomId('test-route');
-const routeUri = '/test-route';
+// A path of its own: on a path another run holds - this spec in another
+// worker, another route CRUD spec, or one left behind by a run that failed -
+// submit stops on the duplicate confirmation, and the route is never created.
+const routeUri = `/${routeName}`;
 
 let testServiceId: string;
 
@@ -104,8 +107,7 @@ test('should CRUD route under service with required fields', async ({
       serviceName
     );
 
-    // Walk to Preview (Request Override -> Plugins -> Preview) and submit.
-    await uiRouteWizardNext(page);
+    // Walk to Preview (Options -> Preview) and submit.
     await uiRouteWizardNext(page);
     await uiRouteWizardNext(page);
     await uiRouteWizardSubmit(page);
@@ -157,9 +159,7 @@ test('should CRUD route under service with required fields', async ({
       .fill('Updated description for testing');
     await page.getByLabel('URI', { exact: true }).fill(`${routeUri}-updated`);
 
-    // Walk to Preview (Upstream, Request Override, Plugins, Preview)
-    // and submit.
-    await uiRouteWizardNext(page);
+    // Walk to Preview (Upstream, Options, Preview) and submit.
     await uiRouteWizardNext(page);
     await uiRouteWizardNext(page);
     await uiRouteWizardNext(page);

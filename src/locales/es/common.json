@@ -57,7 +57,11 @@
     "expandNavigation": "Expandir navegación",
     "clusterHealth": "Nodos: {{state}}, {{healthy}}/{{total}} sanos",
     "clusterHealthWhy": "Nodos: {{state}}, {{healthy}}/{{total}} sanos ({{reason}})",
-    "adminApiState": "Admin API: {{state}}"
+    "adminApiState": "Admin API: {{state}}",
+    "theme": "Tema",
+    "themeLight": "Claro",
+    "themeDark": "Oscuro",
+    "themeSystem": "Sistema"
   },
   "instanceGuard": {
     "noInstances": {
@@ -176,7 +180,8 @@
       "unreachable": "El panel no pudo conectar con la Admin API de este gateway",
       "notRead": "No leído: el panel se quedó sin tiempo en esta actualización",
       "unreadable": "No se pudo leer la Admin API"
-    }
+    },
+    "activeManagerFor": "Gestor activo: {{name}}"
   },
   "login": {
     "adminNote": "Las cuentas las crea tu administrador.",
@@ -263,10 +268,11 @@
       "previous": "Atrás",
       "backToList": "Volver a la lista",
       "next": "Siguiente",
-      "submit": "Enviar"
+      "submit": "Enviar",
+      "close": "Cerrar"
     },
     "consumers": {
-      "groupId": "ID de Grupo",
+      "groupId": "Grupo de consumidores",
       "username": "Nombre de usuario"
     },
     "disabled": "Deshabilitado, haga clic en el interruptor para habilitar",
@@ -276,7 +282,10 @@
     "info": {
       "create_time": "Creado en",
       "id": "ID",
-      "update_time": "Actualizado en"
+      "update_time": "Actualizado en",
+      "idAdvanced": "Definir el ID uno mismo",
+      "idAsNameHint": "Solo letras, cifras y - _ . No se puede cambiar después.",
+      "copyId": "Copiar {{label}}"
     },
     "json": {
       "parseError": "El formato JSON no es válido",
@@ -296,7 +305,7 @@
     },
     "plugins": {
       "addPlugin": "Añadir Plugin",
-      "configId": "ID de Configuración de Plugin",
+      "configId": "Configuración de plugins",
       "editPlugin": "Editar Plugin",
       "label": "Plugins",
       "orderedByPriority": "Listados en el orden en que los ejecuta esta pasarela.",
@@ -435,7 +444,113 @@
         "brokers": "Brokers: {{number}}",
         "endpoints": "Endpoints: {{number}}",
         "fieldsConfigured": "Campos configurados: {{number}}"
-      }
+      },
+      "moreOptions": "Más opciones",
+      "clients": {
+        "title": "Quién puede llamarla",
+        "descKey": "Clientes con una clave: cada uno envía su clave en cada petición. Solo se listan los clientes que puede ver.",
+        "descBasic": "Clientes con un usuario y una contraseña, enviados como autenticación HTTP Basic. Solo se listan los clientes que puede ver.",
+        "loadFailed": "No se pudieron leer los clientes de este gateway.",
+        "none": "Ninguno de los clientes que puede ver tiene aún credenciales para este plugin. Cree uno abajo.",
+        "createdKey": "Cliente {{name}} creado. Copie su clave ahora: no se volverá a mostrar aquí.",
+        "createdPassword": "Cliente {{name}} creado. Copie su contraseña ahora: no se volverá a mostrar aquí.",
+        "tryIt": "Una vez guardado, una petición pasa así:",
+        "newClient": "Nuevo cliente",
+        "name": "Nombre del cliente",
+        "nameHelp": "Quién la llamará: una aplicación, un socio, un equipo.",
+        "nameInvalid": "Solo letras, dígitos, - y _.",
+        "nameTaken": "Este cliente ya tiene credenciales para este plugin.",
+        "key": "Clave",
+        "password": "Contraseña",
+        "secretHelp": "Generada al azar. Consérvela o escriba la suya.",
+        "regenerate": "Generar otra",
+        "createFailed": "No se pudo crear el cliente.",
+        "createdAtOnce": "El cliente se crea en este gateway de inmediato, guarde o no este formulario.",
+        "create": "Crear cliente",
+        "nameHeldElsewhere": "Este nombre ya está en uso en este gateway, por un cliente que no puede ver. Elija otro.",
+        "accessAny": "Cualquier cliente que tenga una credencial",
+        "accessAnyHelp": "Una credencial abre todas las rutas que piden este tipo de autenticación.",
+        "accessOnly": "Solo los clientes elegidos",
+        "accessOnlyHelp": "Los demás reciben un 403, incluso con una credencial válida.",
+        "accessEmpty": "Elija al menos un cliente.",
+        "accessCustom": "Esta ruta ya limita quién la llama con su plugin consumer-restriction, de una forma que esta lista no puede mostrar. Cámbielo desde ese plugin.",
+        "noCredential": "No tiene credencial para este plugin",
+        "notVisible": "No está entre los clientes que puede ver: de otro equipo, o eliminado desde entonces",
+        "accessOrder": "Este plugin se ejecuta después de consumer-restriction, que entonces no encuentra ningún cliente y rechaza todas las peticiones. Dele una prioridad mayor que la de la restricción.",
+        "accessPending": "Quién puede llamarla se cambió en la pestaña Formulario y se guarda con este plugin.",
+        "accessEmptyJson": "Quién puede llamarla: elija al menos un cliente en la pestaña Formulario.",
+        "notFound": "No existe ese cliente en esta pasarela",
+        "alsoAsks": "Esta ruta también pide {{plugins}}: un cliente solo pasa con una credencial de cada uno.",
+        "descJwt": "Clientes que tienen un secreto: cada uno firma con él un JSON Web Token y lo envía con cada petición. Solo se listan los clientes que puede ver.",
+        "descHmac": "Clientes que tienen una clave secreta: cada uno firma con ella cada petición (HMAC). Solo se listan los clientes que puede ver.",
+        "secret": "Secreto",
+        "createdSecret": "Cliente {{name}} creado. Copie su secreto ahora: no se vuelve a mostrar aquí.",
+        "jwtHow": "La aplicación firma sus tokens con este secreto, HS256, con los claims \"{{claim}}\": \"{{identifier}}\" y \"exp\", el momento en que caduca.",
+        "jwtTry": "Una vez guardado, este token pasa hasta el {{time}}:",
+        "hmacTry": "Una vez guardado, una petición firmada así pasa (un script de shell: defina primero la pasarela, el método, la ruta y todo valor dejado como 'value'):",
+        "jwtNoSign": "Esta página no puede firmar un token para probarlo: firmar requiere que la página se sirva por HTTPS.",
+        "identifierBasic": "Su nombre de usuario:",
+        "identifierJwt": "Su clave, el claim que llevan sus tokens:",
+        "identifierHmac": "Su keyId, nombrado en cada firma:",
+        "jwtSignFailed": "Aquí no se pudo firmar ningún token para probarlo.",
+        "jwtClaimChanged": "El claim ha cambiado desde entonces: cree otro cliente para obtener un token que lo lleve.",
+        "pick": "Clientes permitidos",
+        "noMatch": "Ningún cliente con ese nombre",
+        "clearPicked": "Vaciar",
+        "reading": "Leyendo los clientes…",
+        "holders": "Clientes con credencial",
+        "search": "Buscar clientes",
+        "searchPlaceholder": "Escriba parte de un nombre",
+        "countPicked": "{{picked}} de {{total}} elegidos",
+        "countHolders": "{{total}} en total",
+        "listCut": "{{shown}} de {{total}} listados: escriba parte de un nombre para encontrar los demás.",
+        "allFound": "Todos ({{count}})"
+      },
+      "oidc": {
+        "test": "Probar la dirección",
+        "unreachable": "No se pudo leer la dirección desde este navegador: puede ser incorrecta, o el proveedor no deja que un navegador la lea. La pasarela la lee ella misma, en la primera petición.",
+        "notDiscovery": "La dirección respondió, pero no con una configuración OpenID. Suele terminar en /.well-known/openid-configuration.",
+        "found": "Proveedor encontrado: {{issuer}}",
+        "noAuthorization": "No ofrece página de inicio de sesión (authorization_endpoint).",
+        "noToken": "No ofrece endpoint de tokens (token_endpoint).",
+        "noVerification": "No ofrece forma de comprobar un token (introspection_endpoint). Active use_jwks en Más opciones para comprobar en su lugar su firma con las claves del proveedor.",
+        "modeTitle": "¿Cómo se identifican quienes llaman?",
+        "login": "Página de inicio de sesión",
+        "loginHelp": "Personas en un navegador: la pasarela las envía al proveedor para iniciar sesión y luego las mantiene conectadas con una cookie.",
+        "token": "Token ya proporcionado",
+        "tokenHelp": "Aplicaciones que ya tienen un token del proveedor: lo envían con cada petición y la pasarela lo comprueba.",
+        "tokenHow": "Cada petición lo lleva como",
+        "notAbsolute": "No es una dirección completa: una completa empieza por https:// (o http://).",
+        "noKeys": "No publica claves (jwks_uri) para comprobar los tokens que firma.",
+        "redirectHelp": "Adonde el proveedor devuelve a las personas tras iniciar sesión: una dirección completa en una ruta que esta ruta cubre. Registre la misma en el proveedor.",
+        "redirectMissing": "Sin ella, la pasarela devuelve a las personas a la dirección de cada página seguida de /.apisix/redirect, que cambia de una página a otra: la mayoría de los proveedores lo rechazan.",
+        "redirectNotAbsolute": "El proveedor necesita aquí una dirección completa, que empiece por https:// (o http://), no solo una ruta.",
+        "kc": {
+          "title": "Cliente",
+          "create": "Crear en Keycloak",
+          "reuse": "Usar un cliente creado por el panel",
+          "hand": "Introducir un cliente existente",
+          "provider": "Proveedor",
+          "clientId": "ID de cliente",
+          "clientIdHelp": "Propuesto a partir del nombre de la ruta. La conexión añade su propio prefijo delante.",
+          "pkce": "Usar PKCE",
+          "validation": "¿Cómo se comprueba un token?",
+          "introspection": "Preguntar al proveedor (introspección)",
+          "jwks": "Comprobar su firma (JWKS)",
+          "clientCredentials": "Permitir que las aplicaciones también inicien sesión con sus propias credenciales (client credentials)",
+          "redirectHelp": "Se registra en el proveedor como la única dirección a la que se puede volver. Confírmela o edítela.",
+          "createBtn": "Crear cliente",
+          "saveFirst": "Guarde primero la ruta una vez: el cliente queda asociado a ella.",
+          "pick": "Cliente",
+          "pickPlaceholder": "Elija un cliente",
+          "useBtn": "Usar este cliente",
+          "filled": "El cliente {{id}} está rellenado: discovery, ID de cliente y secreto.",
+          "gone": "Este cliente ya no existe en Keycloak.",
+          "createFailed": "No se pudo crear el cliente.",
+          "useFailed": "No se pudo leer el cliente."
+        }
+      },
+      "configIdTyped": "ID de Configuración de Plugin"
     },
     "protos": {
       "content": "Contenido",
@@ -485,24 +600,14 @@
       "duplicateConfirmAction": "Crear de todos modos",
       "steps": {
         "apiInfo": "Definir la información de la API",
-        "apiInfoDesc": "Protocolo, host, ruta, etc.",
         "upstream": "Definir el upstream",
-        "upstreamDesc": "Configuración del destino",
-        "plugins": "Configuración de plugins",
-        "pluginsDesc": "Añadir y configurar plugins",
         "preview": "Vista previa",
-        "previewDesc": "Revisar y finalizar",
-        "summaryBoundToService": "Vinculado a un servicio",
-        "summaryCustomNodes": "Personalizado: {{count}} nodo(s)",
-        "summaryCustom": "Upstream personalizado",
-        "summaryExisting": "Upstream existente",
-        "summaryPluginConfig": "Configuración de plugins: {{- id}}"
-      }
+        "options": "Opciones"
+      },
+      "advancedMatching": "Coincidencia avanzada"
     },
     "requestOverride": {
       "title": "Reescritura de Solicitud",
-      "description": "Reescribir propiedades de la solicitud antes del proxy",
-      "scheme": "Esquema",
       "keepOriginal": "Mantener Original",
       "uri": "Reescritura de URI",
       "uriStatic": "Estático",
@@ -555,13 +660,9 @@
       "hostsDescription": "Nombres de dominio que atenderá este servicio",
       "steps": {
         "basic": "Básico",
-        "basicDesc": "Nombre y hosts",
         "upstream": "Upstream",
-        "upstreamDesc": "Destinos del backend",
         "plugin": "Plugins",
-        "pluginDesc": "Extensiones",
-        "preview": "Vista previa",
-        "previewDesc": "Revisar y enviar"
+        "preview": "Vista previa"
       },
       "namePlaceholder": "p. ej. my-api-service",
       "descPlaceholder": "Descripción opcional de este servicio",
@@ -776,13 +877,9 @@
       "schemeDesc": "Protocolo usado para comunicarse con el servidor upstream",
       "steps": {
         "basic": "Básico",
-        "basicDesc": "Nombre y etiquetas",
         "nodes": "Nodos",
-        "nodesDesc": "Destinos del backend",
         "connection": "Conexión",
-        "connectionDesc": "Protocolo y ajustes",
-        "preview": "Vista previa",
-        "previewDesc": "Revisar y enviar"
+        "preview": "Vista previa"
       },
       "preview": {
         "nodesTitle": "Nodos del backend",
@@ -935,7 +1032,7 @@
       "success": "Equipo reasignado correctamente",
       "error": "No se ha podido reasignar el equipo",
       "noTeam": "Sin equipo",
-      "unassignWarning": "Al quitar el equipo, esta ruta deja de pertenecer a ninguno. Desaparece de todas las listas que no sean de administrador hasta que un administrador la vuelva a asignar.",
+      "unassignWarning": "Al quitar el equipo, este recurso deja de pertenecer a ninguno. Desaparece de todas las listas que no sean de administrador hasta que un administrador lo vuelva a asignar.",
       "unassignConfirm": "Quitar el equipo",
       "unassignSuccess": "Equipo quitado correctamente",
       "unassignError": "No se ha podido quitar el equipo"
@@ -988,7 +1085,101 @@
       "tooManyItems_one": "Debe tener como máximo {{count}} elemento",
       "tooManyItems_other": "Debe tener como máximo {{count}} elementos",
       "itemsExactly_one": "Debe tener exactamente {{count}} elemento",
-      "itemsExactly_other": "Debe tener exactamente {{count}} elementos"
+      "itemsExactly_other": "Debe tener exactamente {{count}} elementos",
+      "destinationRequired": "Introduzca la dirección del backend",
+      "destinationUrl": "Una dirección que empiece por http:// o https://",
+      "upstreamRequired": "Elija un upstream",
+      "serviceRequired": "Elija un servicio",
+      "destinationUrlPlain": "Solo esquema, host, puerto y ruta: sin credenciales, consulta, fragmento ni $",
+      "pathSlash": "Una ruta empieza por /",
+      "destinationPathRewritten": "Esta ruta ya reescribe su ruta: indique la dirección sin ruta",
+      "rateLimitCount": "Un número entero, 1 o más",
+      "headerName": "Un nombre de encabezado no lleva espacios, dos puntos ni otros separadores.",
+      "overrideHost": "Un nombre de host o una dirección, con puerto si hace falta: sin esquema ni ruta.",
+      "headerValueDollar": "Sin $ en el valor de un encabezado: la pasarela lo lee como una de sus variables y envía el valor cambiado.",
+      "headerTwice": "Cada encabezado una vez: no definido dos veces con distinta capitalización, no definido y quitado (aquí o por el servicio), y sin encabezado Host junto a un Host Override.",
+      "idAsName": "Solo letras, cifras y - _ ., 64 como máximo.",
+      "keycloakConnectionRequired": "Elija una conexión de Keycloak.",
+      "keycloakClientIdRequired": "Asigne un id al cliente.",
+      "keycloakClientRequired": "Elija un cliente para reutilizar.",
+      "keycloakClientIdInvalid": "Un id de cliente empieza por una letra o un dígito, seguido de letras, dígitos, '.', '_' o '-', 64 como máximo en total."
+    },
+    "quickRoute": {
+      "title": "Nueva ruta",
+      "path": "Ruta",
+      "pathHint": "Termínela con * para abarcar todo lo que hay debajo.",
+      "methods": "Métodos",
+      "methodsHint": "Ninguno seleccionado: todos los métodos.",
+      "destination": "Destino",
+      "destUrl": "Dirección",
+      "destUpstream": "Upstream existente",
+      "destService": "Servicio",
+      "urlHint": "La dirección del backend. Una ruta tras el host se antepone a cada petición.",
+      "host": "Host",
+      "hostHint": "Opcional: solo las peticiones para este nombre de host.",
+      "name": "Nombre",
+      "nameHint": "Propuesto a partir de la ruta hasta que lo cambie.",
+      "continueAdvanced": "Continuar en el formulario avanzado",
+      "create": "Crear",
+      "createOffline": "Crear sin publicar",
+      "replaceDraftTitle": "¿Reemplazar su borrador?",
+      "replaceDraftBody": "El formulario avanzado contiene una ruta que empezó antes. Abrirlo con estas respuestas reemplaza ese borrador.",
+      "replaceDraftConfirm": "Reemplazar",
+      "duplicateTitle": "Duplicar «{{name}}»",
+      "duplicateIntro": "Se copia todo lo de «{{name}}»: plugins, vars, prioridad, etiquetas. Solo cambia lo que modifique aquí.",
+      "destSame": "Igual que el original",
+      "nameCopy": "{{name}} (copia)",
+      "hostsHint": "Copiados: {{hosts}}. Un host escrito aquí los reemplaza.",
+      "urisHint": "Copiadas: {{uris}}. Una ruta escrita aquí las reemplaza.",
+      "rewriteKept": "«{{name}}» reescribe la ruta de cada petición ({{rewrite}}). La copia conserva esa reescritura: compruebe que encaja con el nuevo destino.",
+      "nameCopyHint": "Propuesto a partir del nombre del original.",
+      "access": "Acceso",
+      "accessAnyone": "Cualquiera",
+      "accessKey": "Clientes con una clave",
+      "accessBasic": "Usuario y contraseña",
+      "accessHint": "Otras autenticaciones - JWT, HMAC, un inicio de sesión en el navegador con OpenID Connect - están en el formulario avanzado.",
+      "accessBasicHint": "La contraseña viaja con cada solicitud: llame a esta ruta solo por HTTPS.",
+      "accessService": "El servicio ya limita quién puede llamar: la elección de abajo parte de ello y lo reemplaza para esta ruta.",
+      "accessServiceCustom": "El servicio limita quién puede llamar de una forma que esta lista no puede mostrar. Se mantiene para esta ruta: cámbielo en el servicio.",
+      "rateLimit": "Limitar el número de llamadas",
+      "rateLimitCount": "Solicitudes",
+      "rateLimitPer": "Por",
+      "rateLimitByClient": "Contado por cliente: por encima, el gateway responde 429. Cada nodo del gateway cuenta por su cuenta, así que dos nodos dejan pasar hasta el doble.",
+      "rateLimitByIp": "Contado por dirección IP: por encima, el gateway responde 429. Cada nodo del gateway cuenta por su cuenta, así que dos nodos dejan pasar hasta el doble.",
+      "rateLimitService": "El servicio ya limita sus llamadas: un límite aquí reemplaza el del servicio para esta ruta.",
+      "per": {
+        "second": "segundo",
+        "minute": "minuto",
+        "hour": "hora",
+        "day": "día"
+      },
+      "override": "Cambiar la solicitud enviada al backend",
+      "keycloak": {
+        "failed": {
+          "clientRouteDeleted": "No se pudo crear el cliente de Keycloak, así que se eliminó la ruta {{name}}.",
+          "attachRouteDeleted": "No se pudo asignar el cliente {{clientId}} a la ruta {{name}}: se eliminaron los dos.",
+          "attachClientLeft": "No se pudo asignar el cliente {{clientId}} a la ruta {{name}}: la ruta se eliminó, pero el cliente se conservó. Aparece en Configuraciones > Clientes OIDC como \"Sin ruta\", para que un administrador lo elimine.",
+          "routeKeptDisabled": "La ruta {{name}} no se pudo completar ni eliminar: se conservó desactivada y no recibe tráfico. Elimínela o complétela desde su página.",
+          "reuse": "No se pudo usar el cliente: no se creó nada.",
+          "routeKeptDisabledClientLeft": "La ruta {{name}} no se pudo completar ni eliminar: se conservó desactivada y no recibe tráfico. Elimínela o complétela desde su página. El cliente {{clientId}} también se conservó: aparece en Configuraciones > Clientes OIDC."
+        },
+        "create": "Crear un cliente nuevo",
+        "reuse": "Reutilizar un cliente",
+        "connection": "Conexión de Keycloak",
+        "clientId": "ID de cliente",
+        "validation": "¿Cómo se comprueba un token?",
+        "jwks": "Comprobar su firma (JWKS): ninguna llamada a Keycloak por petición",
+        "introspection": "Preguntar a Keycloak (introspección): un token revocado se rechaza de inmediato",
+        "client": "Cliente que reutilizar",
+        "loginHint": "Un inicio de sesión en el navegador se configura en el formulario avanzado.",
+        "secretTitle": "Cliente de Keycloak creado",
+        "secretOnce": "Copie el secreto ahora: el panel no lo vuelve a mostrar. Queda en Keycloak y en la configuración del plugin de la ruta.",
+        "tokenEndpoint": "Endpoint de token",
+        "clientSecret": "Secreto del cliente",
+        "tokenEndpointHint": "La dirección con la que los gateways acceden a Keycloak. Un cliente fuera de su red puede necesitar la dirección pública de Keycloak.",
+        "notOffered": "Los tokens de Keycloak ya no están disponibles en esta instancia. Elija otro acceso."
+      },
+      "accessKeycloak": "Token de Keycloak"
     }
   },
   "globalRules": {
@@ -1094,13 +1285,14 @@
       "filterTeamPlaceholder": "Cualquier equipo",
       "filterTeamUnassigned": "Sin asignar",
       "headerId": "ID",
-      "duplicateFailed": "No se ha podido duplicar",
       "updateFailed": "No se ha podido actualizar",
       "columnsFixed": "Fijo",
       "columnsNameAlwaysShown": "Siempre visible, para que cada fila pueda identificarse",
       "emptyOwnershipHint": "Las rutas que pertenecen a otro equipo, o que aún no están asignadas a ninguno, no se muestran aquí. Si esperabas ver una ruta, pide a un administrador que la asigne a tu equipo.",
       "headerTeam": "Equipo",
-      "refresh": "Actualizar"
+      "refresh": "Actualizar",
+      "quickRoute": "Ruta rápida",
+      "advancedRoute": "Ruta avanzada"
     },
     "createFailed": "No se pudo crear la ruta",
     "updateFailed": "No se pudo actualizar la ruta"
@@ -1134,12 +1326,81 @@
     "save": "Guardar política",
     "saved": "Política de contraseñas guardada",
     "saveError": "Error al guardar la política",
-    "accessDenied": "Solo los Super Administradores pueden editar la configuración.",
+    "accessDenied": "La configuración es solo para administradores.",
     "invalid": {
       "minLengthTooLow": "La longitud mínima debe ser de al menos {{limit}}.",
       "maxLengthTooHigh": "La longitud máxima puede ser como mucho {{limit}}: bcrypt ignora lo que exceda.",
       "maxLengthBelowMin": "La longitud máxima no puede ser menor que la longitud mínima.",
       "negativeValue": "Los recuentos y las duraciones no pueden ser negativos."
+    },
+    "idp": {
+      "title": "Proveedores de identidad",
+      "add": "Añadir proveedor de identidad",
+      "addTitle": "Nuevo proveedor de identidad",
+      "editTitle": "Editar proveedor de identidad",
+      "empty": "Aún no hay proveedores de identidad.",
+      "serviceAccountHelp": "El cliente de administración es una cuenta de servicio. Necesita el rol manage-clients de realm-management en el realm.",
+      "column": {
+        "name": "Nombre",
+        "urlRealm": "URL / realm"
+      },
+      "field": {
+        "baseUrl": "URL base",
+        "baseUrlHint": "La raíz del servidor, sin /realms/<realm>.",
+        "realm": "Realm",
+        "adminClientId": "ID del cliente de administración",
+        "adminClientSecret": "Secreto del cliente de administración",
+        "secretUnchanged": "Sin cambios",
+        "secretHint": "No se vuelve a mostrar. Vuelva a introducirlo cuando cambie la URL, el realm o el cliente de administración.",
+        "prefix": "Prefijo del ID de cliente",
+        "prefixHint": "Todo cliente creado con esta conexión empieza por él.",
+        "instances": "Instancias que pueden usarla",
+        "developersCanCreate": "Los desarrolladores pueden crear clientes",
+        "redirectDomains": "Dominios de redirección",
+        "redirectDomainsHint": "Los desarrolladores solo pueden crear clientes de inicio de sesión para estos dominios. Sin ninguno, no pueden crearlos.",
+        "gatewayBaseUrl": "Dirección para las pasarelas",
+        "gatewayBaseUrlHint": "Dónde alcanzan las pasarelas a Keycloak, si no es en la URL base. Se escribe en las rutas, así que Keycloak debe dar el mismo emisor en ambas direcciones. Las rutas ya guardadas conservan su dirección."
+      },
+      "test": {
+        "button": "Probar la conexión",
+        "ok": "La conexión funciona.",
+        "auth": "Keycloak rechazó el ID o el secreto del cliente de administración.",
+        "forbidden": "El cliente de administración inició sesión, pero no puede gestionar clientes en este realm. Asígnele el rol manage-clients.",
+        "unavailable": "No se pudo contactar con Keycloak. Compruebe la URL base y el realm.",
+        "failed": "No se pudo ejecutar la prueba."
+      },
+      "created": "Proveedor de identidad creado",
+      "updated": "Proveedor de identidad guardado",
+      "deleted": "Proveedor de identidad eliminado",
+      "loadFailed": "No se pudieron cargar los proveedores de identidad",
+      "saveFailed": "No se pudo guardar el proveedor de identidad",
+      "deleteFailed": "No se pudo eliminar el proveedor de identidad",
+      "deleteTitle": "Eliminar proveedor de identidad",
+      "deleteConfirm": "¿Eliminar {{name}}? Sus clientes en Keycloak no se tocan.",
+      "deleteAnyway": "Eliminar de todos modos"
+    },
+    "oidcClients": {
+      "title": "Clientes OIDC",
+      "help": "Los clientes creados desde el panel para esta instancia y las rutas que los usan. Al eliminar uno, también se quita de Keycloak.",
+      "empty": "Aún no se ha creado ningún cliente OIDC desde el panel.",
+      "loadFailed": "No se pudieron cargar los clientes OIDC.",
+      "column": {
+        "clientId": "ID de cliente",
+        "provider": "Proveedor"
+      },
+      "status": {
+        "ok": "En uso",
+        "noRoute": "Sin ruta",
+        "missing": "Falta en Keycloak",
+        "changed": "Modificado en Keycloak",
+        "unknown": "Desconocido",
+        "unknownHelp": "No se pudo leer Keycloak, por lo que se desconoce el estado de este cliente."
+      },
+      "deleteTitle": "Eliminar cliente OIDC",
+      "deleteConfirm": "¿Eliminar el cliente {{name}}? Se quita de Keycloak y del panel.",
+      "deleteConfirmRoutes": "¿Eliminar el cliente {{name}}? Se quita de Keycloak y del panel, y estas rutas ya no podrán autenticar a nadie: {{routes}}.",
+      "deleted": "Cliente OIDC eliminado",
+      "deleteFailed": "No se pudo eliminar el cliente OIDC"
     }
   },
   "sources": {
@@ -1179,7 +1440,12 @@
     "enabled": "Habilitado",
     "selectAll": "Seleccionar todo",
     "selectRow": "Seleccionar {{name}}",
-    "nameWithId": "{{name}} ({{id}})"
+    "nameWithId": "{{name}} ({{id}})",
+    "previousPage": "Página anterior",
+    "nextPage": "Página siguiente",
+    "firstPage": "Primera página",
+    "lastPage": "Última página",
+    "filterByTeam": "Filtrar por equipo"
   },
   "upstreams": {
     "health": "Estado",

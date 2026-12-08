@@ -57,7 +57,11 @@
     "expandNavigation": "Gezinmeyi genişlet",
     "clusterHealth": "Düğümler: {{state}}, {{healthy}}/{{total}} sağlıklı",
     "clusterHealthWhy": "Düğümler: {{state}}, {{healthy}}/{{total}} sağlıklı ({{reason}})",
-    "adminApiState": "Admin API: {{state}}"
+    "adminApiState": "Admin API: {{state}}",
+    "theme": "Tema",
+    "themeLight": "Açık",
+    "themeDark": "Koyu",
+    "themeSystem": "Sistem"
   },
   "instanceGuard": {
     "noInstances": {
@@ -176,7 +180,8 @@
       "unreachable": "Pano bu ağ geçidinin Admin API'sine ulaşamadı",
       "notRead": "Okunmadı: pano bu yenileme için zamanı tüketti",
       "unreadable": "Admin API'si okunamadı"
-    }
+    },
+    "activeManagerFor": "Etkin yönetici: {{name}}"
   },
   "login": {
     "adminNote": "Hesaplar yöneticiniz tarafından oluşturulur.",
@@ -263,10 +268,11 @@
       "previous": "Geri",
       "backToList": "Listeye Dön",
       "next": "İleri",
-      "submit": "Gönder"
+      "submit": "Gönder",
+      "close": "Kapat"
     },
     "consumers": {
-      "groupId": "Grup ID",
+      "groupId": "Tüketici grubu",
       "username": "Kullanıcı Adı"
     },
     "disabled": "Pasif, aktif etmek için tıklayın",
@@ -276,7 +282,10 @@
     "info": {
       "create_time": "Oluşturulma",
       "id": "ID",
-      "update_time": "Güncellenme"
+      "update_time": "Güncellenme",
+      "idAdvanced": "Kimliği kendiniz belirleyin",
+      "idAsNameHint": "Yalnızca harf, rakam ve - _ . Daha sonra değiştirilemez.",
+      "copyId": "{{label}} kopyala"
     },
     "json": {
       "parseError": "JSON formatı geçerli değil",
@@ -294,7 +303,7 @@
     },
     "plugins": {
       "addPlugin": "Plugin Ekle",
-      "configId": "Plugin Config ID",
+      "configId": "Eklenti yapılandırması",
       "editPlugin": "Plugin Düzenle",
       "label": "Plugin'ler",
       "orderedByPriority": "Bu ağ geçidinin çalıştırdığı sırayla listelenmiştir.",
@@ -433,7 +442,113 @@
         "brokers": "Broker: {{number}}",
         "endpoints": "Uç noktalar: {{number}}",
         "fieldsConfigured": "Yapılandırılan alanlar: {{number}}"
-      }
+      },
+      "moreOptions": "Diğer seçenekler",
+      "clients": {
+        "title": "Kimler çağırabilir",
+        "descKey": "Anahtarı olan istemciler: her biri anahtarını her istekte gönderir. Yalnızca görebildiğiniz istemciler listelenir.",
+        "descBasic": "Kullanıcı adı ve parolası olan istemciler; HTTP Basic kimlik doğrulamasıyla gönderilir. Yalnızca görebildiğiniz istemciler listelenir.",
+        "loadFailed": "Bu ağ geçidinin istemcileri okunamadı.",
+        "none": "Görebildiğiniz istemcilerin hiçbirinin henüz bu eklenti için kimlik bilgisi yok. Aşağıdan bir tane oluşturun.",
+        "createdKey": "{{name}} istemcisi oluşturuldu. Anahtarını şimdi kopyalayın: burada bir daha gösterilmeyecek.",
+        "createdPassword": "{{name}} istemcisi oluşturuldu. Parolasını şimdi kopyalayın: burada bir daha gösterilmeyecek.",
+        "tryIt": "Kaydedildikten sonra bir istek şu şekilde geçer:",
+        "newClient": "Yeni istemci",
+        "name": "İstemci adı",
+        "nameHelp": "Kim çağıracak: bir uygulama, bir iş ortağı, bir ekip.",
+        "nameInvalid": "Yalnızca harf, rakam, - ve _.",
+        "nameTaken": "Bu istemcinin bu eklenti için zaten kimlik bilgisi var.",
+        "key": "Anahtar",
+        "password": "Parola",
+        "secretHelp": "Rastgele üretildi. Olduğu gibi bırakın ya da kendinizinkini yazın.",
+        "regenerate": "Yenisini üret",
+        "createFailed": "İstemci oluşturulamadı.",
+        "createdAtOnce": "İstemci, bu formu kaydetseniz de kaydetmeseniz de bu ağ geçidinde hemen oluşturulur.",
+        "create": "İstemci oluştur",
+        "nameHeldElsewhere": "Bu ad bu ağ geçidinde, göremediğiniz bir istemci tarafından zaten kullanılıyor. Başka bir ad seçin.",
+        "accessAny": "Kimlik bilgisi olan her istemci",
+        "accessAnyHelp": "Bir kimlik bilgisi, bu tür kimlik doğrulama isteyen her rotayı açar.",
+        "accessOnly": "Yalnızca seçilen istemciler",
+        "accessOnlyHelp": "Diğerleri, geçerli bir kimlik bilgisiyle bile 403 alır.",
+        "accessEmpty": "En az bir istemci seçin.",
+        "accessCustom": "Bu rota, çağıranlarını consumer-restriction eklentisiyle bu listenin gösteremeyeceği bir şekilde zaten sınırlıyor. Bunu o eklentiden değiştirin.",
+        "noCredential": "Bu eklenti için kimlik bilgisi yok",
+        "notVisible": "Görebildiğiniz istemciler arasında değil: başka bir ekibin ya da sonradan silinmiş",
+        "accessOrder": "Bu eklenti consumer-restriction'dan sonra çalışır; kısıtlama da hiçbir istemci bulamaz ve her isteği reddeder. Ona kısıtlamanınkinden yüksek bir öncelik verin.",
+        "accessPending": "Kimin çağırabileceği Form sekmesinde değiştirildi ve bu eklentiyle kaydedilir.",
+        "accessEmptyJson": "Kimin çağırabileceği: Form sekmesinde en az bir istemci seçin.",
+        "notFound": "Bu ağ geçidinde böyle bir istemci yok",
+        "alsoAsks": "Bu rota ayrıca {{plugins}} istiyor: bir istemci yalnızca her biri için kimlik bilgisiyle geçebilir.",
+        "descJwt": "Bir sırrı olan istemciler: her biri onunla bir JSON Web Token imzalar ve her istekle gönderir. Yalnızca görebildiğiniz istemciler listelenir.",
+        "descHmac": "Gizli anahtarı olan istemciler: her biri her isteği onunla imzalar (HMAC). Yalnızca görebildiğiniz istemciler listelenir.",
+        "secret": "Sır",
+        "createdSecret": "{{name}} istemcisi oluşturuldu. Sırrını şimdi kopyalayın: burada bir daha gösterilmez.",
+        "jwtHow": "Uygulama, tokenlarını bu sırla HS256 ile imzalar; \"{{claim}}\": \"{{identifier}}\" ve sona erme zamanı \"exp\" claim'lerini taşır.",
+        "jwtTry": "Kaydedildikten sonra bu token şu zamana kadar geçer: {{time}}",
+        "hmacTry": "Kaydedildikten sonra, böyle imzalanan bir istek geçer (bir kabuk betiği: önce ağ geçidini, yöntemi, yolu ve 'value' olarak bırakılan her değeri ayarlayın):",
+        "jwtNoSign": "Bu sayfa denemek için bir token imzalayamıyor: imzalama, sayfanın HTTPS üzerinden sunulmasını gerektirir.",
+        "identifierBasic": "Kullanıcı adı:",
+        "identifierJwt": "Anahtarı, tokenlarının taşıdığı claim:",
+        "identifierHmac": "Her imzada adı geçen keyId'si:",
+        "jwtSignFailed": "Burada denemek için hiçbir token imzalanamadı.",
+        "jwtClaimChanged": "Claim o zamandan beri değişti: onu taşıyan bir token almak için başka bir istemci oluşturun.",
+        "pick": "İzin verilen istemciler",
+        "noMatch": "Bu adda istemci yok",
+        "clearPicked": "Temizle",
+        "reading": "İstemciler okunuyor…",
+        "holders": "Kimlik bilgisi olan istemciler",
+        "search": "İstemcilerde ara",
+        "searchPlaceholder": "Bir adın bir kısmını yazın",
+        "countPicked": "{{total}} içinden {{picked}} seçildi",
+        "countHolders": "Toplam {{total}}",
+        "listCut": "{{total}} içinden {{shown}} listelendi: diğerlerini bulmak için bir adın bir kısmını yazın.",
+        "allFound": "Tümü ({{count}})"
+      },
+      "oidc": {
+        "test": "Adresi test et",
+        "unreachable": "Adres bu tarayıcıdan okunamadı: yanlış olabilir ya da sağlayıcı bir tarayıcının okumasına izin vermiyor olabilir. Ağ geçidi onu ilk istekte kendisi okur.",
+        "notDiscovery": "Adres yanıt verdi, ancak bir OpenID yapılandırmasıyla değil. Genellikle /.well-known/openid-configuration ile biter.",
+        "found": "Sağlayıcı bulundu: {{issuer}}",
+        "noAuthorization": "Giriş sayfası sunmuyor (authorization_endpoint).",
+        "noToken": "Token uç noktası sunmuyor (token_endpoint).",
+        "noVerification": "Bir token'ı denetlemenin yolunu sunmuyor (introspection_endpoint). Bunun yerine imzasını sağlayıcının anahtarlarıyla denetlemek için Diğer seçenekler altında use_jwks'i açın.",
+        "modeTitle": "Çağıranlar nasıl oturum açıyor?",
+        "login": "Giriş sayfası",
+        "loginHelp": "Tarayıcıdaki kişiler: ağ geçidi onları oturum açmaları için sağlayıcıya gönderir, sonra bir çerezle oturumlarını açık tutar.",
+        "token": "Token zaten sağlanmış",
+        "tokenHelp": "Sağlayıcıdan zaten bir token'ı olan uygulamalar: onu her istekle gönderirler ve ağ geçidi denetler.",
+        "tokenHow": "Her istek onu şöyle taşır:",
+        "notAbsolute": "Bu tam bir adres değil: tam bir adres https:// (veya http://) ile başlar.",
+        "noKeys": "İmzaladığı tokenları denetlemek için anahtar (jwks_uri) yayımlamıyor.",
+        "redirectHelp": "Sağlayıcının, oturum açtıktan sonra kişileri geri gönderdiği yer: bu rotanın kapsadığı bir yolda tam bir adres. Aynısını sağlayıcıya kaydedin.",
+        "redirectMissing": "Bu olmadan ağ geçidi kişileri her sayfanın kendi adresine /.apisix/redirect ekleyerek geri gönderir; bu sayfadan sayfaya değişir ve çoğu sağlayıcı bunu reddeder.",
+        "redirectNotAbsolute": "Sağlayıcının burada yalnızca bir yol değil, https:// (veya http://) ile başlayan tam bir adrese ihtiyacı var.",
+        "kc": {
+          "title": "İstemci",
+          "create": "Keycloak'ta oluştur",
+          "reuse": "Panelin oluşturduğu bir istemciyi kullan",
+          "hand": "Var olan bir istemciyi gir",
+          "provider": "Sağlayıcı",
+          "clientId": "İstemci kimliği",
+          "clientIdHelp": "Rotanın adından önerildi. Bağlantı kendi önekini başa ekler.",
+          "pkce": "PKCE kullan",
+          "validation": "Bir belirteç nasıl doğrulanır?",
+          "introspection": "Sağlayıcıya sor (introspection)",
+          "jwks": "İmzasını denetle (JWKS)",
+          "clientCredentials": "Uygulamaların kendi kimlik bilgileriyle de oturum açmasına izin ver (client credentials)",
+          "redirectHelp": "Sağlayıcıya, kullanıcıların dönebileceği tek adres olarak kaydedilir. Onaylayın ya da düzenleyin.",
+          "createBtn": "İstemci oluştur",
+          "saveFirst": "Önce rotayı bir kez kaydedin: istemci ona bağlanır.",
+          "pick": "İstemci",
+          "pickPlaceholder": "Bir istemci seçin",
+          "useBtn": "Bu istemciyi kullan",
+          "filled": "{{id}} istemcisi dolduruldu: discovery, istemci kimliği ve gizli anahtar.",
+          "gone": "Bu istemci artık Keycloak'ta yok.",
+          "createFailed": "İstemci oluşturulamadı.",
+          "useFailed": "İstemci okunamadı."
+        }
+      },
+      "configIdTyped": "Plugin Config ID"
     },
     "protos": {
       "content": "İçerik",
@@ -483,24 +598,14 @@
       "duplicateConfirmAction": "Yine de oluştur",
       "steps": {
         "apiInfo": "API Bilgilerini Tanımla",
-        "apiInfoDesc": "Protokol, host, yol vb.",
         "upstream": "Upstream Tanımla",
-        "upstreamDesc": "Hedef yapılandırması",
-        "plugins": "Plugin Yapılandırması",
-        "pluginsDesc": "Plugin ekle ve yapılandır",
         "preview": "Önizleme",
-        "previewDesc": "Gözden geçir ve bitir",
-        "summaryBoundToService": "Servise bağlı",
-        "summaryCustomNodes": "Özel: {{count}} node",
-        "summaryCustom": "Özel upstream",
-        "summaryExisting": "Mevcut upstream",
-        "summaryPluginConfig": "Plugin yapılandırması: {{- id}}"
-      }
+        "options": "Seçenekler"
+      },
+      "advancedMatching": "Gelişmiş eşleştirme"
     },
     "requestOverride": {
       "title": "İstek Geçersiz Kılma",
-      "description": "Proxy öncesi istek özelliklerini yeniden yaz",
-      "scheme": "Şema",
       "keepOriginal": "Orijinali Koru",
       "uri": "URI Geçersiz Kılma",
       "uriStatic": "Statik",
@@ -553,13 +658,9 @@
       "hostsDescription": "Bu servisin yanıt vereceği alan adları",
       "steps": {
         "basic": "Temel",
-        "basicDesc": "Ad ve host'lar",
         "upstream": "Upstream",
-        "upstreamDesc": "Backend hedefleri",
         "plugin": "Plugin'ler",
-        "pluginDesc": "Eklentiler",
-        "preview": "Önizleme",
-        "previewDesc": "Gözden geçir ve gönder"
+        "preview": "Önizleme"
       },
       "namePlaceholder": "örn. my-api-service",
       "descPlaceholder": "Bu servisin isteğe bağlı açıklaması",
@@ -774,13 +875,9 @@
       "schemeDesc": "Upstream sunucusuyla iletişimde kullanılan protokol",
       "steps": {
         "basic": "Temel",
-        "basicDesc": "Ad ve etiketler",
         "nodes": "Node'lar",
-        "nodesDesc": "Backend hedefleri",
         "connection": "Bağlantı",
-        "connectionDesc": "Protokol ve ayarlar",
-        "preview": "Önizleme",
-        "previewDesc": "Gözden geçir ve gönder"
+        "preview": "Önizleme"
       },
       "preview": {
         "nodesTitle": "Backend Node'ları",
@@ -933,7 +1030,7 @@
       "success": "Takım başarıyla yeniden atandı",
       "error": "Takım yeniden atanamadı",
       "noTeam": "Takım yok",
-      "unassignWarning": "Takımı kaldırmak bu rotayı takımsız bırakır. Bir yönetici yeniden atayana kadar yönetici olmayan hiçbir listede görünmez.",
+      "unassignWarning": "Takımı kaldırmak bu kaynağı takımsız bırakır. Bir yönetici yeniden atayana kadar yönetici olmayan hiçbir listede görünmez.",
       "unassignConfirm": "Takımı kaldır",
       "unassignSuccess": "Takım başarıyla kaldırıldı",
       "unassignError": "Takım kaldırılamadı"
@@ -986,7 +1083,101 @@
       "tooManyItems_one": "En fazla {{count}} öğe olmalı",
       "tooManyItems_other": "En fazla {{count}} öğe olmalı",
       "itemsExactly_one": "Tam olarak {{count}} öğe olmalı",
-      "itemsExactly_other": "Tam olarak {{count}} öğe olmalı"
+      "itemsExactly_other": "Tam olarak {{count}} öğe olmalı",
+      "destinationRequired": "Backend'in adresini girin",
+      "destinationUrl": "http:// veya https:// ile başlayan bir adres",
+      "upstreamRequired": "Bir upstream seçin",
+      "serviceRequired": "Bir servis seçin",
+      "destinationUrlPlain": "Yalnızca şema, host, port ve yol: kimlik bilgisi, sorgu, parça veya $ olmadan",
+      "pathSlash": "Bir yol / ile başlar",
+      "destinationPathRewritten": "Bu rota yolunu zaten yeniden yazıyor: adresi yol olmadan verin",
+      "rateLimitCount": "1 veya daha büyük bir tam sayı",
+      "headerName": "Başlık adında boşluk, iki nokta veya başka ayırıcı olmaz.",
+      "overrideHost": "Bir ana makine adı veya adres, gerekirse bağlantı noktasıyla: şema yok, yol yok.",
+      "headerValueDollar": "Başlık değerinde $ olmaz: ağ geçidi bunu kendi değişkenlerinden biri olarak okur ve değeri değiştirerek gönderir.",
+      "headerTwice": "Her başlık bir kez: farklı harf büyüklüğüyle iki kez ayarlanmaz, hem ayarlanıp hem kaldırılmaz (burada veya serviste) ve Host Override yanında Host başlığı olmaz.",
+      "idAsName": "Yalnızca harf, rakam ve - _ ., en fazla 64.",
+      "keycloakConnectionRequired": "Bir Keycloak bağlantısı seçin.",
+      "keycloakClientIdRequired": "İstemciye bir kimlik verin.",
+      "keycloakClientRequired": "Yeniden kullanılacak bir istemci seçin.",
+      "keycloakClientIdInvalid": "Bir istemci kimliği bir harf veya rakamla başlar, ardından harfler, rakamlar, '.', '_' veya '-' gelir; toplamda en fazla 64."
+    },
+    "quickRoute": {
+      "title": "Yeni rota",
+      "path": "Yol",
+      "pathHint": "Altındaki her şeyi eşleştirmek için * ile bitirin.",
+      "methods": "Yöntemler",
+      "methodsHint": "Hiçbiri seçili değil: tüm yöntemler.",
+      "destination": "Hedef",
+      "destUrl": "Adres",
+      "destUpstream": "Mevcut upstream",
+      "destService": "Servis",
+      "urlHint": "Backend'in adresi. Ana makineden sonra gelen bir yol her isteğin önüne eklenir.",
+      "host": "Host",
+      "hostHint": "İsteğe bağlı: yalnızca bu ana makine adına gelen istekler.",
+      "name": "Ad",
+      "nameHint": "Siz değiştirene kadar yoldan önerilir.",
+      "continueAdvanced": "Gelişmiş formda devam et",
+      "create": "Oluştur",
+      "createOffline": "Çevrimdışı oluştur",
+      "replaceDraftTitle": "Taslağınız değiştirilsin mi?",
+      "replaceDraftBody": "Gelişmiş form daha önce başladığınız bir rotayı içeriyor. Bu yanıtlarla açmak o taslağın yerini alır.",
+      "replaceDraftConfirm": "Değiştir",
+      "duplicateTitle": "“{{name}}” çoğalt",
+      "duplicateIntro": "“{{name}}” içindeki her şey kopyalanır: eklentiler, vars, öncelik, etiketler. Yalnızca burada değiştirdikleriniz farklı olur.",
+      "destSame": "Orijinaliyle aynı",
+      "nameCopy": "{{name}} (kopya)",
+      "hostsHint": "Kopyalanan: {{hosts}}. Buraya yazılan bir host bunların yerini alır.",
+      "urisHint": "Kopyalanan: {{uris}}. Buraya yazılan bir yol bunların yerini alır.",
+      "rewriteKept": "“{{name}}” her isteğin yolunu yeniden yazar ({{rewrite}}). Kopya bu yeniden yazmayı korur: yeni hedefe uyduğunu kontrol edin.",
+      "nameCopyHint": "Orijinalin adından önerilir.",
+      "access": "Erişim",
+      "accessAnyone": "Herkes",
+      "accessKey": "Anahtarı olan istemciler",
+      "accessBasic": "Kullanıcı adı ve parola",
+      "accessHint": "Diğer kimlik doğrulamaları - JWT, HMAC, OpenID Connect ile tarayıcıda oturum açma - gelişmiş formdadır.",
+      "accessBasicHint": "Parola her istekle gönderilir: bu rotayı yalnızca HTTPS üzerinden çağırın.",
+      "accessService": "Servis kimin çağırabileceğini zaten sınırlıyor: aşağıdaki seçim buradan başlar ve bu rota için onun yerini alır.",
+      "accessServiceCustom": "Servis kimin çağırabileceğini bu listenin gösteremeyeceği bir şekilde sınırlıyor. Bu rota için korunur: servis üzerinden değiştirin.",
+      "rateLimit": "Çağrı sayısını sınırla",
+      "rateLimitCount": "İstek sayısı",
+      "rateLimitPer": "Süre",
+      "rateLimitByClient": "Her istemci için sayılır: aşıldığında gateway 429 döner. Her gateway düğümü kendi başına sayar, bu yüzden iki düğüm iki katına kadar isteği geçirir.",
+      "rateLimitByIp": "Her IP adresi için sayılır: aşıldığında gateway 429 döner. Her gateway düğümü kendi başına sayar, bu yüzden iki düğüm iki katına kadar isteği geçirir.",
+      "rateLimitService": "Servis çağrılarını zaten sınırlıyor: buradaki sınır bu rota için servisinkinin yerini alır.",
+      "per": {
+        "second": "saniye",
+        "minute": "dakika",
+        "hour": "saat",
+        "day": "gün"
+      },
+      "override": "Arka uca gönderilen isteği değiştir",
+      "keycloak": {
+        "failed": {
+          "clientRouteDeleted": "Keycloak istemcisi oluşturulamadı, bu yüzden {{name}} rotası silindi.",
+          "attachRouteDeleted": "{{clientId}} istemcisi {{name}} rotasına eklenemedi: ikisi de silindi.",
+          "attachClientLeft": "{{clientId}} istemcisi {{name}} rotasına eklenemedi: rota silindi ancak istemci kaldı. Bir yöneticinin silmesi için Ayarlar > OIDC istemcileri altında \"Rota yok\" olarak listelenir.",
+          "routeKeptDisabled": "{{name}} rotası tamamlanamadı ve silinemedi: devre dışı olarak tutuldu ve trafik almıyor. Sayfasından silin veya tamamlayın.",
+          "reuse": "İstemci kullanılamadı: hiçbir şey oluşturulmadı.",
+          "routeKeptDisabledClientLeft": "{{name}} rotası tamamlanamadı ve silinemedi: devre dışı olarak tutuldu ve trafik almıyor. Sayfasından silin veya tamamlayın. {{clientId}} istemcisi de tutuldu: Ayarlar > OIDC istemcileri altında listelenir."
+        },
+        "create": "Yeni bir istemci oluştur",
+        "reuse": "Bir istemciyi yeniden kullan",
+        "connection": "Keycloak bağlantısı",
+        "clientId": "İstemci kimliği",
+        "validation": "Bir belirteç nasıl doğrulanır?",
+        "jwks": "İmzasını denetle (JWKS): istek başına Keycloak'a çağrı yok",
+        "introspection": "Keycloak'a sor (introspection): iptal edilen bir belirteç hemen reddedilir",
+        "client": "Yeniden kullanılacak istemci",
+        "loginHint": "Tarayıcıda oturum açma gelişmiş formda ayarlanır.",
+        "secretTitle": "Keycloak istemcisi oluşturuldu",
+        "secretOnce": "Gizli anahtarı şimdi kopyalayın: panel onu bir daha göstermez. Keycloak'ta ve rotanın eklenti ayarlarında kalır.",
+        "tokenEndpoint": "Belirteç uç noktası",
+        "clientSecret": "İstemci gizli anahtarı",
+        "tokenEndpointHint": "Ağ geçitlerinin Keycloak'a eriştiği adres. Ağlarının dışındaki bir istemci Keycloak'ın genel adresine ihtiyaç duyabilir.",
+        "notOffered": "Keycloak belirteçleri bu örnekte artık kullanılamıyor. Başka bir erişim seçin."
+      },
+      "accessKeycloak": "Keycloak belirteci"
     }
   },
   "globalRules": {
@@ -1092,13 +1283,14 @@
       "filterTeamPlaceholder": "Herhangi bir takım",
       "filterTeamUnassigned": "Atanmamış",
       "headerId": "ID",
-      "duplicateFailed": "Çoğaltılamadı",
       "updateFailed": "Güncellenemedi",
       "columnsFixed": "Sabit",
       "columnsNameAlwaysShown": "Her satır tanınabilsin diye her zaman gösterilir",
       "emptyOwnershipHint": "Başka bir ekibe ait olan ya da henüz hiçbir ekibe atanmamış rotalar burada gösterilmez. Bir rotayı görmeyi bekliyorduysanız, bir yöneticiden onu ekibinize atamasını isteyin.",
       "headerTeam": "Ekip",
-      "refresh": "Yenile"
+      "refresh": "Yenile",
+      "quickRoute": "Hızlı rota",
+      "advancedRoute": "Gelişmiş rota"
     },
     "createFailed": "Rota oluşturulamadı",
     "updateFailed": "Rota güncellenemedi"
@@ -1132,12 +1324,81 @@
     "save": "Politikayı kaydet",
     "saved": "Şifre politikası kaydedildi",
     "saveError": "Politika kaydedilemedi",
-    "accessDenied": "Ayarları yalnızca Süper Adminler düzenleyebilir.",
+    "accessDenied": "Ayarlar yalnızca yöneticilere açıktır.",
     "invalid": {
       "minLengthTooLow": "En kısa uzunluk en az {{limit}} olmalıdır.",
       "maxLengthTooHigh": "En uzun uzunluk en fazla {{limit}} olabilir: bcrypt daha uzununu yok sayar.",
       "maxLengthBelowMin": "En uzun uzunluk en kısa uzunluktan küçük olamaz.",
       "negativeValue": "Sayılar ve süreler negatif olamaz."
+    },
+    "idp": {
+      "title": "Kimlik sağlayıcılar",
+      "add": "Kimlik sağlayıcı ekle",
+      "addTitle": "Yeni kimlik sağlayıcı",
+      "editTitle": "Kimlik sağlayıcıyı düzenle",
+      "empty": "Henüz kimlik sağlayıcı yok.",
+      "serviceAccountHelp": "Yönetici istemcisi bir hizmet hesabıdır. Realm içinde realm-management'ın manage-clients rolüne ihtiyaç duyar.",
+      "column": {
+        "name": "Ad",
+        "urlRealm": "URL / realm"
+      },
+      "field": {
+        "baseUrl": "Temel URL",
+        "baseUrlHint": "Sunucu kökü; /realms/<realm> olmadan.",
+        "realm": "Realm",
+        "adminClientId": "Yönetici istemci kimliği",
+        "adminClientSecret": "Yönetici istemci sırrı",
+        "secretUnchanged": "Değişmedi",
+        "secretHint": "Bir daha gösterilmez. URL, realm veya yönetici istemcisi değiştiğinde yeniden girin.",
+        "prefix": "İstemci kimliği öneki",
+        "prefixHint": "Bu bağlantıyla oluşturulan her istemci bununla başlar.",
+        "instances": "Kullanabilecek örnekler",
+        "developersCanCreate": "Geliştiriciler istemci oluşturabilir",
+        "redirectDomains": "Yönlendirme alan adları",
+        "redirectDomainsHint": "Geliştiriciler oturum açma istemcilerini yalnızca bu alan adları için oluşturabilir. Hiçbiri yoksa oluşturamazlar.",
+        "gatewayBaseUrl": "Ağ geçidi adresi",
+        "gatewayBaseUrlHint": "Ağ geçitleri Keycloak'a temel URL'den farklı bir adresten ulaşıyorsa o adres. Rotalara yazılır; bu yüzden Keycloak iki adreste de aynı issuer değerini vermelidir. Kaydedilmiş rotalar adreslerini korur."
+      },
+      "test": {
+        "button": "Bağlantıyı sına",
+        "ok": "Bağlantı çalışıyor.",
+        "auth": "Keycloak yönetici istemci kimliğini veya sırrını reddetti.",
+        "forbidden": "Yönetici istemcisi oturum açtı ancak bu realm'de istemcileri yönetemiyor. Ona manage-clients rolünü verin.",
+        "unavailable": "Keycloak'a ulaşılamadı. Temel URL'yi ve realm'i kontrol edin.",
+        "failed": "Test çalıştırılamadı."
+      },
+      "created": "Kimlik sağlayıcı oluşturuldu",
+      "updated": "Kimlik sağlayıcı kaydedildi",
+      "deleted": "Kimlik sağlayıcı silindi",
+      "loadFailed": "Kimlik sağlayıcılar yüklenemedi",
+      "saveFailed": "Kimlik sağlayıcı kaydedilemedi",
+      "deleteFailed": "Kimlik sağlayıcı silinemedi",
+      "deleteTitle": "Kimlik sağlayıcıyı sil",
+      "deleteConfirm": "{{name}} silinsin mi? Keycloak'taki istemcilerine dokunulmaz.",
+      "deleteAnyway": "Yine de sil"
+    },
+    "oidcClients": {
+      "title": "OIDC istemcileri",
+      "help": "Bu örnek için panelden oluşturulan istemciler ve onları kullanan rotalar. Birini silmek onu Keycloak'tan da kaldırır.",
+      "empty": "Henüz panelden oluşturulmuş bir OIDC istemcisi yok.",
+      "loadFailed": "OIDC istemcileri yüklenemedi.",
+      "column": {
+        "clientId": "İstemci kimliği",
+        "provider": "Sağlayıcı"
+      },
+      "status": {
+        "ok": "Kullanımda",
+        "noRoute": "Rota yok",
+        "missing": "Keycloak'ta yok",
+        "changed": "Keycloak'ta değişti",
+        "unknown": "Bilinmiyor",
+        "unknownHelp": "Keycloak okunamadığından bu istemcinin durumu bilinmiyor."
+      },
+      "deleteTitle": "OIDC istemcisini sil",
+      "deleteConfirm": "{{name}} istemcisi silinsin mi? Keycloak'tan ve panelden kaldırılır.",
+      "deleteConfirmRoutes": "{{name}} istemcisi silinsin mi? Keycloak'tan ve panelden kaldırılır; şu rotalar artık kimseyi oturum açtıramaz: {{routes}}.",
+      "deleted": "OIDC istemcisi silindi",
+      "deleteFailed": "OIDC istemcisi silinemedi"
     }
   },
   "sources": {
@@ -1177,7 +1438,12 @@
     "enabled": "Aktif",
     "selectAll": "Tümünü seç",
     "selectRow": "{{name}} seç",
-    "nameWithId": "{{name}} ({{id}})"
+    "nameWithId": "{{name}} ({{id}})",
+    "previousPage": "Önceki sayfa",
+    "nextPage": "Sonraki sayfa",
+    "firstPage": "İlk sayfa",
+    "lastPage": "Son sayfa",
+    "filterByTeam": "Takıma göre filtrele"
   },
   "upstreams": {
     "health": "Durum",

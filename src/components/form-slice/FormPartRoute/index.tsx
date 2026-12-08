@@ -17,7 +17,7 @@
 import { Divider, InputWrapper, Text } from '@mantine/core';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { useFormContext, useWatch } from 'react-hook-form';
+import { type Control, type FieldValues, useFormContext, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -36,10 +36,12 @@ import { FormItemTextarea } from '@/components/form/Textarea';
 import { FormItemTextInput } from '@/components/form/TextInput';
 import { usePermission } from '@/hooks/usePermission';
 import { APISIX } from '@/types/schema/apisix';
+import { oidcRouteContext } from '@/utils/keycloak-client';
 import { NamePrefixProvider } from '@/utils/useNamePrefix';
 import { zGetDefault } from '@/utils/zod';
 
 import { useFormReadOnlyFields } from '../../../utils/form-context';
+import { AdvancedSection } from '../AdvancedSection';
 import { FormItemPlugins } from '../FormItemPlugins';
 import { FormPartBasic } from '../FormPartBasic';
 import { FormPartUpstream, FormSectionTimeout } from '../FormPartUpstream';
@@ -47,24 +49,32 @@ import { FormSection, type FormSectionProps } from '../FormSection';
 import type { RoutePostType } from './schema';
 import { SERVICE_NONE, UPSTREAM_CUSTOM } from './util';
 
-export const FormPartBasicWithPriority = ({
+/**
+ * A route's name, description, labels and status. Its priority, which decides
+ * between routes that match the same request, is with the other matching
+ * settings in FormSectionMatchRules.
+ */
+export const FormPartRouteBasic = ({
   showGeneral,
 }: {
   showGeneral?: boolean;
-}) => {
-  const { t } = useTranslation();
-  const { control } = useFormContext<RoutePostType>();
-  return (
-    <FormPartBasic showStatus showGeneral={showGeneral}>
-      <FormItemNumberInput
-        control={control}
-        name="priority"
-        label={<LabelWithTooltip label={t('form.routes.priority')} tooltip={t('form.routes.tooltip.priority')} />}
-        defaultValue={zGetDefault(APISIX.Route).priority!}
-      />
-    </FormPartBasic>
-  );
-};
+}) => <FormPartBasic showStatus showGeneral={showGeneral} />;
+
+// The matching settings most routes never set, folded away until one is.
+const ADVANCED_MATCH_FIELDS = [
+  'enable_websocket',
+  'uris',
+  'hosts',
+  'remote_addr',
+  'remote_addrs',
+  'vars',
+  'filter_func',
+  'priority',
+];
+
+// A priority of 0 is the one every route has until told otherwise.
+const isDefaultMatch = (name: string, value: unknown) =>
+  name === 'priority' && value === zGetDefault(APISIX.Route).priority;
 
 export const FormSectionMatchRules = () => {
   const { t } = useTranslation();
@@ -77,6 +87,9 @@ export const FormSectionMatchRules = () => {
     name: ['methods', 'enable_websocket', 'uri', 'uris', 'host', 'hosts', 'remote_addr', 'remote_addrs', 'vars', 'filter_func'],
   });
   const [methods, enableWebsocket, uri, uris, host, hosts, remoteAddr, remoteAddrs, vars, filterFunc] = watched;
+  const priority = useWatch({ control, name: 'priority' });
+  // Read-only, a priority of 0 is no setting of the route's own.
+  const showPriority = !isReadOnly || !isDefaultMatch('priority', priority);
 
   const hasValue = (v: unknown) =>
     v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
@@ -93,29 +106,12 @@ export const FormSectionMatchRules = () => {
           disabled={readOnlyFields.includes('methods') || undefined}
         />
       )}
-      {(!isReadOnly || enableWebsocket) && (
-        <InputWrapper label={<LabelWithTooltip label={t('form.routes.enableWebsocket')} tooltip={t('form.routes.tooltip.enableWebsocket')} />}>
-          <FormItemSwitch
-            control={control}
-            name="enable_websocket"
-            disabled={readOnlyFields.includes('enable_websocket') || undefined}
-          />
-        </InputWrapper>
-      )}
       {(!isReadOnly || hasValue(uri)) && (
         <FormItemTextInput
           control={control}
           name="uri"
           label={<LabelWithTooltip label={t('form.routes.uri')} tooltip={t('form.routes.tooltip.uri')} />}
           disabled={readOnlyFields.includes('uri') || undefined}
-        />
-      )}
-      {(!isReadOnly || hasValue(uris)) && (
-        <FormItemTagsInput
-          control={control}
-          name="uris"
-          label={t('form.routes.uris')}
-          disabled={readOnlyFields.includes('uris') || undefined}
         />
       )}
       {(!isReadOnly || hasValue(host)) && (
@@ -126,47 +122,79 @@ export const FormSectionMatchRules = () => {
           disabled={readOnlyFields.includes('host') || undefined}
         />
       )}
-      {(!isReadOnly || hasValue(hosts)) && (
-        <FormItemTagsInput
-          control={control}
-          name="hosts"
-          label={t('form.routes.hosts')}
-          disabled={readOnlyFields.includes('hosts') || undefined}
-        />
-      )}
-      {(!isReadOnly || hasValue(remoteAddr)) && (
-        <FormItemTextInput
-          control={control}
-          name="remote_addr"
-          label={<LabelWithTooltip label={t('form.routes.remoteAddr')} tooltip={t('form.routes.tooltip.remoteAddr')} />}
-          disabled={readOnlyFields.includes('remote_addr') || undefined}
-        />
-      )}
-      {(!isReadOnly || hasValue(remoteAddrs)) && (
-        <FormItemTagsInput
-          control={control}
-          name="remote_addrs"
-          label={t('form.routes.remoteAddrs')}
-          disabled={readOnlyFields.includes('remote_addrs') || undefined}
-        />
-      )}
-      {(!isReadOnly || hasValue(vars)) && (
-        <FormItemEditor
-          control={control}
-          name="vars"
-          label={<LabelWithTooltip label={t('form.routes.vars')} tooltip={t('form.routes.tooltip.vars')} />}
-          description={t('form.routes.varsDescription')}
-          disabled={readOnlyFields.includes('vars') || undefined}
-        />
-      )}
-      {(!isReadOnly || hasValue(filterFunc)) && (
-        <FormItemTextarea
-          control={control}
-          name="filter_func"
-          label={<LabelWithTooltip label={t('form.routes.filterFunc')} tooltip={t('form.routes.tooltip.filterFunc')} />}
-          disabled={readOnlyFields.includes('filter_func') || undefined}
-        />
-      )}
+      <AdvancedSection
+        label={t('form.routes.advancedMatching')}
+        names={ADVANCED_MATCH_FIELDS}
+        isDefault={isDefaultMatch}
+      >
+        {(!isReadOnly || enableWebsocket) && (
+          <InputWrapper label={<LabelWithTooltip label={t('form.routes.enableWebsocket')} tooltip={t('form.routes.tooltip.enableWebsocket')} />}>
+            <FormItemSwitch
+              control={control}
+              name="enable_websocket"
+              disabled={readOnlyFields.includes('enable_websocket') || undefined}
+            />
+          </InputWrapper>
+        )}
+        {(!isReadOnly || hasValue(uris)) && (
+          <FormItemTagsInput
+            control={control}
+            name="uris"
+            label={t('form.routes.uris')}
+            disabled={readOnlyFields.includes('uris') || undefined}
+          />
+        )}
+        {(!isReadOnly || hasValue(hosts)) && (
+          <FormItemTagsInput
+            control={control}
+            name="hosts"
+            label={t('form.routes.hosts')}
+            disabled={readOnlyFields.includes('hosts') || undefined}
+          />
+        )}
+        {(!isReadOnly || hasValue(remoteAddr)) && (
+          <FormItemTextInput
+            control={control}
+            name="remote_addr"
+            label={<LabelWithTooltip label={t('form.routes.remoteAddr')} tooltip={t('form.routes.tooltip.remoteAddr')} />}
+            disabled={readOnlyFields.includes('remote_addr') || undefined}
+          />
+        )}
+        {(!isReadOnly || hasValue(remoteAddrs)) && (
+          <FormItemTagsInput
+            control={control}
+            name="remote_addrs"
+            label={t('form.routes.remoteAddrs')}
+            disabled={readOnlyFields.includes('remote_addrs') || undefined}
+          />
+        )}
+        {(!isReadOnly || hasValue(vars)) && (
+          <FormItemEditor
+            control={control}
+            name="vars"
+            label={<LabelWithTooltip label={t('form.routes.vars')} tooltip={t('form.routes.tooltip.vars')} />}
+            description={t('form.routes.varsDescription')}
+            disabled={readOnlyFields.includes('vars') || undefined}
+          />
+        )}
+        {(!isReadOnly || hasValue(filterFunc)) && (
+          <FormItemTextarea
+            control={control}
+            name="filter_func"
+            label={<LabelWithTooltip label={t('form.routes.filterFunc')} tooltip={t('form.routes.tooltip.filterFunc')} />}
+            disabled={readOnlyFields.includes('filter_func') || undefined}
+          />
+        )}
+        {showPriority && (
+          <FormItemNumberInput
+            control={control}
+            name="priority"
+            label={<LabelWithTooltip label={t('form.routes.priority')} tooltip={t('form.routes.tooltip.priority')} />}
+            defaultValue={zGetDefault(APISIX.Route).priority!}
+            disabled={readOnlyFields.includes('priority') || undefined}
+          />
+        )}
+      </AdvancedSection>
     </FormSection>
   );
 };
@@ -224,9 +252,26 @@ export const FormSectionUpstream = (
   );
 };
 
-export const FormSectionPlugins = () => {
+export type FormSectionPluginsProps = {
+  /**
+   * On a route's form: offers to make or reuse a Keycloak client for it in
+   * the openid-connect form. Off elsewhere (services, stream routes), where
+   * the backend has no route to tie a client to.
+   */
+  keycloakClients?: boolean;
+};
+
+export const FormSectionPlugins = ({ keycloakClients = false }: FormSectionPluginsProps) => {
   const { t } = useTranslation();
   const { control } = useFormContext<RoutePostType>();
+  // The route as the form holds it, for the Keycloak client picker. The id is
+  // only there once the route has been saved (the schema leaves it out), and
+  // so is `__team_id`, which the proxy puts on the detail the form is reset to.
+  const [id, name, host, hosts, uri, uris, teamId] = useWatch({
+    control: control as unknown as Control<FieldValues>,
+    name: ['id', 'name', 'host', 'hosts', 'uri', 'uris', '__team_id'],
+  }) as [string?, string?, string?, string[]?, string?, string[]?, string?];
+  const route = oidcRouteContext(keycloakClients, { id, name, host, hosts, uri, uris, teamId });
 
   // Whether this role may list plugin configs at all. The page permissions
   // mirror RolePermissions in api/internal/models/models.go, where a developer
@@ -274,7 +319,8 @@ export const FormSectionPlugins = () => {
         <FormItemTextInput
           control={control}
           name="plugin_config_id"
-          label={t('form.plugins.configId')}
+          // Typed, not picked: here it is the ID that is asked for.
+          label={t('form.plugins.configIdTyped')}
         />
       ) : (
         <FormItemSelect
@@ -298,7 +344,7 @@ export const FormSectionPlugins = () => {
         />
       )}
       <Divider my="xs" label={t('or')} />
-      <FormItemPlugins name="plugins" />
+      <FormItemPlugins name="plugins" route={route} />
     </FormSection>
   );
 };
@@ -345,12 +391,12 @@ export const FormSectionService = () => {
 export const FormPartRoute = ({ showGeneral }: { showGeneral?: boolean }) => {
   return (
     <>
-      <FormPartBasicWithPriority showGeneral={showGeneral} />
+      <FormPartRouteBasic showGeneral={showGeneral} />
       <FormSectionMatchRules />
       <FormSectionService />
       <FormSectionTimeout />
       <FormSectionUpstream />
-      <FormSectionPlugins />
+      <FormSectionPlugins keycloakClients />
     </>
   );
 };

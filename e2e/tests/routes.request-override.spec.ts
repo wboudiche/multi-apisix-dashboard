@@ -54,49 +54,55 @@ async function navigateToRequestOverrideStep(page: import('@playwright/test').Pa
   await page.locator('input[placeholder="Hostname or IP"]').fill('httpbin.org');
   await page.locator('input[placeholder="Port"]').fill('80');
 
-  // Step 2 -> 3 (Request Override)
+  // Step 2 -> 3 (Options: Request Override, then Plugins)
   await page.getByRole('button', { name: 'Next' }).click();
   await page.waitForTimeout(1000);
 }
 
-test.describe('Route Add - Request Override Step', () => {
+test.describe('Route Add - Request Override on the Options step', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
   });
 
-  test('Request Override step is visible in stepper', async ({ page }) => {
+  test('Options step, which holds Request Override, is visible in stepper', async ({ page }) => {
     await page.goto(`${BASE_URL}/routes/add`);
     await page.waitForTimeout(1000);
-    await expect(page.locator('text=Request Override')).toBeVisible();
+    const options = page.locator('.mantine-Stepper-step').nth(2);
+    // Its name alone: the steps carry no description.
+    await expect(options).toHaveText(/^\d?Options$/);
   });
 
   test('Request Override shows all form fields', async ({ page }) => {
     await navigateToRequestOverrideStep(page);
 
-    await expect(page.getByText('Scheme', { exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('URI Override', { exact: true })).toBeVisible();
+    await expect(page.getByText('URI Override', { exact: true })).toBeVisible({ timeout: 10000 });
+    // No scheme: APISIX 3 dropped proxy-rewrite's, and one chosen did nothing.
+    await expect(page.getByText('Scheme', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Host Override', { exact: true })).toBeVisible();
     await expect(page.getByText('Method Override', { exact: true })).toBeVisible();
     await expect(page.getByText('Header Override', { exact: true })).toBeVisible();
     await expect(page.getByText('Keep Original').first()).toBeVisible();
   });
 
-  test('Changing scheme to HTTPS adds proxy-rewrite plugin', async ({ page }) => {
+  test('A method override adds the proxy-rewrite plugin', async ({ page }) => {
     await navigateToRequestOverrideStep(page);
 
-    // Click HTTPS label (Mantine Radio renders as label, not role=radio)
-    await page.locator('label:has-text("HTTPS")').click();
-    await page.waitForTimeout(500);
+    // The plugins are below, on the same step: none until the method changes.
+    const proxyRewrite = page.getByTestId('plugin-proxy-rewrite');
+    await expect(proxyRewrite).toBeHidden();
 
-    // Step 3 -> 4 (Plugins)
-    await page.getByRole('button', { name: 'Next' }).click();
-    await page.waitForTimeout(1000);
+    await page.getByRole('textbox', { name: 'Method Override' }).click();
+    await page.getByRole('option', { name: 'POST', exact: true }).click();
 
-    await expect(page.getByText('proxy-rewrite')).toBeVisible({ timeout: 10000 });
+    await expect(proxyRewrite).toBeVisible({ timeout: 10000 });
   });
 
   test('Static URI override generates proxy-rewrite', async ({ page }) => {
     await navigateToRequestOverrideStep(page);
+
+    // The plugins are below, on the same step: none until the URI changes.
+    const proxyRewrite = page.getByTestId('plugin-proxy-rewrite');
+    await expect(proxyRewrite).toBeHidden();
 
     // Click "Static" label for URI Override (first Static label)
     await page.locator('label:has-text("Static")').first().click();
@@ -106,10 +112,6 @@ test.describe('Route Add - Request Override Step', () => {
     await page.locator('input[placeholder="/new/path"]').fill('/api/v2');
     await page.waitForTimeout(500);
 
-    // Step 3 -> 4 (Plugins)
-    await page.getByRole('button', { name: 'Next' }).click();
-    await page.waitForTimeout(1000);
-
-    await expect(page.getByText('proxy-rewrite')).toBeVisible({ timeout: 10000 });
+    await expect(proxyRewrite).toBeVisible({ timeout: 10000 });
   });
 });

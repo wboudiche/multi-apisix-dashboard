@@ -154,8 +154,7 @@ test.describe('Route Add - UX Improvements', () => {
 
     await clickNext(page); // step 1 -> 2 (Upstream)
     await addUpstreamNode(page); // custom upstream needs a node to pass validation
-    await clickNext(page); // step 2 -> 3 (Request Override)
-    await clickNext(page); // step 3 -> 4 (Plugins)
+    await clickNext(page); // step 2 -> 3 (Options: request override + plugins)
 
     // Open plugin drawer
     await page.getByRole('button', { name: 'Select Plugins' }).click();
@@ -168,36 +167,15 @@ test.describe('Route Add - UX Improvements', () => {
     await page.locator('button[data-block="true"]').click();
     await page.waitForTimeout(2000);
 
-    // Check that the stepper's Plugins step shows a badge count "1"
+    // Check that the stepper's Options step (the third) shows a badge count "1"
     const stepperText = await page.evaluate(() => {
       const steps = document.querySelectorAll('.mantine-Stepper-step');
-      return steps[3]?.textContent || '';
+      return steps[2]?.textContent || '';
     });
     expect(stepperText).toContain('1');
-    expect(stepperText).toContain('Plugins');
+    expect(stepperText).toContain('Options');
 
     await page.screenshot({ path: '/tmp/ux-plugin-badge.png' });
-  });
-
-  test('Feature 4: Step summaries show after completing steps', async ({ page }) => {
-    await goToAddRoute(page);
-
-    await page.locator('input[name="name"]').fill('test-step-summary');
-    await page.locator('input[name="uri"]').fill('/summary-test');
-    await clearMethods(page); // drop the GET/POST/PUT/DELETE defaults
-    await selectMethods(page, ['GET']);
-
-    // Go to step 2
-    await clickNext(page);
-
-    // Step 1 description should now show the summary
-    const stepDescription = page.locator('.mantine-Stepper-stepDescription').first();
-    await expect(stepDescription).toBeVisible();
-    const descText = await stepDescription.textContent();
-    expect(descText).toContain('GET');
-    expect(descText).toContain('/summary-test');
-
-    await page.screenshot({ path: '/tmp/ux-step-summary.png' });
   });
 
   test('Feature 1: Preview step shows structured summary', async ({ page }) => {
@@ -208,12 +186,11 @@ test.describe('Route Add - UX Improvements', () => {
     await clearMethods(page); // drop the GET/POST/PUT/DELETE defaults
     await selectMethods(page, ['GET']);
 
-    // Navigate through all steps to Preview (step 5)
+    // Navigate through all steps to Preview (step 4)
     await clickNext(page); // step 1 -> 2
     await addUpstreamNode(page); // custom upstream needs a node to pass validation
-    await clickNext(page); // step 2 -> 3 (Request Override)
-    await clickNext(page); // step 3 -> 4 (Plugins)
-    await clickNext(page); // step 4 -> 5 (Preview)
+    await clickNext(page); // step 2 -> 3 (Options)
+    await clickNext(page); // step 3 -> 4 (Preview)
     await page.waitForTimeout(1000);
 
     // Should show structured content from RoutePreviewSummary (section headings are

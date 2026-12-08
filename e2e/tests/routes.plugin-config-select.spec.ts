@@ -34,7 +34,8 @@ const fx = () => getFixtures();
 const onInstance = () => ({ 'X-Instance-ID': fx().localInstanceId });
 
 /**
- * Opens the plugins step of a route's detail form, in edit mode.
+ * Opens the Options step (request override, then plugins) of a route's
+ * detail form, in edit mode.
  *
  * Order matters: the wizard only lets a step be clicked freely while the form
  * is read-only. Once editing, jumping forward re-validates every step in
@@ -47,7 +48,7 @@ const openPluginsStep = async (page: Page) => {
     ROUTE_ID,
     { timeout: 15000 }
   );
-  await page.getByRole('button', { name: 'Plugins Config' }).click();
+  await page.getByRole('button', { name: 'Options' }).click();
   await page.getByRole('button', { name: 'Edit' }).click();
 };
 
@@ -103,7 +104,7 @@ test.afterEach(async () => {
 test('picks a plugin config by name instead of typing its id', async ({ page }) => {
   await openPluginsStep(page);
 
-  const field = page.getByRole('textbox', { name: 'Plugin Config ID' });
+  const field = page.getByRole('textbox', { name: 'Plugin Config', exact: true });
   await expect(field).toBeVisible({ timeout: 15000 });
   await field.click();
 
@@ -131,7 +132,7 @@ test('falls back to the free-text id when the list cannot be read', async ({ pag
   );
   await openPluginsStep(page);
 
-  const field = page.getByRole('textbox', { name: 'Plugin Config ID' });
+  const field = page.getByRole('textbox', { name: 'Plugin Config ID', exact: true });
   await expect(field).toBeVisible({ timeout: 15000 });
   await field.click();
   await expect(page.getByText('No plugin configs on this gateway yet')).toHaveCount(0);
@@ -149,7 +150,7 @@ test('still lets a developer set the id, without the list they may not read', as
     await signInAsDeveloper(page);
     await openPluginsStep(page);
 
-    const field = page.getByRole('textbox', { name: 'Plugin Config ID' });
+    const field = page.getByRole('textbox', { name: 'Plugin Config ID', exact: true });
     await expect(field).toBeVisible({ timeout: 15000 });
 
     // A searchable Select would also accept typing, so that alone proves
@@ -189,10 +190,11 @@ test('a developer saving a route is not told they may not', async ({ browser }) 
       { timeout: 15000 }
     );
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
-    for (let step = 0; step < 3; step++) {
+    // To Options, the third step of four: two Nexts.
+    for (let step = 0; step < 2; step++) {
       await page.getByRole('button', { name: 'Next' }).click();
     }
-    await expect(page.getByRole('textbox', { name: 'Plugin Config ID' })).toBeVisible({
+    await expect(page.getByRole('textbox', { name: 'Plugin Config ID', exact: true })).toBeVisible({
       timeout: 15000,
     });
 

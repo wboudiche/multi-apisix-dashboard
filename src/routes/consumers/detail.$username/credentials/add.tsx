@@ -18,7 +18,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { notifications } from '@mantine/notifications';
 import { useMutation } from '@tanstack/react-query';
 import { createFileRoute, useParams, useRouter } from '@tanstack/react-router';
-import { nanoid } from 'nanoid';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 
@@ -27,8 +26,10 @@ import { FormSubmitBtn } from '@/components/form/Btn';
 import { FormPartCredential } from '@/components/form-slice/FormPartCredential';
 import { FormSectionGeneral } from '@/components/form-slice/FormSectionGeneral';
 import PageHeader from '@/components/page/PageHeader';
+import { CHANGES_CLIENTS } from '@/config/query-client';
 import { CREATE_ONLY, req } from '@/config/req';
 import { APISIX, type APISIXType } from '@/types/schema/apisix';
+import { IdAsName } from '@/types/schema/apisix/common';
 import { pipeProduce } from '@/utils/producer';
 
 const CredentialAddForm = () => {
@@ -39,6 +40,8 @@ const CredentialAddForm = () => {
   });
 
   const putCredential = useMutation({
+    // Who holds which credential, as the auth plugin forms list it.
+    meta: CHANGES_CLIENTS,
     mutationFn: (d: APISIXType['CredentialPut']) =>
       putCredentialReq(req, pipeProduce()({ ...d, username }), CREATE_ONLY),
     async onSuccess(_, res) {
@@ -56,19 +59,20 @@ const CredentialAddForm = () => {
   });
 
   const form = useForm({
-    resolver: zodResolver(APISIX.CredentialPut),
+    resolver: zodResolver(APISIX.CredentialPut.and(IdAsName)),
     shouldUnregister: true,
     shouldFocusError: true,
     mode: 'all',
     defaultValues: {
-      id: nanoid(),
+      // Its name, typed: nothing generated to stand for one.
+      id: '',
     },
   });
 
   return (
     <FormProvider {...form}>
       <form onSubmit={form.handleSubmit((d) => putCredential.mutateAsync(d))}>
-        <FormSectionGeneral />
+        <FormSectionGeneral idAsName />
         <FormPartCredential />
         <FormSubmitBtn>{t('form.btn.add')}</FormSubmitBtn>
       </form>

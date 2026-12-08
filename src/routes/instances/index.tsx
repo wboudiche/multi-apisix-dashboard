@@ -677,6 +677,9 @@ const InstancesPage = () => {
                           disabled={!instance.is_active}
                           color={instance.is_active ? 'apisix-red' : 'gray'}
                           size="md"
+                          // One per row, with no label of its own: named for the
+                          // instance it makes the one managed.
+                          aria-label={t('instances.activeManagerFor', { name: instance.name })}
                         />
                       </span>
                     </Tooltip>
@@ -891,6 +894,8 @@ const InstancesPage = () => {
                 checked={formData.is_active}
                 onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
                 size="md"
+                // The text beside it names it on screen, not to a reader.
+                aria-label={t('instances.enabledFieldLabel')}
               />
             </Group>
           </Paper>

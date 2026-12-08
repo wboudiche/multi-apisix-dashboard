@@ -54,7 +54,8 @@ const saveFromJumpedStep = async (page: Page, url: string, name: string, step: R
   await page.getByRole('button', { name: step }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  // Exact: the last step's own button is named "Preview Review and submit".
+  // Exact: the last step's own button is named "Preview", and the add page's
+  // other steps carry a Submit of their own.
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
 };
 
@@ -83,7 +84,7 @@ test('a route saves whole from a step reached while read-only', async ({ page })
   });
 
   try {
-    await saveFromJumpedStep(page, `/ui/routes/detail/${id}`, id, /^Plugins Config/);
+    await saveFromJumpedStep(page, `/ui/routes/detail/${id}`, id, /^Options/);
     await expect(page.getByText('Edit Route Successfully')).toBeVisible({ timeout: 15000 });
     expect(puts).toEqual([`${PROXY}/routes/${id}`]);
 
@@ -153,7 +154,7 @@ const PAGES = [
     type: 'routes',
     singular: 'route',
     body: (id: string) => ({ name: id, uri: `/${id}`, upstream }),
-    step: /^Plugins Config/,
+    step: /^Options/,
   },
   {
     type: 'services',

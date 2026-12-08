@@ -23,12 +23,12 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
 import { getServiceListQueryOptions, useServiceList } from '@/apis/hooks';
-import { RouteLinkBtn } from '@/components/Btn';
 import { BatchDeleteBtn } from '@/components/page/BatchDeleteBtn';
 import { DeleteResourceBtn } from '@/components/page/DeleteResourceBtn';
 import { ListWarningBanner } from '@/components/page/ListWarningBanner';
+import { NameOrId } from '@/components/page/NameOrId';
 import PageHeader from '@/components/page/PageHeader';
-import { ToAddPageBtn } from '@/components/page/ToAddPageBtn';
+import { ToAddPageBtn, ToDetailPageBtn } from '@/components/page/ToAddPageBtn';
 import type { ServiceRow } from '@/components/page-slice/services/service-row';
 import { ServiceCards } from '@/components/page-slice/services/ServiceCards';
 import { AntdConfigProvider } from '@/config/antdConfigProvider';
@@ -37,7 +37,9 @@ import { queryClient } from '@/config/global';
 import { usePermission } from '@/hooks/usePermission';
 import { rowId, rowNameOrId, useTableRowSelection } from '@/hooks/useTableRowSelection';
 import { pageSearchSchema } from '@/types/schema/pageSearch';
+import { idColumnHidden } from '@/utils/id-column';
 import { ownerOf } from '@/utils/owner';
+import { usePaginationControlProps } from '@/utils/usePaginationControlProps';
 
 /**
  * Which view the list is in, carried in the URL.
@@ -62,7 +64,8 @@ const ServiceList = () => {
     navigate({ search: (prev) => ({ ...prev, view: next }) });
   };
   const { t } = useTranslation();
-  const { canWriteResource, canWriteOwner } = usePermission();
+  const paginationControlProps = usePaginationControlProps();
+  const { canWriteOwner } = usePermission();
   // Never more than the rows on screen: see useRowSelection (#371).
   const selectable = useCallback(
     (row: ServiceRow) => canWriteOwner(ownerOf(row.value)),
@@ -90,6 +93,7 @@ const ServiceList = () => {
       {
         dataIndex: ['value', 'name'],
         title: t('form.basic.name'),
+        render: (_, row) => <NameOrId value={row.value} />,
         key: 'name',
         valueType: 'text',
       },
@@ -150,20 +154,16 @@ const ServiceList = () => {
         key: 'option',
         width: 200,
         render: (_, record) => {
-          const writable = canWriteResource('services') && canWriteOwner(ownerOf(record.value));
           return [
-          <RouteLinkBtn
+          <ToDetailPageBtn
             key="detail"
+            mode="button"
+            size="xs"
+            resource="services"
+            allowed={canWriteOwner(ownerOf(record.value))}
             to="/services/detail/$id"
             params={{ id: record.value.id }}
-            size="xs"
-            color="blue"
-            variant={writable ? 'filled' : 'light'}
-            radius="sm"
-            styles={{ root: { padding: '0 12px' } }}
-          >
-            {t(writable ? 'form.btn.configure' : 'form.btn.view')}
-          </RouteLinkBtn>,
+          />,
           <DeleteResourceBtn
             key="delete"
             allowed={canWriteOwner(ownerOf(record.value))}
@@ -181,7 +181,7 @@ const ServiceList = () => {
         },
       },
     ];
-  }, [t, refetch, canWriteResource, canWriteOwner]);
+  }, [t, refetch, canWriteOwner]);
 
   const viewSwitch = (
     <SegmentedControl
@@ -213,6 +213,7 @@ const ServiceList = () => {
         {(pagination.total ?? 0) > (pagination.pageSize ?? 10) && (
           <Group justify="center">
             <Pagination
+              getControlProps={paginationControlProps}
               value={pagination.current ?? 1}
               total={Math.ceil((pagination.total ?? 0) / (pagination.pageSize ?? 10))}
               onChange={(page) =>
@@ -234,7 +235,7 @@ const ServiceList = () => {
         {...tableProps}
         loading={isLoading}
         search={false}
-        options={false}
+        {...idColumnHidden}
         pagination={pagination}
         cardProps={{ bodyStyle: { padding: 0 } }}
         toolbar={{
