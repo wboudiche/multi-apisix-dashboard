@@ -524,7 +524,7 @@ const InstancesPage = () => {
                             {instance.name}
                           </Text>
                         </Group>
-                        <Text size="xs" c="dimmed" style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <Text size="xs" c="dimmed" title={instance.description || undefined} style={{ maxWidth: '130px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {instance.description || t('instances.noDescription')}
                         </Text>
                       </Box>
