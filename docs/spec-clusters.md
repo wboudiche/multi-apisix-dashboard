@@ -192,6 +192,8 @@ Le bouton **Resolve** essaie le nom avant d'enregistrer : il montre les adresses
 | Le nom n'existe pas, ou le DNS ne répond pas | Critical | `dns_failed` |
 | Le nom existe, mais sans aucune adresse | Critical | `dns_empty` |
 
+Sur Kubernetes, un Service headless sans aucun pod n'a pas de nom : c'est `dns_failed`.
+
 L'ancienne liste n'est pas réutilisée. Ces alertes s'affichent aussi pour un cluster standard : aujourd'hui, une instance standard sans nœud n'affiche pas d'état de cluster.
 
 ### 5.4 Les noms des serveurs
@@ -219,7 +221,7 @@ Le nom vient de l'adresse et d'un secret : il reste le même tant que l'adresse 
 
 ### 6.2 Ce qu'il faut régler côté APISIX
 
-Points relevés dans le chart Helm officiel 3.1.0 (APISIX 3.21), à confirmer sur un vrai Kubernetes :
+Points relevés dans le chart Helm officiel 3.1.0 (APISIX 3.21), confirmés sur un vrai Kubernetes :
 
 | Réglage | Par défaut dans le chart | Il faut |
 |---|---|---|

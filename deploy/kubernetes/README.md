@@ -32,6 +32,8 @@ Finding nodes by DNS came after the v0.5.0 release. Until the next one, build
 the image from this checkout, push it to your registry and name it in
 `dashboard.yaml`.
 
+Its pod may restart a few times while its etcd starts.
+
 Open it through a tunnel, at <http://localhost:8080/ui>, and log in as `admin`:
 
 ```sh
@@ -72,7 +74,7 @@ helm install apisix-cluster apisix/apisix --version 3.1.0 -n apisix \
 ```sh
 kubectl apply -f decoupled-cluster/nodes-service.yaml
 helm install apisix-cp apisix/apisix --version 3.1.0 -n apisix \
-  -f decoupled-cluster/values-cp.yaml --wait
+  -f decoupled-cluster/values-cp.yaml --wait --timeout 15m
 helm install apisix-dp apisix/apisix --version 3.1.0 -n apisix \
   -f decoupled-cluster/values-dp.yaml
 ```
@@ -109,7 +111,10 @@ For a cluster, **Resolve** shows the pods found before you save.
 Change `replicaCount` in the values file (`values-dp.yaml` for a decoupled
 cluster) and run the same command with `helm upgrade` instead of
 `helm install`. There is nothing to do in the dashboard: the pod appears in
-the cluster, or leaves it, within a minute.
+the cluster, or leaves it, within a minute of its start or its end.
+
+A pod that is starting may read as unreachable, and the cluster as degraded,
+until it answers.
 
 ## What these files change in the chart
 
@@ -126,6 +131,8 @@ the cluster, or leaves it, within a minute.
 - Keep one replica of the dashboard: each would supervise every pod.
 - All the dashboard knows is in the volume of its etcd, admin keys included:
   back it up.
+- A cluster with no pod left is critical, and the dashboard says that the DNS
+  name of its nodes does not exist: Kubernetes drops the name with the last pod.
 - **Test connection** on an upstream refuses private addresses, those of pods
   and Services among them. Test through a route instead.
 - A dashboard outside Kubernetes can configure APISIX if you expose the Admin
