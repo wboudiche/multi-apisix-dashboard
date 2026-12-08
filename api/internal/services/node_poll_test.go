@@ -877,6 +877,82 @@ func TestDiscoverInstances_CoversNewInstances(t *testing.T) {
 	}
 }
 
+// TestDiscoverInstances_DropsDeletedInstances: a deleted instance is no longer
+// polled, and nothing of it is kept; the others go on.
+func TestDiscoverInstances_DropsDeletedInstances(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1")
+	defer env.cp.Close()
+	defer env.nodes["dp1"].Close()
+	env.poller.cfg.Node.PollInterval = "10ms"
+	env.poller.cfg.Node.SyncInterval = "10ms"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() { cancel(); env.poller.wg.Wait() }()
+
+	kept := models.Instance{ID: "inst-2", Name: "other", AdminAPIURL: env.cp.URL}
+	if err := env.store.PutJSON(ctx, models.KeyPrefixInstances+kept.ID, kept); err != nil {
+		t.Fatal(err)
+	}
+	remembered := func() bool {
+		_, status := env.poller.cache.Get("inst-1", "dp1")
+		_, reference := env.poller.refPrev.Load("inst-1/routes")
+		return status || reference
+	}
+	eventually := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+
+	env.poller.discoverInstances(ctx)
+	eventually("the instance must be polled", remembered)
+
+	// The instance alone: its nodes are deleted after it.
+	if err := env.store.Delete(ctx, models.KeyPrefixInstances+"inst-1"); err != nil {
+		t.Fatal(err)
+	}
+	env.poller.discoverInstances(ctx)
+	eventually("a deleted instance must be forgotten", func() bool { return !remembered() })
+	time.Sleep(50 * time.Millisecond)
+	if remembered() {
+		t.Error("a deleted instance is still polled")
+	}
+	env.poller.mu.Lock()
+	defer env.poller.mu.Unlock()
+	if _, ok := env.poller.polled["inst-2"]; len(env.poller.polled) != 1 || !ok {
+		t.Errorf("the other instance must still be polled, got %d", len(env.poller.polled))
+	}
+}
+
+// TestRunPollCycle_ForgetsDeletedNodes: a deleted node leaves neither a status
+// nor a drift counter behind; its neighbours keep theirs.
+func TestRunPollCycle_ForgetsDeletedNodes(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1", "dp2")
+	defer env.cp.Close()
+	defer env.nodes["dp1"].Close()
+	defer env.nodes["dp2"].Close()
+	ctx := context.Background()
+
+	env.poller.runPollCycle(ctx, "inst-1")
+	env.poller.driftCounts.Store("inst-1/dp1/routes", map[string]int{"r1": 1})
+	if err := env.store.Delete(ctx, nodeKey("inst-1", "dp1")); err != nil {
+		t.Fatal(err)
+	}
+	env.poller.runPollCycle(ctx, "inst-1")
+
+	if _, ok := env.poller.cache.Get("inst-1", "dp1"); ok {
+		t.Error("a deleted node must leave no status")
+	}
+	if _, ok := env.poller.driftCounts.Load("inst-1/dp1/routes"); ok {
+		t.Error("a deleted node must leave no drift counter")
+	}
+	if _, ok := env.poller.cache.Get("inst-1", "dp2"); !ok {
+		t.Error("the node that stays must keep its status")
+	}
+}
+
 // TestStartStop_CoversRegisteredInstances — the Start/Stop wiring: Start
 // discovers the seeded decoupled instance and runs its first cycle, and Stop
 // returns cleanly.
