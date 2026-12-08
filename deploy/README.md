@@ -4,6 +4,8 @@ Runs the published dashboard image with one etcd and two APISIX gateways.
 Only the dashboard and the gateways' traffic ports reach the host; the
 APISIX Admin API is reachable solely from the dashboard container.
 
+For Kubernetes, see [`kubernetes/`](./kubernetes/).
+
 ## Features
 
 This demo stack includes support for:
@@ -12,7 +14,7 @@ This demo stack includes support for:
 - **Multiple APISIX instances**: Manage multiple control planes from one dashboard
 - **Per-instance roles**: Users can have different roles on different instances
 - **Resource ownership**: Routes, services, upstreams tagged with team ownership
-- **Node supervision**: Register and monitor data-plane nodes in decoupled (CP+DP) mode
+- **Node supervision**: Monitor the servers of a decoupled cluster (CP+DP) or of a standard cluster
 - **Route testing per node** (Phase 4): Test route propagation across specific nodes or all nodes to diagnose configuration sync issues
 
 ### Route Testing per Node
@@ -67,20 +69,26 @@ request from the dashboard's container to that address: without it a test
 answers "Instance has no gateway_url configured", and `localhost` there is
 the dashboard itself. Not the Admin port 9180, which has no routes.
 
-## Decoupled mode: supervising data planes
+## Clusters: supervising their servers
 
 In APISIX's decoupled mode, one control plane (CP) holds the Admin API and
-the data planes (DP) serve the traffic. DPs have no Admin API and register
-nowhere, so the dashboard cannot find them by itself: you register the CP as
-the instance, with the deployment type **Multi-node (Decoupled)**, and declare
-each DP as a node in the instance's **Nodes** tab (super admin only).
+the data planes (DP) serve the traffic. You register the CP as the instance,
+with the deployment type **Decoupled cluster**, and tell the dashboard where
+its DPs are, its **nodes** (super admin only):
+
+- **Entered by hand**: you declare each DP in the instance's **Nodes** tab.
+- **Found by DNS**: you give one DNS name, and each of its addresses is a node.
+  They come and go by themselves. This is the choice for
+  [Kubernetes](./kubernetes/).
 
 The dashboard then reads each DP's **Control API**. It never writes to it.
 
-**Standard clusters** are supervised the same way: several full gateways on the
-same etcd cluster and prefix. Register one of them as a **Standard** instance
-and declare all of them, that one included, as nodes. Its Admin API is the
-reference for configuration sync; the dashboard does not fail over to another.
+A **standard cluster** is several full gateways on the same etcd cluster and
+prefix. Register one of them with the deployment type **Standard cluster**, and
+all of them, that one included, as its nodes. Its Admin API is the reference
+for configuration sync. Give the other nodes their **Admin API URL** too, and
+the dashboard configures the cluster through one of them when the first is
+down. This does not apply to nodes found by DNS.
 
 ### Try it on this stack
 
@@ -89,8 +97,8 @@ docker compose -f docker-compose.yml -f docker-compose.decoupled.yml up -d
 ```
 
 This adds a CP and two DPs on the stack's network. Register
-`http://apisix_cp:9180` (same demo admin key as above) as a **Multi-node
-(Decoupled)** instance, then add two nodes:
+`http://apisix_cp:9180` (same demo admin key as above) as a **Decoupled
+cluster**, then add two nodes:
 
 | Node | Control API URL | Gateway URL |
 |---|---|---|
@@ -148,7 +156,7 @@ apisix:
 **Keep the Control API on an internal network.** It has no authentication
 and accepts writes (plugin reload, garbage collection). Only the dashboard
 should reach port 9090: never publish it on the host or the internet, and
-on Kubernetes restrict it with a NetworkPolicy.
+on Kubernetes restrict it with a [NetworkPolicy](./kubernetes/apisix-network-policy.yaml).
 
 The dashboard compares each DP with the CP's Admin API, so the CP must be
 registered with a working admin key. Only the etcd config provider is
