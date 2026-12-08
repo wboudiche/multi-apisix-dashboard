@@ -145,6 +145,8 @@ export type CreateInstanceInput = {
   gateway_url?: string;
   control_api_url?: string;
   is_active?: boolean;
+  /** The backend takes none as 'standard'. */
+  type?: 'standard' | 'decoupled';
 };
 
 /** Trailing slashes and case are not meaningful when comparing admin URLs. */
@@ -262,6 +264,7 @@ export async function ensureInstance(token: string, input: CreateInstanceInput):
       gateway_url: input.gateway_url ?? '',
       control_api_url: input.control_api_url ?? '',
       is_active: input.is_active ?? true,
+      type: input.type,
     },
   });
   return created as Instance;

@@ -14,96 +14,93 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { expect, type Locator, type Page } from '@playwright/test';
+import { uiGoto } from '@e2e/utils/ui';
+import { i18n } from '@e2e/utils/ui/i18n';
+import { expect, type Page } from '@playwright/test';
 
-export class NodesPage {
-  constructor(private page: Page) {}
+/** What to type in the node form. A field left out is left as it is. */
+type NodeForm = {
+  name?: string;
+  controlApiUrl?: string;
+  gatewayUrl?: string;
+  enabled?: boolean;
+};
 
-  async goto(instanceId: string): Promise<void> {
-    await this.page.goto(`/ui/instances/${instanceId}/nodes`);
-  }
+const locator = {
+  getAddNodeBtn: (page: Page) =>
+    page.getByRole('button', { name: i18n.t('nodes.addNode'), exact: true }),
+  /** The form, the delete confirmation or a node's detail: one is open at a time. */
+  getDialog: (page: Page) => page.getByRole('dialog'),
+  getNodeRow: (page: Page, name: string) => page.getByRole('row').filter({ hasText: name }),
+  getEditBtn: (page: Page, name: string) =>
+    locator.getNodeRow(page, name).getByRole('button', { name: i18n.t('nodes.actionEdit') }),
+  getDeleteBtn: (page: Page, name: string) =>
+    locator.getNodeRow(page, name).getByRole('button', { name: i18n.t('nodes.actionDelete') }),
+  getTestBtn: (page: Page, name: string) =>
+    locator.getNodeRow(page, name).getByRole('button', { name: i18n.t('nodes.actionTest') }),
+};
 
-  async getNodesTab(): Promise<Locator> {
-    return this.page.getByRole('tab', { name: 'Nodes', exact: true });
-  }
+const assert = {
+  /** The page is on screen, with the nodes it read. */
+  isNodesPage: async (page: Page) => {
+    await expect(locator.getAddNodeBtn(page)).toBeVisible();
+  },
+};
 
-  async getAddNodeButton(): Promise<Locator> {
-    return this.page.getByRole('button', { name: 'Add Node', exact: true });
-  }
+const goto = {
+  toNodes: (page: Page, instanceId: string) =>
+    uiGoto(page, '/instances/$id/nodes', { id: instanceId }),
+};
 
-  async getNodeRow(name: string): Promise<Locator> {
-    return this.page.getByRole('row').filter({ hasText: name });
-  }
-
-  async clickNodeRow(name: string): Promise<void> {
-    const row = await this.getNodeRow(name);
-    await row.click();
-  }
-
-  async getNodeDrawer(): Promise<Locator> {
-    return this.page.getByRole('dialog').or(this.page.locator('[role="complementary"]'));
-  }
-
-  async getEditButton(name: string): Promise<Locator> {
-    const row = await this.getNodeRow(name);
-    return row.getByRole('button', { name: /edit/i });
-  }
-
-  async getDeleteButton(name: string): Promise<Locator> {
-    const row = await this.getNodeRow(name);
-    return row.getByRole('button', { name: /delete/i });
-  }
-
-  async fillNodeForm(data: {
-    name: string;
-    controlApiUrl: string;
-    gatewayUrl?: string;
-    enabled?: boolean;
-  }): Promise<void> {
-    await this.page.getByLabel('Name').fill(data.name);
-    await this.page.getByLabel('Control API URL').fill(data.controlApiUrl);
-    
-    if (data.gatewayUrl) {
-      await this.page.getByLabel('Gateway URL').fill(data.gatewayUrl);
+const action = {
+  fillForm: async (page: Page, node: NodeForm) => {
+    const form = locator.getDialog(page);
+    const field = (label: string) => form.getByRole('textbox', { name: label, exact: true });
+    if (node.name !== undefined) {
+      await field(i18n.t('nodes.form.name')).fill(node.name);
     }
-    
-    if (data.enabled !== undefined) {
-      const checkbox = this.page.getByLabel('Enabled');
-      const isChecked = await checkbox.isChecked();
-      if (data.enabled !== isChecked) {
-        await checkbox.click();
-      }
+    if (node.controlApiUrl !== undefined) {
+      await field(i18n.t('nodes.form.controlApiUrl')).fill(node.controlApiUrl);
     }
-  }
+    if (node.gatewayUrl !== undefined) {
+      await field(i18n.t('nodes.form.gatewayUrl')).fill(node.gatewayUrl);
+    }
+    if (node.enabled !== undefined) {
+      await form
+        .getByRole('switch', { name: i18n.t('nodes.form.enabled') })
+        .setChecked(node.enabled);
+    }
+  },
+  /** Opens the form, fills it and sends it. What comes back is the caller's to check. */
+  addNode: async (page: Page, node: NodeForm & { name: string; controlApiUrl: string }) => {
+    await locator.getAddNodeBtn(page).click();
+    await action.fillForm(page, node);
+    await locator
+      .getDialog(page)
+      .getByRole('button', { name: i18n.t('form.btn.create'), exact: true })
+      .click();
+  },
+  editNode: async (page: Page, name: string, changes: NodeForm) => {
+    await locator.getEditBtn(page, name).click();
+    await action.fillForm(page, changes);
+    await locator
+      .getDialog(page)
+      .getByRole('button', { name: i18n.t('form.btn.save'), exact: true })
+      .click();
+  },
+  deleteNode: async (page: Page, name: string) => {
+    await locator.getDeleteBtn(page, name).click();
+    const confirm = locator.getDialog(page);
+    await expect(confirm).toContainText(i18n.t('nodes.deleteTitle', { name }));
+    await confirm
+      .getByRole('button', { name: i18n.t('nodes.actionDelete'), exact: true })
+      .click();
+  },
+};
 
-  async submitNodeForm(): Promise<void> {
-    await this.page.getByRole('button', { name: 'Submit', exact: true }).click();
-  }
-
-  async assertNodeInTable(name: string): Promise<void> {
-    const row = await this.getNodeRow(name);
-    await expect(row).toBeVisible({ timeout: 10000 });
-  }
-
-  async assertNodeNotInTable(name: string): Promise<void> {
-    const row = await this.getNodeRow(name);
-    await expect(row).toHaveCount(0, { timeout: 5000 });
-  }
-
-  async openNodeDrawer(name: string): Promise<void> {
-    await this.clickNodeRow(name);
-    await expect(this.getNodeDrawer()).toBeVisible({ timeout: 10000 });
-  }
-
-  async getTestPropagationHint(): Promise<Locator> {
-    const drawer = await this.getNodeDrawer();
-    return drawer.getByText(/test propagation/i);
-  }
-
-  async closeDrawer(): Promise<void> {
-    const drawer = await this.getNodeDrawer();
-    const closeButton = drawer.getByRole('button', { name: /close/i }).first();
-    await closeButton.click();
-    await expect(drawer).toBeHidden({ timeout: 5000 });
-  }
-}
+export const nodesPom = {
+  ...locator,
+  ...assert,
+  ...goto,
+  ...action,
+};

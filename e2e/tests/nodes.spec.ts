@@ -14,317 +14,208 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { NodesPage } from '@e2e/pom/nodes';
-import { e2eReq } from '@e2e/utils/req';
+import { adminPom } from '@e2e/pom/admin';
+import { nodesPom } from '@e2e/pom/nodes';
+import { permission } from '@e2e/pom/permission';
+import { adminToken, deleteInstancesByPrefix, deleteUsersByPrefix } from '@e2e/utils/admin-api';
+import { randomId } from '@e2e/utils/common';
+import { getFixtures } from '@e2e/utils/fixtures';
+import {
+  apiFetch,
+  ensureInstance,
+  ensureUser,
+  ensureUserInstanceRole,
+  HttpError,
+  loginAdmin,
+} from '@e2e/utils/seed-client';
 import { test } from '@e2e/utils/test';
+import { uiCell, uiGoto, uiHasToastMsg } from '@e2e/utils/ui';
+import { i18n } from '@e2e/utils/ui/i18n';
 import { expect } from '@playwright/test';
 
 /**
- * E2E tests for the decoupled node supervision feature.
- * 
- * These tests verify:
- * - RBAC: only admins can access nodes page
- * - Type guard: standard instances have no nodes tab
- * - CRUD: create, view, edit, delete nodes
- * - State management: enabled/disabled states
- * - UI: drawer, health badges, conflict handling
- * 
- * Note: Tests that require a fully functional backend (node health checks,
- * config sync verification) are marked with test.skip and require a running
- * APISIX cluster in the test environment.
+ * Where the super admin declares the servers behind an instance, and what the
+ * other roles read of them.
+ *
+ * Each test has an instance of its own. A node on one of the two the suite
+ * shares would put that instance's cluster state in the header, on the
+ * overview and in the instance list while other specs read them there.
  */
+const PREFIX = randomId('e2e-nodes');
 
-const DECOUPLED_INSTANCE_NAME = 'e2e-decoupled';
-const STANDARD_INSTANCE_NAME = 'e2e-standard';
+/**
+ * A name that never resolves (RFC 6761), so the node is unreachable wherever
+ * the suite runs, and at once rather than after a timeout. Not the gateways of
+ * the e2e stack: they are on loopback, which the backend refuses for a node
+ * unless it was started with NODE_ALLOW_LOOPBACK.
+ */
+const NOWHERE = 'e2e.invalid';
+const nodeUrl = (host: string) => `http://${host}.${NOWHERE}:9090`;
 
-test.describe('Nodes Page - RBAC', () => {
-  // Note: This test requires proper RBAC implementation in the backend
-  test.skip('viewer cannot access nodes page', async ({ page }) => {
-    // TODO: Implement viewer role authentication and test access denial
-    // This requires:
-    // 1. Create a viewer user in global setup
-    // 2. Login as viewer
-    // 3. Navigate to nodes page
-    // 4. Expect 403 or redirect to instances list
-    await page.goto('/ui/instances/test-instance-id/nodes');
-    await expect(page.getByText(/access denied|forbidden/i)).toBeVisible();
+// Nothing listens on them. One each, so that no instance trips the warning
+// about an Admin API already registered.
+let nextDeadPort = 20;
+const createInstance = async (name: string, type: 'standard' | 'decoupled') =>
+  ensureInstance(await adminToken(), {
+    name: `${PREFIX}-${name}`,
+    admin_api_url: `http://127.0.0.1:${nextDeadPort++}`,
+    admin_key: 'unused-by-this-spec',
+    type,
   });
 
-  test('super_admin can access nodes page', async ({ page }) => {
-    // Navigate to an instance's nodes page
-    // Note: This test assumes a decoupled instance exists
-    // In a real test suite, we would create one in beforeEach
-    await page.goto('/ui/instances');
-    
-    // Verify we have access (no 403 error)
-    // The exact UI depends on whether decoupled instances exist
-    await expect(page).toHaveURL(/instances/);
+const declareNode = async (instanceId: string, name: string) =>
+  apiFetch(`/api/v1/instances/${instanceId}/nodes`, await adminToken(), {
+    method: 'POST',
+    json: { name, control_api_url: nodeUrl(name) },
   });
+
+test.afterAll(async () => {
+  await deleteUsersByPrefix(PREFIX);
+  await deleteInstancesByPrefix(PREFIX);
 });
 
-test.describe('Nodes Page - Type Guard', () => {
-  test.skip('standard instance shows no nodes tab', async ({ page }) => {
-    // This test requires:
-    // 1. A standard (coupled) instance to exist
-    // 2. Navigate to the instance detail/routes page
-    // 3. Verify no "Nodes" tab is visible
-    
-    // Create a standard instance via API
-    const standardInstance = await e2eReq.post('/api/v1/instances', {
-      name: STANDARD_INSTANCE_NAME,
-      admin_api_url: 'http://localhost:9180',
-      admin_key: 'test-key',
-      // Standard instance - no control_api_url
-    });
+test('adds a node, renames it, disables it and deletes it', async ({ page }) => {
+  const instance = await createInstance('crud', 'decoupled');
+  await nodesPom.toNodes(page, instance.id);
+  await nodesPom.isNodesPage(page);
+  await expect(page.getByText(i18n.t('nodes.noNodes'))).toBeVisible();
 
-    const instanceId = standardInstance.id;
-    
-    try {
-      await page.goto(`/ui/instances/${instanceId}`);
-      
-      // Should not see a Nodes tab
-      const nodesTab = page.getByRole('tab', { name: 'Nodes', exact: true });
-      await expect(nodesTab).toHaveCount(0);
-    } finally {
-      // Cleanup
-      await e2eReq.delete(`/api/v1/instances/${instanceId}`).catch(() => null);
-    }
-  });
+  const controlApiUrl = nodeUrl('crud');
+  const gatewayUrl = `http://crud.${NOWHERE}:9080`;
+  await nodesPom.addNode(page, { name: 'before', controlApiUrl, gatewayUrl });
+  // Saved, with a word on it: nothing answers at that address.
+  await uiHasToastMsg(page, { hasText: i18n.t('instances.saveWarningTitle') });
+  // The super admin reads both addresses on the row.
+  await expect(uiCell(nodesPom.getNodeRow(page, 'before'), controlApiUrl)).toBeVisible();
+  await expect(uiCell(nodesPom.getNodeRow(page, 'before'), gatewayUrl)).toBeVisible();
+
+  await nodesPom.editNode(page, 'before', { name: 'after' });
+  // The address has not changed, so it is not tested again.
+  await uiHasToastMsg(page, { hasText: i18n.t('nodes.updateSuccess') });
+  await expect(nodesPom.getNodeRow(page, 'after')).toBeVisible();
+  await expect(nodesPom.getNodeRow(page, 'before')).toHaveCount(0);
+
+  await nodesPom.editNode(page, 'after', { enabled: false });
+  await uiHasToastMsg(page, { hasText: i18n.t('nodes.updateSuccess') });
+  // The state, and the line that dates it: both say "Disabled".
+  await expect(
+    nodesPom.getNodeRow(page, 'after').getByText(i18n.t('nodes.status.disabled'), { exact: true })
+  ).toBeVisible();
+  await expect(nodesPom.getNodeRow(page, 'after')).toContainText(
+    i18n.t('nodes.disabledSince', { date: '' }).trim()
+  );
+
+  await nodesPom.deleteNode(page, 'after');
+  await uiHasToastMsg(page, { hasText: i18n.t('nodes.deleteSuccess') });
+  await expect(page.getByText(i18n.t('nodes.noNodes'))).toBeVisible();
 });
 
-test.describe('Nodes Page - CRUD Operations', () => {
-  let instanceId: string;
-  let nodesPage: NodesPage;
+test('refuses a name another node has, whatever its case, and names that node', async ({
+  page,
+}) => {
+  const instance = await createInstance('duplicate', 'decoupled');
+  await declareNode(instance.id, 'taken');
+  await nodesPom.toNodes(page, instance.id);
+  await expect(nodesPom.getNodeRow(page, 'taken')).toBeVisible();
 
-  test.beforeEach(async ({ page }) => {
-    // Note: In a real implementation, create a decoupled instance here
-    // For now, this test is skipped as it requires backend setup
-    nodesPage = new NodesPage(page);
+  await nodesPom.addNode(page, { name: 'TAKEN', controlApiUrl: nodeUrl('other') });
+
+  await uiHasToastMsg(page, {
+    hasText: i18n.t('nodes.conflicts.duplicateName', { name: 'taken' }),
   });
-
-  test.skip('create, view, edit, delete node', async ({ page }) => {
-    // This test requires a decoupled instance with control_api_url
-    // Create decoupled instance
-    const instance = await e2eReq.post('/api/v1/instances', {
-      name: DECOUPLED_INSTANCE_NAME,
-      admin_api_url: 'http://localhost:9180',
-      admin_key: 'test-key',
-      control_api_url: 'http://localhost:9180',
-    });
-    instanceId = instance.id;
-
-    try {
-      await nodesPage.goto(instanceId);
-
-      // Create node
-      const addButton = await nodesPage.getAddNodeButton();
-      await addButton.click();
-
-      await nodesPage.fillNodeForm({
-        name: 'Test Node 1',
-        controlApiUrl: 'http://localhost:9180',
-        gatewayUrl: 'http://localhost:9080',
-        enabled: true,
-      });
-      await nodesPage.submitNodeForm();
-
-      // Verify node appears in table
-      await nodesPage.assertNodeInTable('Test Node 1');
-
-      // Edit node
-      const editButton = await nodesPage.getEditButton('Test Node 1');
-      await editButton.click();
-
-      await nodesPage.fillNodeForm({
-        name: 'Test Node 1 Updated',
-        controlApiUrl: 'http://localhost:9180',
-        gatewayUrl: 'http://localhost:9080',
-      });
-      await nodesPage.submitNodeForm();
-
-      // Verify updated name
-      await nodesPage.assertNodeInTable('Test Node 1 Updated');
-      await nodesPage.assertNodeNotInTable('Test Node 1');
-
-      // Delete node
-      const deleteButton = await nodesPage.getDeleteButton('Test Node 1 Updated');
-      await deleteButton.click();
-      
-      // Confirm deletion
-      await page.getByRole('button', { name: 'Confirm' }).click();
-
-      // Verify node is gone
-      await nodesPage.assertNodeNotInTable('Test Node 1 Updated');
-    } finally {
-      // Cleanup
-      await e2eReq.delete(`/api/v1/instances/${instanceId}`).catch(() => null);
-    }
-  });
-
-  test.skip('disabled state: disable node greys row', async ({ page }) => {
-    // Create decoupled instance
-    const instance = await e2eReq.post('/api/v1/instances', {
-      name: DECOUPLED_INSTANCE_NAME,
-      admin_api_url: 'http://localhost:9180',
-      admin_key: 'test-key',
-      control_api_url: 'http://localhost:9180',
-    });
-    instanceId = instance.id;
-
-    try {
-      await nodesPage.goto(instanceId);
-
-      // Create enabled node
-      const addButton = await nodesPage.getAddNodeButton();
-      await addButton.click();
-
-      await nodesPage.fillNodeForm({
-        name: 'Test Node Disable',
-        controlApiUrl: 'http://localhost:9180',
-        enabled: true,
-      });
-      await nodesPage.submitNodeForm();
-
-      // Verify node is enabled
-      const row = await nodesPage.getNodeRow('Test Node Disable');
-      await expect(row).toBeVisible();
-
-      // Edit to disable
-      const editButton = await nodesPage.getEditButton('Test Node Disable');
-      await editButton.click();
-
-      await nodesPage.fillNodeForm({
-        name: 'Test Node Disable',
-        controlApiUrl: 'http://localhost:9180',
-        enabled: false,
-      });
-      await nodesPage.submitNodeForm();
-
-      // Verify row shows disabled state (opacity or badge)
-      const disabledRow = await nodesPage.getNodeRow('Test Node Disable');
-      await expect(disabledRow.getByText(/disabled/i)).toBeVisible();
-    } finally {
-      // Cleanup
-      await e2eReq.delete(`/api/v1/instances/${instanceId}`).catch(() => null);
-    }
-  });
+  // The form stays open on what was typed, for the operator to correct.
+  await expect(nodesPom.getDialog(page)).toBeVisible();
 });
 
-test.describe('Nodes Page - UI Features', () => {
-  test.skip('cluster health: instance list shows health badge for decoupled', async ({ page }) => {
-    // This test verifies that the instance list shows cluster health for decoupled instances
-    // Requires a decoupled instance with nodes
-    
-    // Create decoupled instance
-    const instance = await e2eReq.post('/api/v1/instances', {
-      name: DECOUPLED_INSTANCE_NAME,
-      admin_api_url: 'http://localhost:9180',
-      admin_key: 'test-key',
-      control_api_url: 'http://localhost:9180',
-    });
-    const instanceId = instance.id;
+test('opens the detail of a node from its row', async ({ page }) => {
+  const instance = await createInstance('detail', 'decoupled');
+  await declareNode(instance.id, 'detailed');
+  await nodesPom.toNodes(page, instance.id);
 
-    try {
-      // Navigate to instances list
-      await page.goto('/ui/instances');
+  await nodesPom.getNodeRow(page, 'detailed').click();
 
-      // Find the instance row
-      const instanceRow = page.getByRole('row').filter({ hasText: DECOUPLED_INSTANCE_NAME });
-      await expect(instanceRow).toBeVisible();
+  const detail = nodesPom.getDialog(page);
+  await expect(detail.getByText(i18n.t('nodes.drawer.general'), { exact: true })).toBeVisible();
+  await expect(detail.getByText(nodeUrl('detailed'), { exact: true })).toBeVisible();
+});
 
-      // Verify health badge is present
-      // The badge might show "unknown" initially, "healthy", "degraded", or "critical"
-      const healthBadge = instanceRow.locator('[role="status"]');
-      await expect(healthBadge).toBeVisible();
-    } finally {
-      // Cleanup
-      await e2eReq.delete(`/api/v1/instances/${instanceId}`).catch(() => null);
-    }
+test('says that a node cannot be reached', async ({ page }) => {
+  const instance = await createInstance('unreachable', 'decoupled');
+  await declareNode(instance.id, 'lost');
+  await nodesPom.toNodes(page, instance.id);
+
+  // The button's own test, answered at once.
+  await nodesPom.getTestBtn(page, 'lost').click();
+  await uiHasToastMsg(page, { hasText: i18n.t('nodes.testFailed') });
+
+  // And supervision, which the row shows once it has read it.
+  await expect(async () => {
+    await page.reload();
+    await expect(
+      nodesPom
+        .getNodeRow(page, 'lost')
+        .getByText(i18n.t('nodes.status.unreachable'), { exact: true })
+    ).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 20000 });
+});
+
+test('a standard instance reads as a cluster from two nodes on', async ({ page }) => {
+  const instance = await createInstance('standard', 'standard');
+  const row = adminPom.rowByText(page, instance.name);
+
+  await nodesPom.toNodes(page, instance.id);
+  await expect(page.getByText(i18n.t('nodes.standaloneHelp'))).toBeVisible();
+
+  await declareNode(instance.id, 'one');
+  await declareNode(instance.id, 'two');
+  await page.reload();
+  await expect(page.getByText(i18n.t('nodes.standardHelp'))).toBeVisible();
+
+  await adminPom.toInstances(page);
+  await expect(row.getByText(i18n.t('overview.typeStandardCluster'), { exact: true })).toBeVisible();
+  // From the row, the way back to its nodes.
+  await row.getByRole('button', { name: i18n.t('nodes.instance.manageNodes') }).click();
+  await expect(nodesPom.getNodeRow(page, 'two')).toBeVisible();
+});
+
+test('a viewer reads the state of the nodes and no address', async ({ browser }) => {
+  // Two accounts of set-up, a login and two pages.
+  test.setTimeout(90_000);
+  const password = 'E2e-Nodes!Viewer#1';
+  const username = `${PREFIX}-viewer`;
+  const instance = await createInstance('viewer', 'decoupled');
+  await declareNode(instance.id, 'watched');
+  const token = await adminToken();
+  const viewer = await ensureUser(token, { username, password });
+  await ensureUserInstanceRole(token, viewer.id, instance.id, {
+    role: 'viewer',
+    team_id: getFixtures().viewersTeamId,
   });
 
-  test.skip('drawer: row click opens drawer with sections', async ({ page }) => {
-    // Create decoupled instance and node
-    const instance = await e2eReq.post('/api/v1/instances', {
-      name: DECOUPLED_INSTANCE_NAME,
-      admin_api_url: 'http://localhost:9180',
-      admin_key: 'test-key',
-      control_api_url: 'http://localhost:9180',
-    });
-    const instanceId = instance.id;
+  const context = await browser.newContext({ storageState: undefined });
+  try {
+    const page = await context.newPage();
+    await permission.loginAs(page, username, password);
+    await permission.switchInstance(page, instance.name);
 
-    try {
-      const nodesPage = new NodesPage(page);
-      await nodesPage.goto(instanceId);
+    await uiGoto(page, '/nodes');
+    await expect(nodesPom.getNodeRow(page, 'watched')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText(NOWHERE);
 
-      // Create a node first
-      const addButton = await nodesPage.getAddNodeButton();
-      await addButton.click();
+    // Where nodes are declared, with their addresses, is the super admin's.
+    await nodesPom.toNodes(page, instance.id);
+    await expect(page.getByText(i18n.t('instances.accessDeniedTitle'))).toBeVisible();
+    await expect(page.locator('main')).not.toContainText(NOWHERE);
+  } finally {
+    await context.close();
+  }
 
-      await nodesPage.fillNodeForm({
-        name: 'Test Node Drawer',
-        controlApiUrl: 'http://localhost:9180',
-      });
-      await nodesPage.submitNodeForm();
-
-      // Click node row
-      await nodesPage.clickNodeRow('Test Node Drawer');
-
-      // Verify drawer opens
-      const drawer = await nodesPage.getNodeDrawer();
-      await expect(drawer).toBeVisible();
-
-      // Verify General section is visible
-      await expect(drawer.getByText('General')).toBeVisible();
-    } finally {
-      // Cleanup
-      await e2eReq.delete(`/api/v1/instances/${instanceId}`).catch(() => null);
-    }
-  });
-
-  test.skip('conflict: duplicate node name shows error', async ({ page }) => {
-    // Create decoupled instance
-    const instance = await e2eReq.post('/api/v1/instances', {
-      name: DECOUPLED_INSTANCE_NAME,
-      admin_api_url: 'http://localhost:9180',
-      admin_key: 'test-key',
-      control_api_url: 'http://localhost:9180',
-    });
-    const instanceId = instance.id;
-
-    try {
-      const nodesPage = new NodesPage(page);
-      await nodesPage.goto(instanceId);
-
-      // Create first node
-      let addButton = await nodesPage.getAddNodeButton();
-      await addButton.click();
-
-      await nodesPage.fillNodeForm({
-        name: 'Duplicate Node',
-        controlApiUrl: 'http://localhost:9180',
-      });
-      await nodesPage.submitNodeForm();
-
-      // Wait for success
-      await nodesPage.assertNodeInTable('Duplicate Node');
-
-      // Try to create second node with same name
-      addButton = await nodesPage.getAddNodeButton();
-      await addButton.click();
-
-      await nodesPage.fillNodeForm({
-        name: 'Duplicate Node',
-        controlApiUrl: 'http://localhost:9181', // Different URL
-      });
-      await nodesPage.submitNodeForm();
-
-      // Verify error message appears
-      await expect(
-        page.getByText(/already exists|duplicate|conflict/i)
-      ).toBeVisible({ timeout: 5000 });
-    } finally {
-      // Cleanup
-      await e2eReq.delete(`/api/v1/instances/${instanceId}`).catch(() => null);
-    }
-  });
+  // And by the API, which the page is only one caller of.
+  const refused = await apiFetch(
+    `/api/v1/instances/${instance.id}/nodes`,
+    await loginAdmin(username, password),
+    { headers: { 'X-Instance-ID': instance.id } }
+  ).catch((err: unknown) => err);
+  expect(refused).toBeInstanceOf(HttpError);
+  expect((refused as HttpError).status).toBe(403);
 });
