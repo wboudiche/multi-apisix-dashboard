@@ -1831,7 +1831,6 @@
       "loadFailed": "No se pudieron leer los nodos de esta instancia.",
       "noNodes": "Sin nodos",
       "noNodesBody": "Esta instancia no tiene nodos que mostrar.",
-      "manage": "Gestionar nodos",
       "card": "Clúster"
     },
     "standardHelp": "Clúster estándar: declare cada servidor que comparte el clúster etcd y el prefijo de esta instancia, incluido el registrado. La Admin API del servidor registrado es la referencia para la sincronización de la configuración.",

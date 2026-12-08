@@ -1829,7 +1829,6 @@
       "loadFailed": "Bu örneğin düğümleri okunamadı.",
       "noNodes": "Düğüm yok",
       "noNodesBody": "Bu örnekte gösterilecek düğüm yok.",
-      "manage": "Düğümleri yönet",
       "card": "Küme"
     },
     "standardHelp": "Standart küme: bu örneğin etcd kümesini ve önekini paylaşan her sunucuyu, kayıtlı olan dahil, bildirin. Kayıtlı sunucunun Admin API'si yapılandırma senkronizasyonu için referanstır.",

@@ -52,10 +52,8 @@ import {
 } from '@/apis/instances';
 import { instancesQueryOptions } from '@/apis/queries';
 import { RouteActionIconBtn } from '@/components/Btn';
-import { DisabledReminderIcon } from '@/components/DisabledReminderIcon';
-import { clusterReasonLabel } from '@/config/cluster-reason';
+import { ConnectivityBadge } from '@/components/ConnectivityBadge';
 import { deploymentLabel } from '@/config/deployment-label';
-import { healthReason } from '@/config/health-reason';
 import { usePermission } from '@/hooks/usePermission';
 import { currentUserAtom } from '@/stores/auth';
 import { currentInstanceIdAtom } from '@/stores/instance';
@@ -75,97 +73,6 @@ import { InstanceFormModal } from './-InstanceFormModal';
 
 /** How often the list is read again: as often as the states it shows are. */
 const REFRESH_MS = 30_000;
-
-/**
- * Reports whether the gateway actually answered. Deliberately independent of
- * `is_active`, which only records whether an admin enabled the instance.
- */
-const ConnectivityBadge = ({
-  health,
-  loaded,
-  failed,
-}: {
-  health?: InstanceHealth;
-  loaded: boolean;
-  failed: boolean;
-}) => {
-  const { t } = useTranslation();
-
-  if (!loaded) {
-    return (
-      <Badge color="gray" variant="outline">
-        {t('instances.checking')}
-      </Badge>
-    );
-  }
-
-  // Loaded but nothing to show: the probe itself failed, or reported nothing for
-  // this instance. Either way the state is unknown, and saying so is the point —
-  // an indefinite "Checking…" reads as healthy.
-  if (failed || !health) {
-    return (
-      <Tooltip label={t('instances.connectivityUnknownHint')}>
-        <Badge color="orange" variant="light">
-          {t('instances.connectivityUnknown')}
-        </Badge>
-      </Tooltip>
-    );
-  }
-
-  const connected = health.status === 'Connected';
-  const reason = healthReason(t, health);
-
-  // For decoupled instances: incorporate cluster_health and node counts
-  if (health.cluster_health && health.cluster_health !== 'absent') {
-    const { cluster_health, nodes_active_count, nodes_healthy, node_disabled_count } = health;
-    const activeCount = nodes_active_count ?? 0;
-    const healthyCount = nodes_healthy ?? 0;
-    
-    const why = [reason, clusterReasonLabel(t, health.cluster_reason)].filter(Boolean);
-
-    const clusterColor =
-      cluster_health === 'critical' ? 'red' :
-      cluster_health === 'degraded' ? 'orange' :
-      cluster_health === 'healthy' ? 'green' : 'gray';
-
-    const clusterLabel =
-      cluster_health === 'critical' ? t('nodes.clusterHealth.critical') :
-      cluster_health === 'degraded' ? t('nodes.clusterHealth.degraded') :
-      cluster_health === 'healthy' ? t('nodes.clusterHealth.healthy') :
-      t('nodes.clusterHealth.unknown');
-
-    const nodeCountText = cluster_health === 'unknown'
-      ? t('nodes.instance.clusterSummaryNoDisabled', { active: activeCount, total: activeCount })
-      : t('nodes.instance.clusterSummaryNoDisabled', { active: healthyCount, total: activeCount });
-
-    const disabledText = node_disabled_count && node_disabled_count > 0
-      ? ` · ${node_disabled_count} ${t('instances.disabled').toLowerCase()}`
-      : '';
-    return (
-      <Group gap={6} wrap="nowrap">
-        <Tooltip label={why.join(' · ')} disabled={why.length === 0} multiline maw={320}>
-          <Badge color={clusterColor} variant="light">
-            <Group gap="xs" wrap="nowrap">
-              <Text size="xs" fw={500} span>{clusterLabel}</Text>
-              <Text size="xs" c="dimmed" span>·</Text>
-              <Text size="xs" span>{nodeCountText}{disabledText}</Text>
-            </Group>
-          </Badge>
-        </Tooltip>
-        <DisabledReminderIcon nodes={health.nodes} />
-      </Group>
-    );
-  }
-
-  // Standard instances: existing behavior unchanged
-  return (
-    <Tooltip label={reason} disabled={!reason}>
-      <Badge color={connected ? 'green' : 'red'} variant="light">
-        {connected ? t('instances.connected') : t('instances.unreachable')}
-      </Badge>
-    </Tooltip>
-  );
-};
 
 /** Resources that live on the gateway and survive the instance's deletion. */
 const GATEWAY_RESOURCES = [

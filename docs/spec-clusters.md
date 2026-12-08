@@ -107,7 +107,7 @@ Si le cluster est créé mais pas son premier serveur (nom refusé, par exemple)
 ### 3.4 Les autres pages
 
 - **Manage nodes** : une colonne « Admin API » pour un cluster standard, et une mise à jour toutes les 30 secondes (aucune aujourd'hui). Avec le DNS, la liste est en lecture seule.
-- **Nodes** (tous les rôles) : le titre « Data Plane Nodes » devient « Nodes », car il est faux pour un cluster standard.
+- **Nodes** (tous les rôles) : le titre « Data Plane Nodes » devient « Nodes », car il est faux pour un cluster standard. Le super admin y a un lien vers **Manage nodes** quand l'instance choisie est un cluster, standard ou découplé. Une instance standard, qui n'a pas de nœuds, s'y affiche elle-même : son nom et sa connexion.
 - **Overview** : les mêmes libellés de type que la liste.
 - Modifier un nœud en lui donnant un nom ou une adresse déjà pris affiche un message traduit (une phrase en anglais aujourd'hui).
 
@@ -365,6 +365,8 @@ Rien ne change pour l'utilisateur, sauf les corrections 4 et 5.
 | `/nodes/resolve` | Sous `/instances/:id` | Hors de l'instance, qui n'existe pas encore |
 | Ancien enregistrement sans `node_source` | `none` | `static` s'il a déjà des nœuds, sinon ils disparaîtraient |
 | Cadre, Admin API par serveur, bascule | Non prévus | Ajoutés |
+| Lien de gestion sur la page `/nodes` | Super admin, quand l'instance n'a pas de nœud | Super admin, pour tout cluster ; pas pour une instance standard, qui n'a pas de nœuds |
+| Instance standard sur la page `/nodes` | « No nodes » | L'instance elle-même, avec sa connexion |
 | Santé des upstreams par nœud | Prévue | Retirée (spec v3.0, §3.6) |
 | État d'un nœud désactivé | Effacé | Dernier état connu gardé, en grisé (spec v3.0, §3.1) |
 | Taille maximale d'une liste lue | 8 MiB | 64 MiB, lue au fil de l'eau (spec v3.0, §5.5) |

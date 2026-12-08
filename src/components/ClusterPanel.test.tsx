@@ -16,12 +16,12 @@
  */
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render as rtlRender, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { getDefaultStore } from 'jotai';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ClusterNode, InstanceCluster } from '@/apis/cluster';
-import type { Instance } from '@/apis/instances';
+import { clusterApi, type ClusterNode, type InstanceCluster } from '@/apis/cluster';
+import { type Instance, instanceApi, type InstanceHealth } from '@/apis/instances';
 import { instancesAtom } from '@/stores/instance';
 
 import { ClusterPanel } from './ClusterPanel';
@@ -30,15 +30,6 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, opts?: Record<string, unknown>) => (opts ? `${key}:${JSON.stringify(opts)}` : key),
   }),
-}));
-
-vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
-}));
-
-let isSuperAdmin = false;
-vi.mock('@/hooks/usePermission', () => ({
-  usePermission: () => ({ isSuperAdmin }),
 }));
 
 vi.mock('@/apis/cluster', async (original) => ({
@@ -79,6 +70,8 @@ const cluster = (nodes: ClusterNode[], over: Partial<InstanceCluster> = {}): Ins
 const render = (data: InstanceCluster, props: { hideWhenEmpty?: boolean } = {}) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(['cluster', 'cp'], data);
+  // Read again as it is shown: to the same answer.
+  vi.mocked(clusterApi.get).mockResolvedValue(data);
   return rtlRender(
     <MantineProvider>
       <QueryClientProvider client={client}>
@@ -90,13 +83,13 @@ const render = (data: InstanceCluster, props: { hideWhenEmpty?: boolean } = {}) 
 
 /** The instance as the header lists it. */
 const register = (kind: Pick<Instance, 'type' | 'node_source'>) =>
-  getDefaultStore().set(instancesAtom, [{ id: 'cp', ...kind } as Instance]);
+  getDefaultStore().set(instancesAtom, [{ id: 'cp', name: 'gw', ...kind } as Instance]);
 
 describe('ClusterPanel', () => {
-  beforeEach(() => register({ type: 'decoupled', node_source: 'static' }));
   afterEach(() => {
     cleanup();
-    isSuperAdmin = false;
+    getDefaultStore().set(instancesAtom, []);
+    vi.restoreAllMocks();
   });
 
   it('shows the cluster line and one row per node, with no address column', () => {
@@ -110,26 +103,28 @@ describe('ClusterPanel', () => {
     expect(screen.queryByText('nodes.columnControlApi')).toBeNull();
   });
 
-  it('says there is no node, and points only the super admin to where they are declared', () => {
-    render(cluster([], { cluster_health: 'absent' }));
-    expect(screen.getByTestId('cluster-empty')).toBeTruthy();
-    expect(screen.queryByRole('link')).toBeNull();
-
-    cleanup();
-    isSuperAdmin = true;
-    render(cluster([], { cluster_health: 'absent' }));
-    expect(screen.getByRole('link').getAttribute('href')).toBe('/instances');
-  });
-
-  it.each([
-    ['none', 0],
-    ['static', 1],
-  ] as const)('points to where nodes are declared only if it may have some: %s', (source, links) => {
-    isSuperAdmin = true;
-    register({ type: 'standard', node_source: source });
+  it('says there is no node', () => {
+    register({ type: 'standard', node_source: 'static' });
     render(cluster([], { type: 'standard', cluster_health: 'absent' }));
     expect(screen.getByTestId('cluster-empty')).toBeTruthy();
-    expect(screen.queryAllByRole('link')).toHaveLength(links);
+    expect(screen.queryByTestId('standalone-instance')).toBeNull();
+  });
+
+  it('shows a gateway on its own in place of nodes, without its address', async () => {
+    const error = 'dial tcp 10.0.0.1:9180: connection refused';
+    vi.spyOn(instanceApi, 'listHealth').mockResolvedValue([
+      { instance_id: 'cp', status: 'Disconnected', code: 'unreachable', error } as InstanceHealth,
+    ]);
+    register({ type: 'standard', node_source: 'none' });
+    render(cluster([], { type: 'standard', cluster_health: 'absent' }));
+
+    expect(screen.getByText('gw')).toBeTruthy();
+    const badge = await screen.findByText('instances.unreachable');
+    expect(screen.queryByTestId('cluster-empty')).toBeNull();
+
+    fireEvent.mouseEnter(badge.closest('.mantine-Badge-root')!);
+    expect(await screen.findByText('instances.healthReason.unreachable')).toBeTruthy();
+    expect(screen.queryByText(error)).toBeNull();
   });
 
   it.each([true, false])('says why DNS gave no node, hidden when empty: %s', (hideWhenEmpty) => {
@@ -152,8 +147,10 @@ describe('ClusterPanel', () => {
   });
 
   it('shows nothing for an instance with no node when asked to hide it', () => {
+    register({ type: 'standard', node_source: 'none' });
     render(cluster([], { cluster_health: 'absent' }), { hideWhenEmpty: true });
     expect(screen.queryByTestId('cluster-empty')).toBeNull();
     expect(screen.queryByTestId('cluster-summary')).toBeNull();
+    expect(screen.queryByTestId('standalone-instance')).toBeNull();
   });
 });
