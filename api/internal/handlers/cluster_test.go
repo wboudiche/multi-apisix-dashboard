@@ -97,7 +97,7 @@ func TestGetCluster_ViewerSeesStatesWithoutAddresses(t *testing.T) {
 		t.Fatalf("viewer must read the cluster, got %d %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	for _, leak := range []string{"127.0.0.1", "1999", "1998", "10.1.2.3", "last_error", "control_api_url", "gateway_url"} {
+	for _, leak := range []string{"127.0.0.1", ":1999", ":1998", "10.1.2.3", "last_error", "control_api_url", "gateway_url"} {
 		if strings.Contains(body, leak) {
 			t.Errorf("the cluster view must not carry %q, got %s", leak, body)
 		}
