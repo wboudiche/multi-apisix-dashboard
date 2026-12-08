@@ -82,15 +82,15 @@ fi
 add_instance apisix-2 "{\"name\":\"apisix-2\",\"description\":\"Gateway 2 (e2e stack, etcd prefix /apisix2)\",\"admin_api_url\":\"http://127.0.0.1:9181\",\"admin_key\":\"$KEY\",\"type\":\"standard\"}"
 
 if curl -sf -m3 -o /dev/null -H "X-API-KEY: $KEY" http://127.0.0.1:19181/apisix/admin/routes; then
-  add_instance cluster-demo "{\"name\":\"cluster-demo\",\"description\":\"Decoupled demo: 1 control plane, 2 data planes\",\"admin_api_url\":\"http://127.0.0.1:19181\",\"admin_key\":\"$KEY\",\"gateway_url\":\"http://127.0.0.1:19082\",\"type\":\"decoupled\"}"
-  CID=$(id_of "$API/instances" cluster-demo)
+  add_instance cluster-decoupled "{\"name\":\"cluster-decoupled\",\"description\":\"Decoupled demo: 1 control plane, 2 data planes\",\"admin_api_url\":\"http://127.0.0.1:19181\",\"admin_key\":\"$KEY\",\"gateway_url\":\"http://127.0.0.1:19082\",\"type\":\"decoupled\"}"
+  CID=$(id_of "$API/instances" cluster-decoupled)
   add_node "$CID" dp1 http://127.0.0.1:19091 http://127.0.0.1:19082
   add_node "$CID" dp2 http://127.0.0.1:19092 http://127.0.0.1:19083
   # A route written on the control plane, answered by the data planes.
   curl -sf -o /dev/null -w "route /demo: [%{http_code}]\n" -X PUT http://127.0.0.1:19181/apisix/admin/routes/demo -H "X-API-KEY: $KEY" -H "$JSON" \
     -d '{"name":"demo","uri":"/demo","plugins":{"serverless-pre-function":{"phase":"access","functions":["return function() ngx.say(\"demo ok\") ngx.exit(200) end"]}}}'
 else
-  echo "cluster-demo skipped: no control plane on :19181 (see docker-compose.multinode.yml)"
+  echo "cluster-decoupled skipped: no control plane on :19181 (see docker-compose.multinode.yml)"
 fi
 
 curl -sf "$API/instances/health" -H "$AUTH" | python3 -c 'import sys,json;[print(h["name"],h["status"],h.get("cluster_health","")) for h in json.load(sys.stdin)]'

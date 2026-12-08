@@ -65,7 +65,7 @@ Il n'y a pas de case « Kubernetes » : la seule différence est de saisir les s
 │    + Add Node                                                                                 │
 └───────────────────────────────────────────────────────────────────────────────────────────────┘
   apisix-2           Standard            http://apisix-2:9180      Connected               ( )
-  cluster-demo       Decoupled cluster   http://cp:9180            Healthy · 2/2 nodes     ( )
+  cluster-decoupled  Decoupled cluster   http://cp:9180            Healthy · 2/2 nodes     ( )
 ```
 
 - La première ligne du cadre est le cluster, avec ses boutons d'aujourd'hui. Il n'a qu'un bouton « Active Manager » : modifier un serveur, c'est modifier tout le cluster.
@@ -315,7 +315,7 @@ Rien ne change pour l'utilisateur, sauf les corrections 4 et 5.
 
 **Étape 4, cluster standard**
 
-4. La liste montre `gw1` et `gw1b` dans le cadre de `cluster-standard` ; `apisix-2` et `cluster-demo` restent sur une ligne.
+4. La liste montre `gw1` et `gw1b` dans le cadre de `cluster-standard` ; `apisix-2` et `cluster-decoupled` restent sur une ligne.
 5. On ajoute un serveur en choisissant un cluster existant : aucune instance n'est créée.
 6. **`gw1` arrêté, on crée quand même une route, par `gw1b`.** Redémarré, `gw1` a la route.
 7. Un développeur voit les mêmes routes et garde les mêmes droits avant et après la bascule.
