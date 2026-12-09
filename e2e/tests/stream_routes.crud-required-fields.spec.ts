@@ -72,12 +72,15 @@ test('CRUD stream route with required fields', async ({ page }) => {
   await streamRoutesPom.toAdd(page);
   await expect(page.getByRole('heading', { name: 'Add Stream Route' })).toBeVisible({ timeout: 30000 });
 
-  // Use unique server addresses to avoid collisions when running tests in parallel
+  // Use unique server addresses to avoid collisions when running tests in parallel.
+  // The last byte and the port are drawn as numbers. Read out of a random id,
+  // whose letters include '-' and '_', they came out negative or NaN about one
+  // run in twenty, and the gateway refused an address like 127.142.225.-144.
   const uniqueId = randomId('test');
-  const uniqueIpSuffix = parseInt(uniqueId.slice(-6), 36) % 240 + 10; // 10-249
+  const uniqueIpSuffix = 10 + Math.floor(Math.random() * 240); // 10-249
   const streamRouteData = {
     server_addr: `${RUN_NET}${uniqueIpSuffix}`,
-    server_port: 9000 + parseInt(uniqueId.slice(-4), 36) % 1000, // Unique port
+    server_port: 9000 + Math.floor(Math.random() * 1000), // Unique port
   };
 
   // Fill required fields
