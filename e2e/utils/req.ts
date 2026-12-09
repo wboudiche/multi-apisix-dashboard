@@ -82,12 +82,20 @@ const adminLogin = async (): Promise<string> => {
   return data.access_token;
 };
 
+// Access tokens expire after 15 minutes, and this module is loaded once per
+// worker, which runs spec after spec until a test fails. Past 15 minutes
+// without a failure, every request went out with an expired token: cleanups
+// failed with 401 and left their rows on the next specs' first page. As in
+// admin-api.ts, sign in again well before then.
+const TOKEN_TTL_MS = 10 * 60 * 1000;
+
 export const getE2eReq = async (ctx: APIRequestContext) => {
   const fx = getFixtures();
-  const token = await adminLogin();
+  let token = await adminLogin();
+  let mintedAt = Date.now();
   const API_URL = env.E2E_TARGET_URL.slice(0, -BASE_PATH.length - 1);
 
-  return axios.create({
+  const req = axios.create({
     adapter: getPlaywrightRequestAdapter(ctx),
     baseURL: `${API_URL}${API_PREFIX}`,
     // The dashboard's own serializer, so a spec's params reach the gateway as
@@ -95,10 +103,21 @@ export const getE2eReq = async (ctx: APIRequestContext) => {
     // than as bracketed keys it ignores, and repeatable filters repeated.
     paramsSerializer: serializeParams,
     headers: {
-      Authorization: `Bearer ${token}`,
       'X-Instance-ID': fx.localInstanceId,
     },
   });
+  req.interceptors.request.use(async (config) => {
+    if (Date.now() - mintedAt > TOKEN_TTL_MS) {
+      token = await adminLogin();
+      mintedAt = Date.now();
+    }
+    // A request that names its own account keeps it, as it did over a default.
+    if (!config.headers.has('Authorization')) {
+      config.headers.set('Authorization', `Bearer ${token}`);
+    }
+    return config;
+  });
+  return req;
 };
 
 export const e2eReq = await getE2eReq(await request.newContext());
