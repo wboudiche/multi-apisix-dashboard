@@ -63,6 +63,9 @@ type NodeStore interface {
 	GetJSON(ctx context.Context, key string, dest interface{}) error
 	PutJSON(ctx context.Context, key string, value interface{}) error
 	PutJSONIfAbsent(ctx context.Context, key string, value interface{}) (bool, error)
+	// UpdateJSON writes what update makes of a key's current value, which
+	// nothing wrote in between (EtcdClient.UpdateJSON).
+	UpdateJSON(ctx context.Context, key string, update func(current []byte) (interface{}, error)) error
 	List(ctx context.Context, prefix string) (map[string][]byte, error)
 	Delete(ctx context.Context, key string) error
 	DeletePrefix(ctx context.Context, prefix string) error
@@ -262,6 +265,12 @@ func (s *NodeService) releaseIndex(ctx context.Context, instanceID, kind, value,
 
 // CreateNode creates a new node
 func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *models.Node) error {
+	// One node written at a time, as for an edit: two creates that both
+	// counted the nodes before either was written both found room under the
+	// limit.
+	s.records.Lock()
+	defer s.records.Unlock()
+
 	// 1. Verify the instance exists
 	instance, err := s.getInstance(ctx, instanceID)
 	if err != nil {
@@ -330,20 +339,59 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 		node.DisabledAt = &disabledAt
 	}
 
-	// 5. Store in etcd; on failure, free the reservations made above. A
-	// gateway that was on its own is a cluster from its first node on, and
-	// stays one without any (clusters spec §3.3).
-	if !instance.IsCluster(false) {
-		instance.NodeSource = models.NodeSourceStatic
-		err = s.store.PutJSON(ctx, models.KeyPrefixInstances+instanceID, instance)
-	}
-	if err == nil {
-		err = s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node)
-	}
-	if err != nil {
+	// 5. Store in etcd; on failure, free the reservations made above.
+	releaseSlots := func() {
 		_ = s.releaseIndex(ctx, instanceID, "name", nameValue, nodeID)
 		_ = s.releaseIndex(ctx, instanceID, "url", urlValue, nodeID)
+	}
+	if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
+		releaseSlots()
 		return fmt.Errorf("failed to create node: %w", err)
+	}
+	undo := func() {
+		_ = s.store.Delete(ctx, nodeKey(instanceID, node.ID))
+		releaseSlots()
+	}
+
+	// 6. Counted again once written: the lock above is this dashboard's, and
+	// another of the same deployment may have added a node meanwhile. Both
+	// then give theirs up, and none goes over the limit.
+	stored, err := s.StoredNodes(ctx, instanceID)
+	if err != nil || len(stored) > s.cfg.Node.MaxPerInstance {
+		undo()
+		if err != nil {
+			return fmt.Errorf("failed to create node: %w", err)
+		}
+		return ErrNodeLimitExceeded
+	}
+
+	// 7. A gateway that was on its own is a cluster from its first node on,
+	// and stays one without any (clusters spec §3.3). Only that is changed,
+	// on the record as it is now: the whole record read above, written back,
+	// undid an edit of the instance made meanwhile, a new admin key put back
+	// to the old one.
+	if !instance.IsCluster(false) {
+		err := s.store.UpdateJSON(ctx, models.KeyPrefixInstances+instanceID, func(current []byte) (interface{}, error) {
+			var fresh models.Instance
+			if json.Unmarshal(current, &fresh) != nil || fresh.ID == "" {
+				return nil, fmt.Errorf("instance %s not found", instanceID)
+			}
+			if fresh.NodesFromDNS() {
+				return nil, ErrNodesFromDNS
+			}
+			if fresh.IsCluster(false) {
+				return nil, nil
+			}
+			fresh.NodeSource = models.NodeSourceStatic
+			return &fresh, nil
+		})
+		if err != nil {
+			undo()
+			if errors.Is(err, ErrNodesFromDNS) {
+				return err
+			}
+			return fmt.Errorf("failed to create node: %w", err)
+		}
 	}
 
 	return nil
@@ -378,36 +426,40 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 		return errors.New("node control API URL is required")
 	}
 
-	// Name transition: release the old slot, claim the new one.
-	oldName := strings.ToLower(strings.TrimSpace(stored.Name))
-	newName := strings.ToLower(strings.TrimSpace(node.Name))
-	if newName != oldName {
-		holder, err := s.reserveIndex(ctx, instanceID, "name", newName, node.ID)
-		if err != nil {
-			return err
-		}
-		if holder != "" {
-			return s.nodeConflict(ctx, instanceID, holder, ErrDuplicateNodeName)
-		}
-		if err := s.releaseIndex(ctx, instanceID, "name", oldName, node.ID); err != nil {
-			return err
+	// The new name and address are claimed first, and the old ones given up
+	// only once the record is written: a refusal or a failed write leaves the
+	// node holding what its record says. Given up before, a rename refused
+	// for its address left the old name free while the record still had it,
+	// for another node to take.
+	slots := []struct {
+		kind, old, new string
+		conflict       error
+	}{
+		{"name", strings.ToLower(strings.TrimSpace(stored.Name)), strings.ToLower(strings.TrimSpace(node.Name)), ErrDuplicateNodeName},
+		{"url", NormalizeAdminAPIURL(stored.ControlAPIURL), NormalizeAdminAPIURL(node.ControlAPIURL), ErrDuplicateNodeURL},
+	}
+	var claimed []int
+	giveBack := func() {
+		for _, i := range claimed {
+			_ = s.releaseIndex(ctx, instanceID, slots[i].kind, slots[i].new, node.ID)
 		}
 	}
-
-	// URL transition: same protocol as the name.
-	oldURL := NormalizeAdminAPIURL(stored.ControlAPIURL)
-	newURL := NormalizeAdminAPIURL(node.ControlAPIURL)
-	if newURL != oldURL {
-		holder, err := s.reserveIndex(ctx, instanceID, "url", newURL, node.ID)
+	for i, slot := range slots {
+		if slot.new == slot.old {
+			continue
+		}
+		holder, err := s.reserveIndex(ctx, instanceID, slot.kind, slot.new, node.ID)
 		if err != nil {
+			giveBack()
 			return err
 		}
-		if holder != "" {
-			return s.nodeConflict(ctx, instanceID, holder, ErrDuplicateNodeURL)
+		// A slot this node holds already is one an earlier edit left behind:
+		// its own.
+		if holder != "" && holder != node.ID {
+			giveBack()
+			return s.nodeConflict(ctx, instanceID, holder, slot.conflict)
 		}
-		if err := s.releaseIndex(ctx, instanceID, "url", oldURL, node.ID); err != nil {
-			return err
-		}
+		claimed = append(claimed, i)
 	}
 
 	// Preserve creation date
@@ -437,7 +489,13 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	node.InstanceID = instanceID
 
 	if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
+		giveBack()
 		return fmt.Errorf("failed to update node: %w", err)
+	}
+	// The record no longer has them. Not given up is not an error the caller
+	// can act on: the edit is saved.
+	for _, i := range claimed {
+		_ = s.releaseIndex(ctx, instanceID, slots[i].kind, slots[i].old, node.ID)
 	}
 	return nil
 }
