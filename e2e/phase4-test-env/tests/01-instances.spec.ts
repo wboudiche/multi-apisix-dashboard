@@ -69,7 +69,7 @@ test.describe.serial('Phase 4 - Test 1: Add Instances', () => {
     // Decoupled: this instance stands for the control plane that manages the
     // data plane node (phase4-apisix-node-1).
     await page
-      .locator('text=Deployment Type')
+      .locator('text=Deployment mode')
       .locator('..')
       .locator('input, button')
       .first()

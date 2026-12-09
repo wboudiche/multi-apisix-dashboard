@@ -56,8 +56,23 @@ import IconWarning from '~icons/material-symbols/warning-outline';
 
 import { NodeDnsFields } from './-NodeDnsFields';
 
-/** The choice that makes a cluster, rather than add a server to one. */
-const NEW_CLUSTER = 'new';
+/** What the gateway address is for, in each deployment. */
+const GATEWAY_URL_HINTS = {
+  standard: 'instances.gatewayUrlHint.standard',
+  standardCluster: 'instances.gatewayUrlHint.standardCluster',
+  decoupled: 'instances.gatewayUrlHint.decoupled',
+} as const satisfies Record<Deployment, string>;
+
+/**
+ * What the Control API address is for, in each deployment. A new standard
+ * cluster with its servers entered by hand does not ask it: it takes its
+ * first server's.
+ */
+const CONTROL_URL_HINTS = {
+  standard: 'instances.controlUrlHint.standard',
+  standardCluster: 'instances.controlUrlHint.standardCluster',
+  decoupled: 'instances.controlUrlHint.decoupled',
+} as const satisfies Record<Deployment, string>;
 
 /** A server of a standard cluster, as it is entered. */
 type Server = {
@@ -77,30 +92,19 @@ type Props = {
   onSaved: () => void;
   /** The instance to edit; none to add one. */
   editing?: Instance;
-  /** The standard clusters a server can be added to: not those that find theirs. */
-  clusters: Instance[];
-  /** The cluster a server is to be added to, from its frame in the list. */
-  clusterId?: string;
 };
 
 /**
- * Adds an instance, or a server to a standard cluster; or edits an instance.
- * Its state is what it was opened with: the caller gives it a new key each
- * time it opens it.
+ * Adds an instance, a standard cluster with its first server among them, or
+ * edits one. The servers of a cluster that exists are added on its nodes
+ * page. Its state is what it was opened with: the caller gives it a new key
+ * each time it opens it.
  */
-export const InstanceFormModal = ({
-  opened,
-  onClose,
-  onSaved,
-  editing,
-  clusters,
-  clusterId,
-}: Props) => {
+export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) => {
   const { t } = useTranslation();
   const [deployment, setDeployment] = useState<Deployment>(
-    clusterId ? 'standardCluster' : ((editing && deploymentOf(editing)) ?? 'standard')
+    (editing && deploymentOf(editing)) ?? 'standard'
   );
-  const [target, setTarget] = useState(clusterId ?? NEW_CLUSTER);
   // A cluster created here whose first server was not: what is left to do is
   // to add the server, not to create the cluster again.
   const [created, setCreated] = useState<Instance | null>(null);
@@ -137,14 +141,10 @@ export const InstanceFormModal = ({
   // The nodes of a cluster that is to have them no more, awaiting confirmation.
   const [droppingNodes, setDroppingNodes] = useState<Confirmed | null>(null);
 
-  // The cluster the server goes to: none yet, when this form is to create it.
+  // The cluster the server goes to: the one created here, once it is.
   const inCluster = !editing && deployment === 'standardCluster';
-  const cluster = inCluster
-    ? (created ?? clusters.find((c) => c.id === target) ?? null)
-    : null;
+  const cluster = created;
   const joining = cluster !== null;
-  // From the cluster's frame, there is nothing to choose: it is that one.
-  const chosen = clusterId !== undefined && joining;
   const hasNodes = deployment !== 'standard' && !joining;
   const findsNodes = hasNodes && byDNS;
   const founding = inCluster && !joining && !findsNodes;
@@ -341,7 +341,7 @@ export const InstanceFormModal = ({
       />
       <TextInput
         label={t('nodes.form.controlApiUrl')}
-        description={t('nodes.form.controlApiUrlHint')}
+        description={t('instances.firstNodeControlUrlHint')}
         /* eslint-disable-next-line i18next/no-literal-string -- an address, as below */
         placeholder="http://localhost:9090"
         required
@@ -364,7 +364,7 @@ export const InstanceFormModal = ({
         // The instance has a field of that name too, on the form that makes a
         // cluster: this one is in a group of its own there.
         label={t('nodes.form.gatewayUrl')}
-        description={t('nodes.form.gatewayUrlHint')}
+        description={t('instances.firstNodeGatewayUrlHint')}
         /* eslint-disable-next-line i18next/no-literal-string -- an address, as below */
         placeholder="http://localhost:9080"
         value={server.gateway_url}
@@ -441,7 +441,8 @@ export const InstanceFormModal = ({
       />
       <TextInput
         label={t('instances.fieldGatewayUrl')}
-        description={t('instances.fieldGatewayUrlHint')}
+        // eslint-disable-next-line local/readable-key -- spelled in GATEWAY_URL_HINTS, above
+        description={t(GATEWAY_URL_HINTS[deployment])}
         /* eslint-disable-next-line i18next/no-literal-string */
         placeholder="http://localhost:9080"
         value={formData.gateway_url}
@@ -458,11 +459,8 @@ export const InstanceFormModal = ({
           // A control plane serves no traffic: its address is kept but not
           // read for upstream health while the instance supervises nodes
           // (spec v3.1 §3.3).
-          description={
-            deployment === 'decoupled'
-              ? t('instances.fieldControlUrlDecoupledHint')
-              : t('instances.fieldControlUrlHint')
-          }
+          // eslint-disable-next-line local/readable-key -- spelled in CONTROL_URL_HINTS, above
+          description={t(CONTROL_URL_HINTS[deployment])}
           /* eslint-disable-next-line i18next/no-literal-string */
           placeholder="http://localhost:9090"
           value={formData.control_api_url}
@@ -534,7 +532,7 @@ export const InstanceFormModal = ({
               {t('instances.clusterCreated')}
             </Alert>
           )}
-          {!created && !chosen && (
+          {!created && (
             <Select
               label={t('instances.fieldType')}
               description={t('instances.fieldTypeHint')}
@@ -548,20 +546,6 @@ export const InstanceFormModal = ({
               onChange={(value) => setDeployment((value ?? 'standard') as Deployment)}
             />
           )}
-          {inCluster && !created && !chosen && clusters.length > 0 && (
-            <Select
-              label={t('instances.fieldCluster')}
-              description={t('instances.fieldClusterHint')}
-              allowDeselect={false}
-              data={[
-                { value: NEW_CLUSTER, label: t('instances.newCluster') },
-                ...clusters.map((c) => ({ value: c.id, label: c.name })),
-              ]}
-              value={target}
-              onChange={(value) => setTarget(value ?? NEW_CLUSTER)}
-            />
-          )}
-
           {hasNodes && (
             <Select
               label={t('instances.fieldNodes')}
