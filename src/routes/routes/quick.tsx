@@ -119,11 +119,16 @@ function RouteComponent() {
       onPage.current = false;
     };
   }, []);
+  // Left is also where the address has gone. It moves at the click, while the
+  // router keeps this page on screen until the next one has loaded: a create
+  // that settled in between found the page still mounted, and Back took its
+  // author away from where they had gone.
+  const pathname = useRef(router.state.location.pathname);
 
   // Back to the list it was opened from - the routes, or a service's - and to
   // the routes when the page was opened on its own.
   const back = () => {
-    if (!onPage.current) return;
+    if (!onPage.current || router.state.location.pathname !== pathname.current) return;
     if (canGoBack) router.history.back();
     else void navigate({ to: '/routes' });
   };
