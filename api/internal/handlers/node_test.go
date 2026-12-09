@@ -77,6 +77,21 @@ func (f *fakeInstanceStore) PutJSONIfAbsent(_ context.Context, key string, value
 	return true, nil
 }
 
+func (f *fakeInstanceStore) UpdateJSON(_ context.Context, key string, update func(current []byte) (interface{}, error)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	next, err := update(f.data[key])
+	if err != nil || next == nil {
+		return err
+	}
+	data, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	f.data[key] = data
+	return nil
+}
+
 func (f *fakeInstanceStore) List(_ context.Context, prefix string) (map[string][]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -19,10 +19,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,6 +77,23 @@ func (m *memStore) PutJSONIfAbsent(_ context.Context, key string, value interfac
 	}
 	m.data[key] = data
 	return true, nil
+}
+
+// UpdateJSON reads and writes under the store's lock: nothing can write in
+// between, which a real compare-and-set guarantees.
+func (m *memStore) UpdateJSON(_ context.Context, key string, update func(current []byte) (interface{}, error)) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next, err := update(m.data[key])
+	if err != nil || next == nil {
+		return err
+	}
+	data, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	m.data[key] = data
+	return nil
 }
 
 func (m *memStore) List(_ context.Context, prefix string) (map[string][]byte, error) {
@@ -317,6 +336,139 @@ func TestCreateNode_ConcurrentUniqueness(t *testing.T) {
 	}
 }
 
+// meanwhile is a memStore that runs something once, as another caller would,
+// while a create is under way: once the instance was read, when the first
+// uniqueness slot is claimed.
+type meanwhile struct {
+	*memStore
+	once sync.Once
+	do   func()
+}
+
+func (m *meanwhile) PutJSONIfAbsent(ctx context.Context, key string, value interface{}) (bool, error) {
+	m.once.Do(m.do)
+	return m.memStore.PutJSONIfAbsent(ctx, key, value)
+}
+
+// TestCreateNode_KeepsAnEditOfTheInstance: the first node of a plain
+// instance makes it a cluster, and an edit of the instance made while the
+// node was being created stays. The whole record read at the start used to
+// be written back, which put a new admin key back to the old one.
+func TestCreateNode_KeepsAnEditOfTheInstance(t *testing.T) {
+	svc, store, instanceID := newNodeTestService(t, models.InstanceTypeStandard, 50)
+	ctx := context.Background()
+	svc.store = &meanwhile{memStore: store, do: func() {
+		store.PutJSON(ctx, models.KeyPrefixInstances+instanceID, map[string]interface{}{
+			"id": instanceID, "name": "CP", "admin_api_url": "http://cp:9180",
+			"type": models.InstanceTypeStandard, "admin_key": "the-new-key",
+		})
+	}}
+
+	if err := svc.CreateNode(ctx, instanceID, nodeCreateInput("GW2", "http://gw2:9090")); err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	var instance models.Instance
+	store.GetJSON(ctx, models.KeyPrefixInstances+instanceID, &instance)
+	if instance.AdminKey != "the-new-key" {
+		t.Errorf("the edit made meanwhile was undone: admin key %q", instance.AdminKey)
+	}
+	if instance.NodeSource != models.NodeSourceStatic {
+		t.Errorf("the instance must be a cluster now, got node_source %q", instance.NodeSource)
+	}
+}
+
+// TestCreateNode_InstanceMovedToDNSMeanwhile: an instance given its nodes by
+// DNS while a node was being entered by hand is not turned back, and the node
+// is not kept.
+func TestCreateNode_InstanceMovedToDNSMeanwhile(t *testing.T) {
+	svc, store, instanceID := newNodeTestService(t, models.InstanceTypeStandard, 50)
+	ctx := context.Background()
+	svc.store = &meanwhile{memStore: store, do: func() {
+		store.PutJSON(ctx, models.KeyPrefixInstances+instanceID, map[string]interface{}{
+			"id": instanceID, "name": "CP", "admin_api_url": "http://cp:9180",
+			"type": models.InstanceTypeStandard, "node_source": models.NodeSourceDNS,
+			"node_dns": "apisix.example:9090",
+		})
+	}}
+
+	err := svc.CreateNode(ctx, instanceID, nodeCreateInput("GW2", "http://gw2:9090"))
+	if !errors.Is(err, ErrNodesFromDNS) {
+		t.Fatalf("expected ErrNodesFromDNS, got %v", err)
+	}
+	var instance models.Instance
+	store.GetJSON(ctx, models.KeyPrefixInstances+instanceID, &instance)
+	if instance.NodeSource != models.NodeSourceDNS {
+		t.Errorf("the instance must keep its nodes from DNS, got %q", instance.NodeSource)
+	}
+	if nodes, _ := svc.StoredNodes(ctx, instanceID); len(nodes) != 0 {
+		t.Errorf("the node must not be kept, got %d", len(nodes))
+	}
+}
+
+// TestCreateNode_ConcurrentLimit: creates racing for the last places of an
+// instance get no more than there are. Each used to count the nodes before
+// any of them was written, and all found room.
+func TestCreateNode_ConcurrentLimit(t *testing.T) {
+	const limit, n = 2, 10
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, limit)
+
+	var wg sync.WaitGroup
+	var created, refused atomic.Int32
+	for i := range n {
+		wg.Go(func() {
+			err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput(
+				fmt.Sprintf("DP%d", i), fmt.Sprintf("http://dp%d:9090", i)))
+			switch {
+			case err == nil:
+				created.Add(1)
+			case errors.Is(err, ErrNodeLimitExceeded):
+				refused.Add(1)
+			default:
+				t.Errorf("unexpected error: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+
+	if created.Load() != limit || refused.Load() != n-limit {
+		t.Errorf("want %d created and %d refused, got %d and %d", limit, n-limit, created.Load(), refused.Load())
+	}
+	if nodes, _ := svc.StoredNodes(context.Background(), instanceID); len(nodes) != limit {
+		t.Errorf("want %d nodes stored, got %d", limit, len(nodes))
+	}
+}
+
+// TestCreateNode_LimitReachedByAnotherDashboard: a node another dashboard of
+// the same deployment added while this one was creating its own, which the
+// lock of this one does not see, takes the last place: this one gives its
+// node up, and leaves nothing of it.
+func TestCreateNode_LimitReachedByAnotherDashboard(t *testing.T) {
+	svc, store, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 2)
+	ctx := context.Background()
+	if err := svc.CreateNode(ctx, instanceID, nodeCreateInput("DP1", "http://dp1:9090")); err != nil {
+		t.Fatalf("first create failed: %v", err)
+	}
+	svc.store = &meanwhile{memStore: store, do: func() {
+		store.PutJSON(ctx, nodeKey(instanceID, "elsewhere"), models.Node{
+			ID: "elsewhere", InstanceID: instanceID, Name: "DP2", ControlAPIURL: "http://dp2:9090", Enabled: true,
+		})
+	}}
+
+	err := svc.CreateNode(ctx, instanceID, nodeCreateInput("DP3", "http://dp3:9090"))
+	if !errors.Is(err, ErrNodeLimitExceeded) {
+		t.Fatalf("expected ErrNodeLimitExceeded, got %v", err)
+	}
+	nodes, _ := svc.StoredNodes(ctx, instanceID)
+	if len(nodes) != 2 {
+		t.Errorf("want the 2 nodes of the limit, got %d", len(nodes))
+	}
+	for _, kind := range []struct{ kind, value string }{{"name", "dp3"}, {"url", "http://dp3:9090"}} {
+		if holder, _ := svc.reserveIndex(ctx, instanceID, kind.kind, kind.value, "check"); holder != "" {
+			t.Errorf("the %s of the node given up must be free, held by %q", kind.kind, holder)
+		}
+	}
+}
+
 // TestUpdateNode_DisabledAtTransitions tests the disabled_at lifecycle
 // (spec v3.0 §3.1: set on enabled→disabled, cleared on the way back,
 // preserved when unchanged).
@@ -520,6 +672,107 @@ func TestUpdateNode_ErrorPaths(t *testing.T) {
 	reurl.ControlAPIURL = "http://dp2:9090"
 	if err := svc.UpdateNode(context.Background(), instanceID, &reurl); !errors.Is(err, ErrDuplicateNodeURL) {
 		t.Errorf("expected ErrDuplicateNodeURL, got %v", err)
+	}
+}
+
+// TestUpdateNode_RefusedEditKeepsItsSlots: an edit of the name and the
+// address, refused for the address, leaves the node holding its name. The
+// name used to be given up before the address was checked, so another node
+// could take it while the record still had it, and the same rename tried
+// again with a free address was refused as a duplicate of the node itself.
+func TestUpdateNode_RefusedEditKeepsItsSlots(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+	ctx := context.Background()
+
+	first := nodeCreateInput("DP1", "http://dp1:9090")
+	if err := svc.CreateNode(ctx, instanceID, first); err != nil {
+		t.Fatalf("create first failed: %v", err)
+	}
+	if err := svc.CreateNode(ctx, instanceID, nodeCreateInput("DP2", "http://dp2:9090")); err != nil {
+		t.Fatalf("create second failed: %v", err)
+	}
+
+	edit := *first
+	edit.Name, edit.ControlAPIURL = "DP3", "http://dp2:9090"
+	if err := svc.UpdateNode(ctx, instanceID, &edit); !errors.Is(err, ErrDuplicateNodeURL) {
+		t.Fatalf("expected ErrDuplicateNodeURL, got %v", err)
+	}
+
+	if err := svc.CreateNode(ctx, instanceID, nodeCreateInput("dp1", "http://dp4:9090")); !errors.Is(err, ErrDuplicateNodeName) {
+		t.Errorf("DP1 must still be its node's, got %v", err)
+	}
+	retry := *first
+	retry.Name, retry.ControlAPIURL = "DP3", "http://dp3:9090"
+	if err := svc.UpdateNode(ctx, instanceID, &retry); err != nil {
+		t.Fatalf("the same rename with a free address must pass, got %v", err)
+	}
+	// Saved, the node gives up its old name and address.
+	if err := svc.CreateNode(ctx, instanceID, nodeCreateInput("DP1", "http://dp1:9090")); err != nil {
+		t.Errorf("DP1 and its address must be free once the rename is saved, got %v", err)
+	}
+}
+
+// failingNodePut is a memStore that cannot write one key.
+type failingNodePut struct {
+	*memStore
+	key string
+}
+
+func (f *failingNodePut) PutJSON(ctx context.Context, key string, value interface{}) error {
+	if key == f.key {
+		return errors.New("etcd is not answering")
+	}
+	return f.memStore.PutJSON(ctx, key, value)
+}
+
+// TestUpdateNode_FailedWriteKeepsItsSlots: an edit whose record could not be
+// written gives back the name and address it claimed, and keeps the old ones.
+func TestUpdateNode_FailedWriteKeepsItsSlots(t *testing.T) {
+	svc, store, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+	ctx := context.Background()
+
+	node := nodeCreateInput("DP1", "http://dp1:9090")
+	if err := svc.CreateNode(ctx, instanceID, node); err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	svc.store = &failingNodePut{memStore: store, key: nodeKey(instanceID, node.ID)}
+
+	edit := *node
+	edit.Name, edit.ControlAPIURL = "DP2", "http://dp2:9090"
+	if err := svc.UpdateNode(ctx, instanceID, &edit); err == nil {
+		t.Fatal("the edit must fail with its record")
+	}
+
+	if err := svc.CreateNode(ctx, instanceID, nodeCreateInput("DP2", "http://dp2:9090")); err != nil {
+		t.Errorf("the name and address the failed edit claimed must be free, got %v", err)
+	}
+	if err := svc.CreateNode(ctx, instanceID, nodeCreateInput("DP1", "http://dp3:9090")); !errors.Is(err, ErrDuplicateNodeName) {
+		t.Errorf("DP1 must still be its node's, got %v", err)
+	}
+	if err := svc.CreateNode(ctx, instanceID, nodeCreateInput("DP4", "http://dp1:9090")); !errors.Is(err, ErrDuplicateNodeURL) {
+		t.Errorf("its address must still be its node's, got %v", err)
+	}
+}
+
+// TestUpdateNode_LeftoverSlotIsItsOwn: a name a node holds already, as a
+// refused edit left behind before it gave back what it claimed, does not
+// refuse that node its own rename.
+func TestUpdateNode_LeftoverSlotIsItsOwn(t *testing.T) {
+	svc, _, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 50)
+	ctx := context.Background()
+
+	node := nodeCreateInput("DP1", "http://dp1:9090")
+	if err := svc.CreateNode(ctx, instanceID, node); err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	if holder, err := svc.reserveIndex(ctx, instanceID, "name", "dp2", node.ID); err != nil || holder != "" {
+		t.Fatalf("could not leave a slot behind: %q, %v", holder, err)
+	}
+
+	edit := *node
+	edit.Name = "DP2"
+	if err := svc.UpdateNode(ctx, instanceID, &edit); err != nil {
+		t.Errorf("the node's own slot must not refuse it, got %v", err)
 	}
 }
 
