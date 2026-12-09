@@ -820,7 +820,7 @@ func TestTestNodeConnection_HappyPath(t *testing.T) {
 		Enabled:       true,
 	}
 
-	result, err := service.TestNodeConnection(context.Background(), node, NodeGuard{AllowLoopback: true, TestTimeoutSec: 10})
+	result, err := service.TestNodeConnection(context.Background(), node, NodeGuard{AllowLoopback: true, Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -844,7 +844,7 @@ func TestTestNodeConnection_Non2xxIsUnreachable(t *testing.T) {
 	service := &NodeService{store: newMemStore(), cfg: cfg}
 
 	node := &models.Node{ID: "n1", ControlAPIURL: ts.URL, Enabled: true}
-	result, err := service.TestNodeConnection(context.Background(), node, NodeGuard{AllowLoopback: true, TestTimeoutSec: 10})
+	result, err := service.TestNodeConnection(context.Background(), node, NodeGuard{AllowLoopback: true, Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -869,7 +869,7 @@ func TestTestNodeConnection_DisabledNode(t *testing.T) {
 		Enabled:    false,
 	}
 
-	_, err := service.TestNodeConnection(context.Background(), node, NodeGuard{AllowLoopback: true, TestTimeoutSec: 10})
+	_, err := service.TestNodeConnection(context.Background(), node, NodeGuard{AllowLoopback: true, Timeout: 10 * time.Second})
 	if !errors.Is(err, ErrNodeDisabled) {
 		t.Errorf("expected ErrNodeDisabled, got: %v", err)
 	}

@@ -48,8 +48,8 @@ func newTestPoller(t *testing.T, maxBodyBytes int64, driftK int) *NodePoller {
 		cfg:   cfg,
 		cache: cacheLib.NewNodeStatusCache(),
 		guard: NodeGuard{
-			AllowLoopback:  true,
-			TestTimeoutSec: 3,
+			AllowLoopback: true,
+			Timeout:       3 * time.Second,
 		},
 		sem: make(chan struct{}, 5),
 	}
@@ -605,7 +605,7 @@ func newPollTestEnv(t *testing.T, driftK int, nodeIDs ...string) *pollTestEnv {
 		store: env.store,
 		cfg:   cfg,
 		cache: cacheLib.NewNodeStatusCache(),
-		guard: NodeGuard{AllowLoopback: true, TestTimeoutSec: 3},
+		guard: NodeGuard{AllowLoopback: true, Timeout: 3 * time.Second},
 		sem:   make(chan struct{}, 5),
 	}
 
@@ -1121,8 +1121,13 @@ func TestNewNodePoller_Defaults(t *testing.T) {
 		},
 	}
 	p := NewNodePoller(&EtcdClient{}, cfg, cacheLib.NewNodeStatusCache())
-	if p.guard.TestTimeoutSec != 3 {
-		t.Errorf("guard timeout must come from the config, got %d", p.guard.TestTimeoutSec)
+	if p.guard.Timeout != 3*time.Second {
+		t.Errorf("guard timeout must come from the config, got %v", p.guard.Timeout)
+	}
+	// Under a second, as it is written: in whole seconds it was 0, no bound.
+	cfg.Node.PollTimeout = "500ms"
+	if p := NewNodePoller(&EtcdClient{}, cfg, cacheLib.NewNodeStatusCache()); p.guard.Timeout != 500*time.Millisecond {
+		t.Errorf("a timeout under a second must stay one, got %v", p.guard.Timeout)
 	}
 	if cap(p.sem) != 10 {
 		t.Errorf("concurrency must come from the config, got %d", cap(p.sem))

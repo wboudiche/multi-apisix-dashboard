@@ -125,10 +125,10 @@ func NewNodePoller(etcd *EtcdClient, cfg *config.Config, statusCache *cache.Node
 		cfg:   cfg,
 		cache: statusCache,
 		guard: NodeGuard{
-			AllowLoopback:  cfg.Node.AllowLoopback,
-			TestTimeoutSec: int(pollTimeout.Seconds()),
-			BlockCGNAT:     cfg.Node.BlockCGNAT,
-			BlockedCIDRs:   cfg.Node.BlockedCIDRs,
+			AllowLoopback: cfg.Node.AllowLoopback,
+			Timeout:       pollTimeout,
+			BlockCGNAT:    cfg.Node.BlockCGNAT,
+			BlockedCIDRs:  cfg.Node.BlockedCIDRs,
 		},
 		sem:    make(chan struct{}, cfg.Node.PollConcurrency),
 		polled: make(map[string]context.CancelFunc),
@@ -842,7 +842,7 @@ func (p *NodePoller) forgetDrift(instanceID, nodeID string) {
 // too. A redirect is not followed, as it would take the admin key along.
 func (p *NodePoller) fetchAdminList(ctx context.Context, instance *models.Instance, resourceType string) (revMap, error) {
 	client := &http.Client{
-		Timeout:       time.Duration(p.guard.TestTimeoutSec) * time.Second,
+		Timeout:       p.guard.Timeout,
 		CheckRedirect: noRedirect,
 	}
 	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: "/" + resourceType})

@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestValidateNodeURL_BlocksIMDS(t *testing.T) {
@@ -123,8 +124,8 @@ func TestBuildHTTPClient_NoRedirects(t *testing.T) {
 	defer ts.Close()
 
 	guard := NodeGuard{
-		AllowLoopback:  true, // Allow since test server is on loopback
-		TestTimeoutSec: 5,
+		AllowLoopback: true, // Allow since test server is on loopback
+		Timeout:       5 * time.Second,
 	}
 
 	client := BuildHTTPClient(guard)
@@ -154,8 +155,8 @@ func TestBuildHTTPClient_Timeout(t *testing.T) {
 	defer ts.Close()
 
 	guard := NodeGuard{
-		AllowLoopback:  true,
-		TestTimeoutSec: 1, // Very short timeout
+		AllowLoopback: true,
+		Timeout:       1 * time.Second, // Very short timeout
 	}
 
 	client := BuildHTTPClient(guard)

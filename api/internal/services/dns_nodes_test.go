@@ -418,7 +418,7 @@ func TestNodeClient_TLSName(t *testing.T) {
 	}))
 	dp.StartTLS()
 	defer dp.Close()
-	guard := NodeGuard{AllowLoopback: true, TestTimeoutSec: 3}
+	guard := NodeGuard{AllowLoopback: true, Timeout: 3 * time.Second}
 
 	for name, want := range map[string]bool{"example.com": true, "other.test": false} {
 		client := nodeClient(guard, &models.Node{TLSName: name})

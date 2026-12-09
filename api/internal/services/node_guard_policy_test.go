@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 )
@@ -152,7 +153,7 @@ func TestBuildHTTPClient_RefusesNameResolvingToBlockedAddress(t *testing.T) {
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
 	target := "http://localhost:" + port + "/v1/healthcheck"
 
-	g := NodeGuard{AllowLoopback: false, TestTimeoutSec: 2}
+	g := NodeGuard{AllowLoopback: false, Timeout: 2 * time.Second}
 	if err := g.ValidateURL(target); err != nil {
 		t.Fatalf("a name passes the write check, the dialer is what stops it: %v", err)
 	}
@@ -169,7 +170,7 @@ func TestBuildHTTPClient_RefusesNameResolvingToBlockedAddress(t *testing.T) {
 	}
 
 	// Same for a range NODE_BLOCKED_CIDRS adds, with loopback allowed.
-	g = NodeGuard{AllowLoopback: true, TestTimeoutSec: 2, BlockedCIDRs: []*net.IPNet{mustTestCIDR(t, "127.0.0.0/8"), mustTestCIDR(t, "::1/128")}}
+	g = NodeGuard{AllowLoopback: true, Timeout: 2 * time.Second, BlockedCIDRs: []*net.IPNet{mustTestCIDR(t, "127.0.0.0/8"), mustTestCIDR(t, "::1/128")}}
 	if resp, err := BuildHTTPClient(g).Get(target); err == nil {
 		resp.Body.Close()
 		t.Error("a range from NODE_BLOCKED_CIDRS must be refused at dial time")
@@ -215,7 +216,7 @@ func TestNodeRequestsAreGETOnly(t *testing.T) {
 	}
 	p.fetchSchemaFingerprint(ctx, node)
 	svc := &NodeService{}
-	if _, err := svc.TestNodeConnection(ctx, node, NodeGuard{AllowLoopback: true, TestTimeoutSec: 3}); err != nil {
+	if _, err := svc.TestNodeConnection(ctx, node, NodeGuard{AllowLoopback: true, Timeout: 3 * time.Second}); err != nil {
 		t.Fatalf("connection test: %v", err)
 	}
 

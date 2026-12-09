@@ -127,6 +127,33 @@ func TestDisabledReminderDays(t *testing.T) {
 	}
 }
 
+// TestLoad_RefusesDurationsThatAreNotPositive — a timeout of 0s was no
+// timeout at all, and an interval of 0s one the poller replaced with its
+// default without a word: both stop the start, with the variable's name. A
+// timeout under a second is one.
+func TestLoad_RefusesDurationsThatAreNotPositive(t *testing.T) {
+	for _, key := range []string{"NODE_POLL_INTERVAL", "NODE_SYNC_INTERVAL", "NODE_SCHEMA_INTERVAL", "NODE_POLL_TIMEOUT"} {
+		for _, value := range []string{"0s", "-1s"} {
+			t.Run(key+"="+value, func(t *testing.T) {
+				t.Setenv(key, value)
+				_, err := Load()
+				if err == nil || !strings.Contains(err.Error(), key) {
+					t.Errorf("want an error naming the variable, got %v", err)
+				}
+			})
+		}
+	}
+
+	t.Setenv("NODE_POLL_TIMEOUT", "500ms")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("500ms must be accepted: %v", err)
+	}
+	if cfg.Node.PollTimeout != "500ms" {
+		t.Errorf("got %q", cfg.Node.PollTimeout)
+	}
+}
+
 // TestParseStrictIntEnv — a NODE_* number reads whole or not at all: the
 // lenient reading took "1O0" (a letter O) as 1 and "dix" as the default.
 func TestParseStrictIntEnv(t *testing.T) {

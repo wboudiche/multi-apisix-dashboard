@@ -28,19 +28,27 @@ import (
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/netguard"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/probe"
 )
 
 // NodeGuard enforces network security policies for node connections (spec
 // v3.0 §5.4). The same policy runs when an address is written and at every
 // connection, in the dialer.
 type NodeGuard struct {
-	AllowLoopback  bool
-	TestTimeoutSec int
+	AllowLoopback bool
+	// Timeout bounds a connection and the request made on it. A duration,
+	// not whole seconds: NODE_POLL_TIMEOUT is one, and 500ms read as seconds
+	// was 0, which is no bound at all.
+	Timeout time.Duration
 	// BlockCGNAT refuses 100.64.0.0/10 (NODE_BLOCK_CGNAT). Off by default,
 	// so the zero value allows it: data planes can live there.
 	BlockCGNAT bool
 	// BlockedCIDRs are the ranges NODE_BLOCKED_CIDRS adds to the policy.
 	BlockedCIDRs []*net.IPNet
+	// ProbeSlots has each connection hold a slot of the dashboard's ceiling
+	// on the connections it opens for a caller (probe.Guard), as the other
+	// tests a caller waits on do (#330). For those: the poller takes none.
+	ProbeSlots bool
 }
 
 // The ranges refused to a node whatever the configuration (spec v3.0 §5.4.5).
@@ -179,7 +187,7 @@ func NodeEndpoint(rawURL, fixedPath string) (string, error) {
 // BuildHTTPClient creates an HTTP client with DNS rebinding protection
 func BuildHTTPClient(guard NodeGuard) *http.Client {
 	return &http.Client{
-		Timeout:   time.Duration(guard.TestTimeoutSec) * time.Second,
+		Timeout:   guard.Timeout,
 		Transport: guardedTransport(guard),
 		// Never follow redirects
 		CheckRedirect: noRedirect,
@@ -200,7 +208,7 @@ func nodeClient(guard NodeGuard, node *models.Node) *http.Client {
 // address is checked once resolved, at each connection.
 func guardedTransport(guard NodeGuard) *http.Transport {
 	dialer := &net.Dialer{
-		Timeout:   time.Duration(guard.TestTimeoutSec) * time.Second,
+		Timeout:   guard.Timeout,
 		KeepAlive: 0, // Disable keep-alive for test connections
 		Control: func(network, address string, c syscall.RawConn) error {
 			// Extract IP from "host:port" address
@@ -222,8 +230,13 @@ func guardedTransport(guard NodeGuard) *http.Transport {
 		},
 	}
 
+	dial := probe.DialFunc(dialer.DialContext)
+	if guard.ProbeSlots {
+		// Keep-alives are off, so no idle connection holds a slot.
+		dial = probe.Guard(dial)
+	}
 	return &http.Transport{
-		DialContext:           dialer.DialContext,
+		DialContext:           dial,
 		MaxIdleConns:          1,
 		MaxIdleConnsPerHost:   1,
 		IdleConnTimeout:       1 * time.Second,
