@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
@@ -223,10 +224,12 @@ func NewNodeHandler(nodeService *services.NodeService, instanceService instanceG
 		nodeService:     nodeService,
 		instanceService: instanceService,
 		guard: services.NodeGuard{
-			AllowLoopback:  cfg.Node.AllowLoopback,
-			TestTimeoutSec: cfg.Node.TestTimeoutSec,
-			BlockCGNAT:     cfg.Node.BlockCGNAT,
-			BlockedCIDRs:   cfg.Node.BlockedCIDRs,
+			AllowLoopback: cfg.Node.AllowLoopback,
+			Timeout:       time.Duration(cfg.Node.TestTimeoutSec) * time.Second,
+			BlockCGNAT:    cfg.Node.BlockCGNAT,
+			BlockedCIDRs:  cfg.Node.BlockedCIDRs,
+			// Its tests are a caller's, within the dashboard's ceiling (#330).
+			ProbeSlots: true,
 		},
 		statusCache: statusCache,
 		poller:      poller,

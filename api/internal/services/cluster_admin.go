@@ -53,9 +53,9 @@ func NewClusterAdmin(store NodeStore, cfg *config.Config) *ClusterAdmin {
 		AllowLoopback: cfg.Node.AllowLoopback,
 		// How long connecting to a server may take. A call that has another
 		// to turn to gives up sooner.
-		TestTimeoutSec: cfg.Node.TestTimeoutSec,
-		BlockCGNAT:     cfg.Node.BlockCGNAT,
-		BlockedCIDRs:   cfg.Node.BlockedCIDRs,
+		Timeout:      time.Duration(cfg.Node.TestTimeoutSec) * time.Second,
+		BlockCGNAT:   cfg.Node.BlockCGNAT,
+		BlockedCIDRs: cfg.Node.BlockedCIDRs,
 	}
 	return &ClusterAdmin{
 		store:        store,

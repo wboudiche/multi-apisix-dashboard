@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/probe"
 )
 
 // Mock implementations for testing
@@ -866,4 +867,44 @@ func mustParsePath(path string) *url.URL {
 		panic(err)
 	}
 	return u
+}
+
+// TestRealClientBuilder_WithinProbeCeiling: a targeted route test dials within
+// the dashboard's ceiling on the connections it opens for a caller, as the
+// test on the instance's own gateway does (#330). It used to dial outside it.
+func TestRealClientBuilder_WithinProbeCeiling(t *testing.T) {
+	var serving, peak atomic.Int64
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		now := serving.Add(1)
+		for {
+			top := peak.Load()
+			if now <= top || peak.CompareAndSwap(top, now) {
+				break
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+		serving.Add(-1)
+	}))
+	defer gateway.Close()
+
+	builder := &realClientBuilder{}
+	var wg sync.WaitGroup
+	for range probe.Slots + 16 {
+		wg.Go(func() {
+			resp, err := builder.BuildClient(true, 10).Get(gateway.URL)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			resp.Body.Close()
+		})
+	}
+	wg.Wait()
+
+	if got := peak.Load(); got > probe.Slots {
+		t.Errorf("%d connections at once, want at most %d", got, probe.Slots)
+	}
+	if got := peak.Load(); got < 2 {
+		t.Errorf("peak of %d: the requests went one at a time, so this pins nothing", got)
+	}
 }

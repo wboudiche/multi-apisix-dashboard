@@ -222,7 +222,9 @@ Every `NODE_*` setting is read strictly: the dashboard refuses to start,
 naming the variable, on a number that is not a whole number (`1O0` with a
 letter O, `8MiB`, `10s`), a boolean other than `true`/`false`/`1`/`0`/`yes`/`no`,
 a duration it cannot read, a range that is neither a CIDR nor an address,
-and a number that is zero or negative. An unset variable takes its default.
+and a number or a duration that is zero or negative. A duration is written as
+`500ms`, `30s` or `5m`, and a timeout under a second is kept as written. An
+unset variable takes its default.
 
 ## Build the image from this checkout
 

@@ -271,8 +271,14 @@ func ValidateNodeConfig(cfg NodeConfig) error {
 		"NODE_POLL_TIMEOUT":    cfg.PollTimeout,
 	}
 	for key, value := range durations {
-		if _, err := time.ParseDuration(value); err != nil {
+		d, err := time.ParseDuration(value)
+		if err != nil {
 			return fmt.Errorf("invalid %s: %w", key, err)
+		}
+		// 0s would be no timeout at all, and an interval the poller replaced
+		// with its default without a word.
+		if d <= 0 {
+			return fmt.Errorf("%s must be positive, got %s", key, value)
 		}
 	}
 

@@ -86,10 +86,13 @@ type realClientBuilder struct {
 
 func (r *realClientBuilder) BuildClient(allowLoopback bool, timeoutSec int) *http.Client {
 	guard := services.NodeGuard{
-		AllowLoopback:  allowLoopback,
-		TestTimeoutSec: timeoutSec,
-		BlockCGNAT:     r.blockCGNAT,
-		BlockedCIDRs:   r.blocked,
+		AllowLoopback: allowLoopback,
+		Timeout:       time.Duration(timeoutSec) * time.Second,
+		BlockCGNAT:    r.blockCGNAT,
+		BlockedCIDRs:  r.blocked,
+		// Within the dashboard's ceiling, as the test on the instance's own
+		// gateway is (#330).
+		ProbeSlots: true,
 	}
 	return services.BuildHTTPClient(guard)
 }

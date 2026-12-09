@@ -585,3 +585,14 @@ func TestNodeHandler_ImmediateProbeOutlivesRequest(t *testing.T) {
 		t.Fatalf("the probe's context ended with the request: %v", err)
 	}
 }
+
+// TestNewNodeHandler_TestsWithinProbeCeiling: the node tests a caller waits
+// on - on create, on edit, the test button, a name tried in the form - hold
+// slots of the dashboard's ceiling on the connections it opens for a caller
+// (#330), as the connection test of an instance does.
+func TestNewNodeHandler_TestsWithinProbeCeiling(t *testing.T) {
+	h := NewNodeHandler(nil, nil, &config.Config{}, nil, nil)
+	if !h.guard.ProbeSlots {
+		t.Error("the node tests must hold probe slots")
+	}
+}

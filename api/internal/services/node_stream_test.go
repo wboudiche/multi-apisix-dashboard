@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 )
@@ -135,7 +136,7 @@ func TestFetchFingerprint_LargeListing(t *testing.T) {
 	poller := newTestPoller(t, 64<<20, 2)
 	// Under the race detector, which CI runs the suite with, this many entries
 	// take longer to decode than the test poller's three seconds.
-	poller.guard.TestTimeoutSec = 60
+	poller.guard.Timeout = 60 * time.Second
 	list, err := poller.fetchRevMap(context.Background(), &models.Node{}, server.URL)
 	if err != nil {
 		t.Fatalf("a ~42 MiB listing must read under 64 MiB: %v", err)
