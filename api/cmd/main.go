@@ -165,20 +165,45 @@ func main() {
 		IdleTimeout:       2 * time.Minute,
 	}
 
-	// Graceful shutdown setup
-	go func() {
-		sigChan := make(chan os.Signal, 1)
-		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
-		<-sigChan
-		log.Println("Shutting down gracefully...")
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	stopPoller := func() {
 		cancelPoller()
 		nodePoller.Stop()
-		srv.Shutdown(context.Background())
-	}()
-
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	}
+	if err := serve(srv, signals, stopPoller, shutdownGrace); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
+}
+
+// shutdownGrace is how long the requests under way have to finish once the
+// process is asked to stop: within the 30 s Kubernetes gives a pod by default.
+const shutdownGrace = 25 * time.Second
+
+// serve runs srv until a signal comes, then stops what stop stops and lets
+// the requests under way finish, for grace at most. It returns once they
+// have: ListenAndServe returns as soon as the listener is closed, and main
+// returning then ended the requests the shutdown was there to wait for. The
+// error is the server's, when it could not start.
+func serve(srv *http.Server, signals <-chan os.Signal, stop func(), grace time.Duration) error {
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		<-signals
+		log.Println("Shutting down gracefully...")
+		stop()
+		ctx, cancel := context.WithTimeout(context.Background(), grace)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("Requests still under way after %s were cut short: %v", grace, err)
+		}
+	}()
+
+	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+		return err
+	}
+	<-stopped
+	return nil
 }
 
 func setupRouter(authService *services.AuthService, instanceService *services.InstanceService, authHandler *handlers.AuthHandler, instanceHandler *handlers.InstanceHandler, nodeHandler *handlers.NodeHandler, teamHandler *handlers.TeamHandler, overviewHandler *handlers.OverviewHandler, proxyHandler *handlers.ProxyHandler, upstreamHandler *handlers.UpstreamHandler, routeTestHandler *handlers.RouteTestHandler, labelHandler *handlers.LabelHandler, wsdlHandler *handlers.WsdlHandler, settingsHandler *handlers.SettingsHandler, maintenanceHandler *handlers.MaintenanceHandler, idpHandler *handlers.IdPHandler, uiDir string) *gin.Engine {
