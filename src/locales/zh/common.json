@@ -953,6 +953,8 @@
         "errorTimeout": "节点响应超时。",
         "errorUnreachable": "无法连接到该节点，或其响应被中断。",
         "skipped": "已跳过",
+        "skippedNoGateway": "未设置网关地址，请求无处可发。",
+        "skippedNoTestableNode": "没有已启用的节点配置了网关地址，因此未测试任何节点。",
         "divergence": "检测到差异",
         "divergenceDetails": "响应状态码在节点之间存在差异 — 这可能表示配置传播问题。",
         "maybeNotPropagated": "该更改可能尚未到达所有节点",

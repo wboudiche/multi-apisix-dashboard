@@ -741,11 +741,10 @@ func TestRouteTest_AllNodes_NoEnabledNodes(t *testing.T) {
 	if result.Target != "all_nodes" {
 		t.Errorf("expected target 'all_nodes', got %s", result.Target)
 	}
-	if result.SkippedReason == "" {
-		t.Error("expected skipped_reason to be set")
-	}
-	if !strings.Contains(result.SkippedReason, "no enabled nodes") {
-		t.Errorf("expected 'no enabled nodes' message, got: %s", result.SkippedReason)
+	// A code, which the page says in the operator's language: it showed the
+	// English sentence this used to be as it was.
+	if result.SkippedReason != models.ErrorCodeNoTestableNode {
+		t.Errorf("expected skipped_reason %q, got %q", models.ErrorCodeNoTestableNode, result.SkippedReason)
 	}
 }
 

@@ -959,6 +959,8 @@
         "errorTimeout": "Düğümün yanıt vermesi çok uzun sürdü.",
         "errorUnreachable": "Düğüme ulaşılamadı veya yanıtı yarıda kesildi.",
         "skipped": "Atlandı",
+        "skippedNoGateway": "Gateway adresi yok, bu yüzden isteğin gönderileceği bir yer yoktu.",
+        "skippedNoTestableNode": "Etkin düğümlerin hiçbirinin gateway adresi yok, bu yüzden hiçbir düğüm test edilmedi.",
         "divergence": "Farklılık tespit edildi",
         "divergenceDetails": "Yanıt durum kodları düğümler arasında farklılık gösteriyor — bu bir yapılandırma yayılma sorununu gösterebilir.",
         "maybeNotPropagated": "Değişiklik tüm düğümlere ulaşmamış olabilir",

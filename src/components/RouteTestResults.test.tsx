@@ -121,24 +121,40 @@ describe('RouteTestResults', () => {
     expect(screen.queryByTestId('divergence-alert')).toBeNull();
   });
 
-  it('skipped item shows badge with tooltip', () => {
-    const skippedResults: RouteTestResultItem[] = [
-      {
-        target: 'node',
-        node_id: 'node-1',
-        node_name: 'Node 1',
-        status: 0,
-        status_text: '',
-        headers: {},
-        body: '',
-        duration_ms: 0,
-        skipped_reason: 'Node is disabled',
-      },
-    ];
+  const skippedFor = (reason: string): RouteTestResultItem[] => [
+    {
+      target: 'node',
+      node_id: 'node-1',
+      node_name: 'Node 1',
+      status: 0,
+      status_text: '',
+      headers: {},
+      body: '',
+      duration_ms: 0,
+      skipped_reason: reason,
+    },
+  ];
 
-    const { container } = render(<RouteTestResults results={skippedResults} />);
-    const tooltip = container.querySelector('[title="Node is disabled"]');
-    expect(tooltip).toBeTruthy();
+  it('skipped item says why in words, not the code it came as', () => {
+    for (const [code, key] of [
+      ['no_gateway_url', 'form.routeTest.results.skippedNoGateway'],
+      ['no_testable_node', 'form.routeTest.results.skippedNoTestableNode'],
+    ]) {
+      const { container } = render(<RouteTestResults results={skippedFor(code)} />);
+      expect(screen.getByText('form.routeTest.results.skipped')).toBeTruthy();
+      expect(container.querySelector(`[title="${key}"]`)).toBeTruthy();
+      expect(container.querySelector(`[title="${code}"]`)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('skipped item with a reason it does not know says only that it was skipped', () => {
+    for (const code of ['node_drained', 'toString']) {
+      const { container } = render(<RouteTestResults results={skippedFor(code)} />);
+      expect(screen.getByText('form.routeTest.results.skipped')).toBeTruthy();
+      expect(container.querySelector('[title]')).toBeNull();
+      cleanup();
+    }
   });
 
   it('2xx status shows green badge', () => {

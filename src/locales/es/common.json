@@ -961,6 +961,8 @@
         "errorTimeout": "El nodo tardó demasiado en responder.",
         "errorUnreachable": "No se pudo acceder al nodo, o su respuesta se interrumpió.",
         "skipped": "Omitido",
+        "skippedNoGateway": "No tiene dirección de gateway, así que no había adónde enviar la solicitud.",
+        "skippedNoTestableNode": "Ningún nodo activado tiene dirección de gateway, así que no se probó ningún nodo.",
         "divergence": "Divergencia detectada",
         "divergenceDetails": "Los códigos de estado de respuesta difieren entre nodos — esto puede indicar un problema de propagación de configuración.",
         "maybeNotPropagated": "Es posible que el cambio no haya llegado a todos los nodos",

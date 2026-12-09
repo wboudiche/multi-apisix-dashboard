@@ -646,7 +646,7 @@ func (h *RouteTestHandler) testRouteOnAllNodes(ctx context.Context, instance *mo
 	if len(targetNodes) == 0 {
 		return []models.RouteTestResult{{
 			Target:        "all_nodes",
-			SkippedReason: "no enabled nodes with gateway_url",
+			SkippedReason: models.ErrorCodeNoTestableNode,
 		}}
 	}
 
