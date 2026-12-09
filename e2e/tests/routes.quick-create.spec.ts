@@ -177,6 +177,18 @@ test('keeps whoever left during a create where they went', async ({ page }) => {
     await held;
     await route.fallback();
   });
+  // And a slow page to go to. The router keeps this page on screen until the
+  // upstreams have loaded, so the create settles while it is still mounted:
+  // the moment that sent its author back here when it came first.
+  let releaseList!: () => void;
+  const listHeld = new Promise<void>((resolve) => (releaseList = resolve));
+  await page.route(
+    (url) => url.pathname.endsWith('/apisix/admin/upstreams'),
+    async (route) => {
+      await listHeld;
+      await route.fallback();
+    }
+  );
   const posted = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/apisix/admin/routes')
   );
@@ -186,8 +198,12 @@ test('keeps whoever left during a create where they went', async ({ page }) => {
 
   release();
   await posted;
+  // Said once it is made, which is also when the page would have sent them back.
+  await expect(page.getByText('Add Route Successfully')).toBeVisible();
+  releaseList();
   await expect.poll(async () => (await routesUnder()).some((r) => r.uri === path)).toBe(true);
   await expect(page).toHaveURL((url) => url.pathname.endsWith('/upstreams'));
+  await expect(page.getByRole('heading', { name: 'Upstreams' })).toBeVisible();
 });
 
 test('tells whoever left during a create that it was refused', async ({ page }) => {
