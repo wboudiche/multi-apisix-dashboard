@@ -499,7 +499,6 @@ func TestProbeTraffic_404(t *testing.T) {
 	}
 }
 
-
 // computeNodeState tests
 
 func TestComputeNodeState(t *testing.T) {
@@ -746,6 +745,82 @@ func TestRunSyncCycle_InterNodeFallback(t *testing.T) {
 	}
 }
 
+// behind makes a node of the env one route behind the CP.
+func (e *pollTestEnv) behind(t *testing.T, nodeID string) {
+	t.Helper()
+	e.nodes[nodeID].Close()
+	e.seedNodeResponses(t, nodeID, "b")
+	e.store.PutJSON(context.Background(), nodeKey("inst-1", nodeID), models.Node{
+		ID: nodeID, InstanceID: "inst-1", Name: nodeID,
+		ControlAPIURL: e.nodes[nodeID].URL, Enabled: true,
+	})
+}
+
+func (e *pollTestEnv) node(t *testing.T, nodeID string) *models.Node {
+	t.Helper()
+	var node models.Node
+	if err := e.store.GetJSON(context.Background(), nodeKey("inst-1", nodeID), &node); err != nil || node.ID == "" {
+		t.Fatalf("no node %s: %v", nodeID, err)
+	}
+	return &node
+}
+
+// TestProbeNodeNow_DoesNotCountForOtherNodes: probing a node that was just
+// edited compares its configuration, and leaves the other nodes' counters as
+// they were. It used to run one more counting sync, which confirmed the drift
+// of another node a second after a scheduled sync had found it pending.
+func TestProbeNodeNow_DoesNotCountForOtherNodes(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1", "dp2")
+	defer env.cp.Close()
+	env.behind(t, "dp1")
+	defer env.nodes["dp1"].Close()
+	defer env.nodes["dp2"].Close()
+	ctx := context.Background()
+
+	env.poller.runSyncCycle(ctx, "inst-1") // nothing settled yet
+	env.poller.runSyncCycle(ctx, "inst-1") // r1 settled, differing once
+	env.poller.ProbeNodeNow(ctx, "inst-1", env.node(t, "dp2"))
+	if got := env.configState(t, "dp1").Config.RoutesState; got != models.ConfigSyncDriftPending {
+		t.Fatalf("the probe of another node must not confirm the drift, got %s", got)
+	}
+	if got := env.configState(t, "dp2").Config.RoutesState; got != models.ConfigSyncInSync {
+		t.Errorf("the probed node must be shown, got %s", got)
+	}
+
+	env.poller.runSyncCycle(ctx, "inst-1") // differing twice: confirmed
+	if got := env.configState(t, "dp1").Config.RoutesState; got != models.ConfigSyncDrift {
+		t.Errorf("the next scheduled sync must confirm it, got %s", got)
+	}
+}
+
+// TestProbeNodeNow_ShowsWithoutCounting: the probed node starts over, shows
+// what it differs on at once, and is confirmed in drift only by the scheduled
+// syncs that follow.
+func TestProbeNodeNow_ShowsWithoutCounting(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1")
+	defer env.cp.Close()
+	env.behind(t, "dp1")
+	defer env.nodes["dp1"].Close()
+	ctx := context.Background()
+
+	env.poller.runSyncCycle(ctx, "inst-1")
+	env.poller.runSyncCycle(ctx, "inst-1")
+	env.poller.ProbeNodeNow(ctx, "inst-1", env.node(t, "dp1"))
+	cfg := env.configState(t, "dp1").Config
+	if cfg.RoutesState != models.ConfigSyncDriftPending || cfg.Diff["routes"].Total != 1 {
+		t.Fatalf("the probe must show the differing route, pending: got %s, %+v", cfg.RoutesState, cfg.Diff)
+	}
+
+	env.poller.runSyncCycle(ctx, "inst-1")
+	if got := env.configState(t, "dp1").Config.RoutesState; got != models.ConfigSyncDriftPending {
+		t.Fatalf("one scheduled sync after the probe must not confirm, got %s", got)
+	}
+	env.poller.runSyncCycle(ctx, "inst-1")
+	if got := env.configState(t, "dp1").Config.RoutesState; got != models.ConfigSyncDrift {
+		t.Errorf("two must, got %s", got)
+	}
+}
+
 // TestRunPollCycle_PreservesConfigSection — regression: a poll cycle merges
 // its own sections and must not wipe what the sync cycle wrote (the poller
 // used to reset the whole cache entry every 10s).
@@ -843,6 +918,50 @@ func TestRunSchemaCycle_States(t *testing.T) {
 	status, _ := env2.poller.cache.Get("inst-1", "dp1")
 	if status.Plugins.State != models.PluginSyncNA {
 		t.Errorf("a single node must read plugins na, got %s", status.Plugins.State)
+	}
+}
+
+// TestRunSchemaCycle_SilentNodeIsLeftOut: a node whose schema could not be
+// read is unknown, and the others are compared without it. Counted as a
+// fingerprint of its own, it showed every node that answered as different.
+func TestRunSchemaCycle_SilentNodeIsLeftOut(t *testing.T) {
+	schema := `{"plugins":{"proxy-rewrite":{"priority":1}},"version":1}`
+	for _, tc := range []struct {
+		answering []string
+		want      models.PluginSyncState
+	}{
+		{[]string{"dp1", "dp2"}, models.PluginSyncSame},
+		// One that answered has nothing to be compared with.
+		{[]string{"dp1"}, models.PluginSyncNA},
+	} {
+		nodes := append(append([]string{}, tc.answering...), "silent")
+		env := newPollTestEnv(t, 2, nodes...)
+		for _, id := range nodes {
+			env.nodes[id].Close()
+		}
+		for _, id := range tc.answering {
+			env.nodes[id] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(schema))
+			}))
+			env.store.PutJSON(context.Background(), nodeKey("inst-1", id), models.Node{
+				ID: id, InstanceID: "inst-1", Name: id,
+				ControlAPIURL: env.nodes[id].URL, Enabled: true,
+			})
+		}
+
+		env.poller.runSchemaCycle(context.Background(), "inst-1")
+		for _, id := range tc.answering {
+			if status, _ := env.poller.cache.Get("inst-1", id); status.Plugins.State != tc.want {
+				t.Errorf("%d answering: %s expected plugins %s, got %s", len(tc.answering), id, tc.want, status.Plugins.State)
+			}
+		}
+		if status, _ := env.poller.cache.Get("inst-1", "silent"); status.Plugins.State != models.PluginSyncUnknown {
+			t.Errorf("%d answering: the silent node expected plugins unknown, got %s", len(tc.answering), status.Plugins.State)
+		}
+		env.cp.Close()
+		for _, id := range tc.answering {
+			env.nodes[id].Close()
+		}
 	}
 }
 
@@ -1058,7 +1177,6 @@ func TestRunPollCycle_DisabledStampPreservesSections(t *testing.T) {
 		t.Errorf("last_check_at must stay %v, got %v", before.LastCheckAt, status.LastCheckAt)
 	}
 }
-
 
 // TestProbeNode_StoresDegradedReason — spec v3.0 §3.2, acceptance 4: a live
 // Control API with a gateway that does not answer is degraded with the

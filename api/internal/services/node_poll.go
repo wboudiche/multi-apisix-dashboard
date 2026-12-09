@@ -59,6 +59,9 @@ type NodePoller struct {
 	// which tells a settled key from one still being written.
 	driftCounts sync.Map
 	refPrev     sync.Map
+	// syncLocks holds, per instance, the *sync.Mutex its syncs take one at a
+	// time (lockSync).
+	syncLocks sync.Map
 
 	// mu guards polled: the instances that have a polling goroutine, and what
 	// stops it. Instances are re-scanned periodically so one registered after
@@ -231,6 +234,9 @@ func (p *NodePoller) ProbeNodeNow(ctx context.Context, instanceID string, node *
 	if !node.Enabled {
 		return
 	}
+	// Between two syncs of the instance: one under way would count on from
+	// the counters it read before they were dropped.
+	unlock := p.lockSync(instanceID)
 	// A node created, moved or enabled again starts its drift counters over
 	// (spec v3.1 §3.7).
 	p.forgetDrift(instanceID, node.ID)
@@ -238,10 +244,24 @@ func (p *NodePoller) ProbeNodeNow(ctx context.Context, instanceID string, node *
 	if instance := p.clusterOf(ctx, instanceID); instance != nil {
 		p.probeAdminAPI(ctx, instance, node)
 	}
-	// The sync and schema cycles cover the whole instance — a small superset
-	// of "this node", cheap at the node counts a cluster carries.
-	p.runSyncCycle(ctx, instanceID)
+	// Its configuration is compared at once, for the page to show it, and
+	// counts for nothing: a sync counts towards a drift a sync interval after
+	// the last. Counted, this one confirmed the drift of any node of the
+	// instance a second after a scheduled sync had found it pending.
+	p.syncConfig(ctx, instanceID, node.ID)
+	unlock()
+	// The schema cycle covers the whole instance — a small superset of "this
+	// node", cheap at the node counts a cluster carries, and it counts nothing.
 	p.runSchemaCycle(ctx, instanceID)
+}
+
+// lockSync has the syncs of an instance run one at a time: each reads and
+// writes its drift counters and the reference's last listing.
+func (p *NodePoller) lockSync(instanceID string) (unlock func()) {
+	lock, _ := p.syncLocks.LoadOrStore(instanceID, &sync.Mutex{})
+	mu := lock.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 // pollInstance runs three independent tickers for one instance
@@ -554,11 +574,23 @@ func (p *NodePoller) probeTraffic(ctx context.Context, node *models.Node) (state
 	return models.GatewayStateUp, resp.StatusCode, latencyMs
 }
 
-// runSyncCycle checks config synchronization. The CP reference (spec v3.0
+// runSyncCycle is a scheduled sync of an instance's configuration: the only
+// kind that counts towards a drift, a sync interval after the last.
+func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
+	unlock := p.lockSync(instanceID)
+	defer unlock()
+	p.syncConfig(ctx, instanceID, "")
+}
+
+// syncConfig checks config synchronization. The CP reference (spec v3.0
 // §3.5) is the primary mechanism; when it is unavailable the comparison
 // falls back to the inter-node group (the largest group sharing a
-// fingerprint).
-func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
+// fingerprint). With only empty it is a sync that counts: it keeps the
+// reference's listing, advances the drift counters and verifies the Admin
+// APIs of the servers. With only a node's id it shows that node's state and
+// keeps nothing. The caller holds lockSync.
+func (p *NodePoller) syncConfig(ctx context.Context, instanceID, only string) {
+	counts := only == ""
 	instance, err := p.getInstance(ctx, instanceID)
 	if err != nil {
 		log.Printf("[poller] %s: failed to get instance: %v", instanceID, err)
@@ -590,7 +622,9 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 	for _, resourceType := range resourceTypes {
 		cpLists[resourceType], cpErrs[resourceType] = p.fetchAdminList(ctx, instance, resourceType)
 	}
-	p.verifyAdminAPIs(ctx, instance, enabled)
+	if counts {
+		p.verifyAdminAPIs(ctx, instance, enabled)
+	}
 	if cpErrs["routes"] != nil {
 		log.Printf("[poller] %s: CP reference unavailable, falling back to inter-node comparison: %v", instanceID, cpErrs["routes"])
 	}
@@ -657,11 +691,16 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 			if v, ok := p.refPrev.Load(refKey); ok {
 				prev = v.(revMap)
 			}
-			p.refPrev.Store(refKey, ref)
+			if counts {
+				p.refPrev.Store(refKey, ref)
+			}
 		}
 		refTop := ref.maxRevision()
 
 		for _, node := range enabled {
+			if !counts && node.ID != only {
+				continue
+			}
 			countKey := instanceID + "/" + node.ID + "/" + resourceType
 			nodeList, nodeErr := revMap(nil), error(errors.New("node not read"))
 			if res := results[node.ID]; res != nil {
@@ -680,11 +719,11 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 				if v, ok := p.driftCounts.Load(countKey); ok {
 					prevCounts = v.(map[string]int)
 				}
-				state, counts, top := confirmDrift(prevCounts, d, p.cfg.Node.DriftConfirmations)
-				if len(counts) == 0 {
+				state, keyCounts, top := confirmDrift(prevCounts, d, p.cfg.Node.DriftConfirmations)
+				if counts && len(keyCounts) == 0 {
 					p.driftCounts.Delete(countKey)
-				} else {
-					p.driftCounts.Store(countKey, counts)
+				} else if counts {
+					p.driftCounts.Store(countKey, keyCounts)
 				}
 				r.state, r.cycles = state, top
 				r.hasDiffer = len(d.differing) > 0
@@ -704,6 +743,9 @@ func (p *NodePoller) runSyncCycle(ctx context.Context, instanceID string) {
 	// §3.5: drift > drift_pending > too_large > unknown > na > in_sync), the
 	// types in confirmed drift and the differing ids.
 	for _, node := range enabled {
+		if !counts && node.ID != only {
+			continue
+		}
 		types := perNode[node.ID]
 		p.cache.Update(instanceID, node.ID, func(status *models.NodeStatusCache) {
 			status.Config.RoutesState = types["routes"].state
@@ -776,6 +818,7 @@ func (p *NodePoller) forgetInstance(instanceID string) {
 	for _, resourceType := range syncedTypes {
 		p.refPrev.Delete(instanceID + "/" + resourceType)
 	}
+	p.syncLocks.Delete(instanceID)
 	if p.admin != nil {
 		p.admin.forget(instanceID)
 	}
@@ -1114,10 +1157,16 @@ func (p *NodePoller) runSchemaCycle(ctx context.Context, instanceID string) {
 	}
 	wg.Wait()
 
-	// Compare fingerprints across the enabled nodes of the instance.
+	// Compare fingerprints across the enabled nodes of the instance that
+	// answered. One that did not has no fingerprint to compare: counted as
+	// one, a single node silent for a moment showed every other as different.
 	distinct := make(map[string]bool, len(fingerprints))
+	answered := 0
 	for _, fp := range fingerprints {
-		distinct[fp] = true
+		if fp != "" {
+			distinct[fp] = true
+			answered++
+		}
 	}
 	for _, node := range nodes {
 		if !node.Enabled {
@@ -1127,7 +1176,7 @@ func (p *NodePoller) runSchemaCycle(ctx context.Context, instanceID string) {
 		p.cache.Update(instanceID, node.ID, func(status *models.NodeStatusCache) {
 			if fp == "" {
 				status.Plugins.State = models.PluginSyncUnknown
-			} else if len(fingerprints) == 1 {
+			} else if answered == 1 {
 				// A single node gives nothing to compare against.
 				status.Plugins.State = models.PluginSyncNA
 			} else if len(distinct) == 1 {
