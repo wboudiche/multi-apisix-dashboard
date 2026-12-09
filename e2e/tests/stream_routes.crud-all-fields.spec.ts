@@ -72,12 +72,16 @@ test('CRUD stream route with all fields', async ({ page }) => {
   await streamRoutesPom.toAdd(page);
   await expect(page.getByRole('heading', { name: 'Add Stream Route' })).toBeVisible({ timeout: 30000 });
 
-  // Use unique server addresses to avoid collisions when running tests in parallel
+  // Use unique server addresses to avoid collisions when running tests in parallel.
+  // The last byte and the port are drawn as numbers. Read out of a random id,
+  // whose letters include '-' and '_', they came out negative or NaN about one
+  // run in twenty, and the gateway refused an address like 127.142.225.-144.
   const uniqueId = randomId('test');
-  const uniqueIpSuffix = parseInt(uniqueId.slice(-6), 36) % 240 + 10; // 10-249
+  const uniqueIpSuffix = 10 + Math.floor(Math.random() * 240); // 10-249
+  const portOffset = Math.floor(Math.random() * 1000);
   const streamRouteData = {
     server_addr: `${RUN_NET}${uniqueIpSuffix}`,
-    server_port: 9100 + parseInt(uniqueId.slice(-4), 36) % 1000, // Unique port
+    server_port: 9100 + portOffset, // Unique port
     remote_addr: '192.168.10.0/24',
     sni: `edge-${uniqueId}.example.com`,
     desc: `Stream route with optional fields - ${uniqueId}`,
@@ -115,7 +119,7 @@ test('CRUD stream route with all fields', async ({ page }) => {
   const updatedIpSuffix = (uniqueIpSuffix + 100) % 240 + 10;
   const updatedData = {
     server_addr: `${RUN_NET}${updatedIpSuffix}`,
-    server_port: 9200 + parseInt(uniqueId.slice(-4), 36) % 1000, // Unique port
+    server_port: 9200 + portOffset, // Unique port
     remote_addr: '10.10.0.0/16',
     sni: `edge-updated-${uniqueId}.example.com`,
     desc: `Updated stream route with optional fields - ${uniqueId}`,
