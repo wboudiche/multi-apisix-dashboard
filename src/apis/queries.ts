@@ -89,18 +89,23 @@ export const userInstancesQueryOptions = (userId: string | undefined) =>
 /**
  * The team catalogue, shared by the pages that resolve a team name.
  *
- * `enabled` is the caller's to set: /api/v1/teams is admin-only and answers
- * 403 to everyone else, which is an ordinary answer rather than a fault - and
- * one retryTransient declines to ask again.
+ * A caller may narrow `enabled` further: /api/v1/teams is admin-only and
+ * answers 403 to everyone else, which is an ordinary answer rather than a
+ * fault - and one retryTransient declines to ask again. A caller that sets its
+ * own replaces the one below, so it keeps the account in its condition.
  *
  * Keyed by user like the others: signing out navigates client-side, so an
  * unkeyed catalogue would resolve team names for the next account out of the
- * previous account's cache, for as long as it stays fresh.
+ * previous account's cache, for as long as it stays fresh. And not read
+ * without one: signing out empties the user, which changes the key, and a
+ * read made then went out with no token. Its 401 ended the session, and
+ * ending it reloads the tab, in the middle of the next account signing in.
  */
 export const teamsQueryOptions = (userId: string | undefined) =>
   queryOptions({
     queryKey: ['teams', userId],
     queryFn: () => teamApi.list(),
+    enabled: !!userId,
     staleTime: 60_000,
     retry: retryTransient,
   });
