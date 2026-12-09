@@ -64,15 +64,15 @@ const GATEWAY_URL_HINTS = {
 } as const satisfies Record<Deployment, string>;
 
 /**
- * What the Control API address is for, in each deployment. A new standard
- * cluster with its servers entered by hand does not ask it: it takes its
- * first server's.
+ * What the Control API address is for, in each deployment that asks it. A new
+ * standard cluster with its servers entered by hand takes its first server's;
+ * a decoupled cluster is its control plane, which serves no traffic, so its
+ * Control API is never read and not asked (spec v3.1 §3.3).
  */
 const CONTROL_URL_HINTS = {
   standard: 'instances.controlUrlHint.standard',
   standardCluster: 'instances.controlUrlHint.standardCluster',
-  decoupled: 'instances.controlUrlHint.decoupled',
-} as const satisfies Record<Deployment, string>;
+} as const satisfies Record<Exclude<Deployment, 'decoupled'>, string>;
 
 /** A server of a standard cluster, as it is entered. */
 type Server = {
@@ -133,6 +133,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [adminUrlError, setAdminUrlError] = useState<string | null>(null);
+  const [gatewayUrlError, setGatewayUrlError] = useState<string | null>(null);
   const [serverErrors, setServerErrors] = useState<Partial<Record<keyof Server, string>>>({});
   // Why the server was refused, when no field of it is to blame.
   const [serverRefusal, setServerRefusal] = useState<string | null>(null);
@@ -148,6 +149,10 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   const hasNodes = deployment !== 'standard' && !joining;
   const findsNodes = hasNodes && byDNS;
   const founding = inCluster && !joining && !findsNodes;
+  // A gateway on its own is tested through this address alone, while a
+  // cluster can be tested through its servers. Required by this form only:
+  // the API still takes an instance without one.
+  const needsGateway = deployment === 'standard';
 
   const editServer = (change: Partial<Server>) => {
     setServer((s) => ({ ...s, ...change }));
@@ -174,6 +179,12 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   const dnsIsValid = (): boolean => {
     const error = nodeDnsError(t, nodeDns.node_dns);
     setDnsError(error);
+    return !error;
+  };
+
+  const gatewayIsValid = (): boolean => {
+    const error = formData.gateway_url?.trim() ? null : t('form.error.required');
+    setGatewayUrlError(error);
     return !error;
   };
 
@@ -264,6 +275,9 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
       ...deploymentFields(deployment, byDNS),
       ...(findsNodes && { ...nodeDns, node_dns: nodeDns.node_dns.trim() }),
       ...(founding && { control_api_url: server.control_api_url }),
+      // Not shown for a control plane, so not kept either: an address held
+      // there would come back unseen if the instance became a gateway again.
+      ...(deployment === 'decoupled' && { control_api_url: '' }),
     };
     try {
       return editing
@@ -286,6 +300,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   const submit = async ({ force = false, dropNodes = false } = {}) => {
     if ((joining || founding) && !serverIsValid()) return;
     if (findsNodes && !dnsIsValid()) return;
+    if (needsGateway && !gatewayIsValid()) return;
     setSaving(true);
     setNameError(null);
     setAdminUrlError(null);
@@ -445,20 +460,22 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         description={t(GATEWAY_URL_HINTS[deployment])}
         /* eslint-disable-next-line i18next/no-literal-string */
         placeholder="http://localhost:9080"
+        required={needsGateway}
         value={formData.gateway_url}
-        onChange={(e) => setFormData({ ...formData, gateway_url: e.target.value })}
+        error={gatewayUrlError}
+        onChange={(e) => {
+          setGatewayUrlError(null);
+          setFormData({ ...formData, gateway_url: e.target.value });
+        }}
       />
       {/* Optional, and empty for most gateways: APISIX binds its Control API to
           loopback unless the deployment says otherwise, and it carries no
           authentication of its own. Left empty, upstream health is simply not
           known here rather than reported as bad (#281). A new cluster takes its
-          first server's. */}
-      {!founding && (
+          first server's; a control plane's is not asked (CONTROL_URL_HINTS). */}
+      {!founding && deployment !== 'decoupled' && (
         <TextInput
           label={t('instances.fieldControlUrl')}
-          // A control plane serves no traffic: its address is kept but not
-          // read for upstream health while the instance supervises nodes
-          // (spec v3.1 §3.3).
           // eslint-disable-next-line local/readable-key -- spelled in CONTROL_URL_HINTS, above
           description={t(CONTROL_URL_HINTS[deployment])}
           /* eslint-disable-next-line i18next/no-literal-string */
@@ -543,7 +560,11 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
                 { value: 'decoupled', label: t('instances.typeDecoupled') },
               ]}
               value={deployment}
-              onChange={(value) => setDeployment((value ?? 'standard') as Deployment)}
+              onChange={(value) => {
+                // Required of a standard instance alone.
+                setGatewayUrlError(null);
+                setDeployment((value ?? 'standard') as Deployment);
+              }}
             />
           )}
           {hasNodes && (

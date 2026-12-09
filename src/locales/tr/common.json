@@ -105,14 +105,13 @@
     "fieldAdminKeyPlaceholder": "Yönetim anahtarını girin",
     "fieldGatewayUrl": "Ağ geçidi URL'si",
     "gatewayUrlHint": {
-      "standard": "İsteğe bağlı. Bu ağ geçidinin trafiğe hizmet verdiği adres, rota testleri için.",
+      "standard": "Bu ağ geçidinin trafiğe hizmet verdiği adres, rota testleri için.",
       "standardCluster": "İsteğe bağlı. Sunucuların önündeki yük dengeleyici, rota testleri için.",
       "decoupled": "İsteğe bağlı. Data Plane'lerin önündeki yük dengeleyici, asla Control Plane değil, rota testleri için."
     },
     "controlUrlHint": {
       "standard": "İsteğe bağlı. Bu ağ geçidinin Kontrol API'si, upstream sağlığını göstermek için. Dışarı açık değilse boş bırakın.",
-      "standardCluster": "İsteğe bağlı. Bir sunucunun Kontrol API'si, upstream sağlığını göstermek için.",
-      "decoupled": "Okunmaz: Control Plane trafiğe hizmet vermez, bu yüzden upstream sağlığı gösterilmez."
+      "standardCluster": "İsteğe bağlı. Bir sunucunun Kontrol API'si, upstream sağlığını göstermek için."
     },
     "fieldControlUrl": "Kontrol API'si URL'si",
     "fieldType": "Dağıtım modu",

@@ -105,14 +105,13 @@
     "fieldAdminKeyPlaceholder": "Introduce la clave de administración",
     "fieldGatewayUrl": "URL de la pasarela",
     "gatewayUrlHint": {
-      "standard": "Opcional. Donde esta pasarela sirve tráfico, para probar rutas.",
+      "standard": "Donde esta pasarela sirve tráfico, para probar rutas.",
       "standardCluster": "Opcional. El balanceador de carga frente a los servidores, para probar rutas.",
       "decoupled": "Opcional. El balanceador de carga frente a los Data Planes, nunca el Control Plane, para probar rutas."
     },
     "controlUrlHint": {
       "standard": "Opcional. La Control API de esta pasarela, para mostrar el estado de los upstreams. Déjelo vacío si no está expuesta.",
-      "standardCluster": "Opcional. La Control API de un servidor, para mostrar el estado de los upstreams.",
-      "decoupled": "No se lee: el Control Plane no sirve tráfico, así que no se muestra el estado de los upstreams."
+      "standardCluster": "Opcional. La Control API de un servidor, para mostrar el estado de los upstreams."
     },
     "fieldControlUrl": "URL de la API de control",
     "fieldType": "Modo de despliegue",
