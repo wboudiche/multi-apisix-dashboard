@@ -365,6 +365,8 @@
         "errorTimeout": "The node took too long to answer.",
         "errorUnreachable": "The node could not be reached, or its answer was cut short.",
         "skipped": "Skipped",
+        "skippedNoGateway": "It has no gateway address, so there was nothing to send the request to.",
+        "skippedNoTestableNode": "No enabled node has a gateway address, so no node was tested.",
         "divergence": "Divergence detected",
         "divergenceDetails": "Response status codes differ across nodes — this may indicate a config propagation issue.",
         "maybeNotPropagated": "The change may not have reached every node",

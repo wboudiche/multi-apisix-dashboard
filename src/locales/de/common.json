@@ -959,6 +959,8 @@
         "errorTimeout": "Der Knoten hat zu lange für die Antwort gebraucht.",
         "errorUnreachable": "Der Knoten war nicht erreichbar, oder seine Antwort wurde abgebrochen.",
         "skipped": "Übersprungen",
+        "skippedNoGateway": "Es hat keine Gateway-Adresse, daher gab es kein Ziel für die Anfrage.",
+        "skippedNoTestableNode": "Kein aktivierter Knoten hat eine Gateway-Adresse, daher wurde kein Knoten getestet.",
         "divergence": "Divergenz erkannt",
         "divergenceDetails": "Antwortstatuscodes unterscheiden sich zwischen Knoten — dies kann auf ein Konfigurationsproblem hinweisen.",
         "maybeNotPropagated": "Die Änderung hat möglicherweise nicht alle Knoten erreicht",

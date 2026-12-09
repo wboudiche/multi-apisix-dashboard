@@ -80,6 +80,23 @@ const errorText = (t: TFunction, result: RouteTestResultItem): string | undefine
   }
 };
 
+/**
+ * Why a target was not tested, in words: the backend sends a code. It used
+ * to be shown as it came, a code or an English sentence in every language.
+ */
+const SKIP_REASONS = {
+  no_gateway_url: 'form.routeTest.results.skippedNoGateway',
+  no_testable_node: 'form.routeTest.results.skippedNoTestableNode',
+} as const;
+
+/** The reason in words, or nothing for a code this page does not know. */
+const skipReason = (t: TFunction, code: string): string | undefined =>
+  // Own properties only: "toString" is no reason.
+  Object.prototype.hasOwnProperty.call(SKIP_REASONS, code)
+    ? // eslint-disable-next-line local/readable-key -- spelled in SKIP_REASONS, above
+      t(SKIP_REASONS[code as keyof typeof SKIP_REASONS])
+    : undefined;
+
 export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps) => {
   const { t } = useTranslation();
 
@@ -117,6 +134,12 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
         <Table.Tbody>
           {results.map((result, index) => {
             const error = errorText(t, result);
+            const skipped = result.skipped_reason && (
+              <Badge color="gray" size="sm">
+                {t('form.routeTest.results.skipped')}
+              </Badge>
+            );
+            const reason = result.skipped_reason && skipReason(t, result.skipped_reason);
             return (
             <Table.Tr key={index}>
               <Table.Td>
@@ -130,12 +153,14 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
                 </Text>
               </Table.Td>
               <Table.Td>
-                {result.skipped_reason ? (
-                  <Tooltip label={result.skipped_reason} withArrow>
-                    <Badge color="gray" size="sm">
-                      {t('form.routeTest.results.skipped')}
-                    </Badge>
-                  </Tooltip>
+                {skipped ? (
+                  reason ? (
+                    <Tooltip label={reason} withArrow>
+                      {skipped}
+                    </Tooltip>
+                  ) : (
+                    skipped
+                  )
                 ) : (
                   <Group gap="xs">
                     <Badge color={statusColor(result.status)} size="sm">

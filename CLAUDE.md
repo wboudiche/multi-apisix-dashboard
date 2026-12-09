@@ -385,6 +385,7 @@ When `target` is absent, the endpoint returns the **original single-result shape
 - The drawer translates these codes through `ROUTE_TEST_REFUSALS` in `RouteTestDrawer.tsx`; add a new refusal code there with its key in the five languages.
 - **`unsafe_method_for_all_nodes`** (400): Returned when trying to test an unsafe method (POST/PUT/DELETE/PATCH) with `target.type === 'all_nodes'`.
 - **`no_gateway_url`**: Appears in `skipped_reason` when a node has no `gateway_url` configured. The node is included in results but marked as skipped.
+- **`no_testable_node`**: the `skipped_reason` of an `all_nodes` test when no enabled node has a `gateway_url`. `skipped_reason` is always a code, which `RouteTestResults` says in words (`SKIP_REASONS`); add a new one there with its key in the five languages.
 
 ### Key Files
 
