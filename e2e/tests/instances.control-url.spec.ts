@@ -42,6 +42,9 @@ const DEAD_ADMIN_URLS = {
   created: 'http://127.0.0.1:5',
   seeded: 'http://127.0.0.1:6',
 } as const;
+// Unlike the Control API, where a standard instance serves traffic is asked by
+// its form. Nothing here sends any, and a name under .invalid never resolves.
+const GATEWAY_URL = 'http://gateway.invalid:9080';
 
 const instanceByName = async (name: string) =>
   (await listInstances()).find((i) => i.name === name);
@@ -58,6 +61,7 @@ test('keeps a control API address, and lets it be taken away again', async ({
     name,
     admin_api_url: DEAD_ADMIN_URLS.edited,
     admin_key: 'unused-by-this-spec',
+    gateway_url: GATEWAY_URL,
   });
 
   await adminPom.toInstances(page);
@@ -117,6 +121,7 @@ test('creates an instance without one, which is the ordinary case', async ({ pag
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
   await page.getByLabel('Admin API URL').fill(DEAD_ADMIN_URLS.created);
   await page.getByLabel('Admin Key').fill('unused-by-this-spec');
+  await page.getByLabel('Gateway URL').fill(GATEWAY_URL);
   await page.getByRole('button', { name: 'Create Instance' }).click();
 
   await expect(adminPom.rowByText(page, name)).toBeVisible();

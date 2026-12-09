@@ -105,14 +105,13 @@
     "fieldAdminKeyPlaceholder": "Admin-Schlüssel eingeben",
     "fieldGatewayUrl": "Gateway-URL",
     "gatewayUrlHint": {
-      "standard": "Optional. Wo dieses Gateway Datenverkehr bedient, für Routentests.",
+      "standard": "Wo dieses Gateway Datenverkehr bedient, für Routentests.",
       "standardCluster": "Optional. Der Load-Balancer vor den Servern, für Routentests.",
       "decoupled": "Optional. Der Load-Balancer vor den Data Planes, nie die Control Plane, für Routentests."
     },
     "controlUrlHint": {
       "standard": "Optional. Die Control API dieses Gateways, für den Zustand der Upstreams. Leer lassen, wenn sie nicht erreichbar ist.",
-      "standardCluster": "Optional. Die Control API eines Servers, für den Zustand der Upstreams.",
-      "decoupled": "Wird nicht gelesen: Die Control Plane bedient keinen Datenverkehr, daher wird der Zustand der Upstreams nicht angezeigt."
+      "standardCluster": "Optional. Die Control API eines Servers, für den Zustand der Upstreams."
     },
     "fieldControlUrl": "Control-API-URL",
     "fieldType": "Bereitstellungsmodus",

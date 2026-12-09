@@ -43,6 +43,9 @@ const POLL_INTERVAL_MS = 30_000;
 // (and its admin key) with the first gateway, only the etcd prefix differs.
 const STAGING_ADMIN_URL = stack.stagingAdminApi;
 const STAGING_ADMIN_KEY = 'edd1c9f034335f136f87ad84b625c8f1';
+// The form asks a standard instance where it serves traffic. Nothing here
+// sends any, and a name under .invalid never resolves.
+const GATEWAY_URL = 'http://gateway.invalid:9080';
 // HealthDot's colour for an instance absent from the map — its "Checking…" state.
 const UNKNOWN_DOT_COLOUR = 'rgb(107, 114, 128)';
 
@@ -277,6 +280,7 @@ test('gives a newly added gateway a health dot without waiting for the timer', a
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
     await page.getByLabel('Admin API URL').fill(STAGING_ADMIN_URL);
     await page.getByLabel('Admin Key').fill(STAGING_ADMIN_KEY);
+    await page.getByLabel('Gateway URL').fill(GATEWAY_URL);
     await page.getByRole('button', { name: 'Create Instance' }).click();
     // The fixture already registered this gateway; sharing one is allowed once
     // confirmed.

@@ -105,14 +105,13 @@
     "fieldAdminKeyPlaceholder": "输入 Admin 密钥",
     "fieldGatewayUrl": "网关地址",
     "gatewayUrlHint": {
-      "standard": "可选。此网关提供流量服务的地址，用于路由测试。",
+      "standard": "此网关提供流量服务的地址，用于路由测试。",
       "standardCluster": "可选。服务器前面的负载均衡器，用于路由测试。",
       "decoupled": "可选。Data Plane 前面的负载均衡器（绝不是 Control Plane），用于路由测试。"
     },
     "controlUrlHint": {
       "standard": "可选。此网关的控制 API，用于显示上游健康状态。若未开放请留空。",
-      "standardCluster": "可选。某台服务器的控制 API，用于显示上游健康状态。",
-      "decoupled": "不会读取：Control Plane 不提供流量服务，因此不显示上游健康状态。"
+      "standardCluster": "可选。某台服务器的控制 API，用于显示上游健康状态。"
     },
     "fieldControlUrl": "Control API 地址",
     "fieldType": "部署模式",

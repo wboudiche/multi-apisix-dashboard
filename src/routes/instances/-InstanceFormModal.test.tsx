@@ -38,7 +38,7 @@ const cluster = {
   name: 'prod',
   description: '',
   admin_api_url: 'http://gw1:9180',
-  gateway_url: '',
+  gateway_url: 'http://lb.example',
   control_api_url: 'http://gw1:9090',
   is_active: true,
   type: 'standard',
@@ -121,16 +121,19 @@ describe('InstanceFormModal', () => {
   it('says what each address is for in the mode chosen', () => {
     show();
     const hint = (label: string) =>
-      screen.getByRole('textbox', { name: label }).getAttribute('aria-describedby');
+      screen
+        .getByRole('textbox', { name: new RegExp(`^${label}\\b`) })
+        .getAttribute('aria-describedby');
     const described = (label: string, text: string) =>
       expect(document.getElementById(hint(label)!.split(' ')[0])).toHaveTextContent(text);
 
     described('instances.fieldGatewayUrl', 'instances.gatewayUrlHint.standard');
     described('instances.fieldControlUrl', 'instances.controlUrlHint.standard');
 
+    // A control plane serves no traffic: its Control API is not asked.
     pick('instances.fieldType', 'instances.typeDecoupled');
     described('instances.fieldGatewayUrl', 'instances.gatewayUrlHint.decoupled');
-    described('instances.fieldControlUrl', 'instances.controlUrlHint.decoupled');
+    expect(screen.queryByRole('textbox', { name: /^instances\.fieldControlUrl\b/ })).toBeNull();
 
     // Its Control API is its first server's, asked with that server.
     pick('instances.fieldType', 'instances.typeStandardCluster');
@@ -143,6 +146,54 @@ describe('InstanceFormModal', () => {
     // Found by DNS, it has no first server: the cluster's own is asked.
     pick('instances.fieldNodes', 'instances.nodesByDns');
     described('instances.fieldControlUrl', 'instances.controlUrlHint.standardCluster');
+  });
+
+  it('asks where a standard instance serves traffic before sending anything', async () => {
+    show();
+    const gateway = () => screen.getByRole('textbox', { name: /^instances\.fieldGatewayUrl\b/ });
+    expect(gateway()).toBeRequired();
+    type('instances.fieldName', 'solo');
+    type('instances.fieldAdminUrl', 'http://gw1:9180');
+    type('instances.fieldGatewayUrl', '  ');
+    press('instances.createInstance');
+
+    expect(screen.getByText('form.error.required')).toBeInTheDocument();
+    expect(createInstance).not.toHaveBeenCalled();
+
+    type('instances.fieldGatewayUrl', 'http://gw1:9080');
+    expect(screen.queryByText('form.error.required')).toBeNull();
+    press('instances.createInstance');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(createInstance).toHaveBeenCalledWith(
+      expect.objectContaining({ gateway_url: 'http://gw1:9080' }),
+      false
+    );
+  });
+
+  it('leaves a cluster free to go without one', () => {
+    show();
+    pick('instances.fieldType', 'instances.typeStandardCluster');
+    expect(
+      screen.getByRole('textbox', { name: /^instances\.fieldGatewayUrl\b/ })
+    ).not.toBeRequired();
+    pick('instances.fieldType', 'instances.typeDecoupled');
+    expect(
+      screen.getByRole('textbox', { name: /^instances\.fieldGatewayUrl\b/ })
+    ).not.toBeRequired();
+  });
+
+  it('keeps no Control API for a control plane, which is not asked one', async () => {
+    show({ editing: { ...cluster, type: 'decoupled', control_api_url: 'http://cp:9090' } });
+    expect(screen.queryByRole('textbox', { name: /^instances\.fieldControlUrl\b/ })).toBeNull();
+    press('form.btn.saveChanges');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(updateInstance).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({ type: 'decoupled', control_api_url: '' }),
+      false
+    );
   });
 
   it('asks for what the first server needs before sending anything', () => {
@@ -425,6 +476,7 @@ describe('InstanceFormModal', () => {
     show();
     type('instances.fieldName', 'copy');
     type('instances.fieldAdminUrl', 'http://gw1:9180');
+    type('instances.fieldGatewayUrl', 'http://gw1:9080');
     press('instances.createInstance');
 
     await screen.findByText('nodes.conflicts.adminApiInUse');

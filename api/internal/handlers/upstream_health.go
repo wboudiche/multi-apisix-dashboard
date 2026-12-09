@@ -77,8 +77,9 @@ var errNoControlAPI = errors.New("instance has no control API address")
 // errNodesSupervised is returned for an instance that supervises its data
 // planes as nodes (spec v3.1 §3.3): it is the control plane, which serves no
 // traffic and runs no health checker worth reading, so its control_api_url is
-// not read. The address stays stored and applies again if the instance stops
-// supervising nodes.
+// not read. The API keeps the address, which applies again if the instance
+// stops supervising nodes; the dashboard's form, which does not ask a control
+// plane for one, saves it empty.
 var errNodesSupervised = errors.New("instance supervises its data plane nodes")
 
 // healthNode is one target of an upstream, and the state its checker holds for
