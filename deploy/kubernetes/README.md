@@ -96,7 +96,7 @@ In **Instances**, **Add Instance**:
 
 | Field | Standard instance | Standard cluster | Decoupled cluster |
 |---|---|---|---|
-| Deployment Type | Standard instance | Standard cluster | Decoupled cluster |
+| Deployment mode | Standard instance | Standard cluster | Decoupled cluster |
 | Node discovery | — | Automatic: read from DNS | Automatic: read from DNS |
 | Admin API URL | `http://apisix-admin.apisix.svc.cluster.local:9180` | `http://apisix-cluster-admin.apisix.svc.cluster.local:9180` | `http://apisix-cp-admin.apisix.svc.cluster.local:9180` |
 | Gateway URL | `http://apisix-gateway.apisix.svc.cluster.local` | `http://apisix-cluster-gateway.apisix.svc.cluster.local` | `http://apisix-dp-gateway.apisix.svc.cluster.local` |

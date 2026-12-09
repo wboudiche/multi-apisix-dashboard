@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 import { MantineProvider, Table } from '@mantine/core';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { InstanceNodeHealth } from '@/apis/instances';
@@ -34,18 +34,16 @@ const server = (name: string, more: Partial<InstanceNodeHealth> = {}): InstanceN
   ...more,
 });
 
-const show = (nodes: InstanceNodeHealth[], onAddNode: (() => void) | null = vi.fn()) => {
+const show = (nodes: InstanceNodeHealth[], fromDNS = false) =>
   render(
     <MantineProvider env="test">
       <Table>
         <Table.Tbody>
-          <ClusterServerRows cluster="prod" nodes={nodes} onAddNode={onAddNode ?? undefined} />
+          <ClusterServerRows nodes={nodes} fromDNS={fromDNS} />
         </Table.Tbody>
       </Table>
     </MantineProvider>
   );
-  return onAddNode;
-};
 
 describe('ClusterServerRows', () => {
   afterEach(cleanup);
@@ -81,16 +79,8 @@ describe('ClusterServerRows', () => {
     expect(off.style.opacity).toBe('0.6');
   });
 
-  it('offers to add a server, even to a cluster that has none', () => {
-    const onAddNode = show([]);
-
-    expect(screen.queryByTestId('cluster-server')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'nodes.addNode: prod' }));
-    expect(onAddNode).toHaveBeenCalledOnce();
-  });
-
-  it('offers no one to add a server to a cluster that finds its own, and ends at the last', () => {
-    show([server('a'), server('b')], null);
+  it('offers no button: servers are added on the nodes page, and the last one ends the frame', () => {
+    show([server('b'), server('a')]);
 
     expect(screen.queryByRole('button')).toBeNull();
     const [a, b] = screen.getAllByTestId('cluster-server');
@@ -99,9 +89,19 @@ describe('ClusterServerRows', () => {
     expect(b).toHaveClass('cluster-frame-end');
   });
 
-  it('ends at the line that adds a server, when there is one', () => {
-    show([server('a')]);
+  it('shows nothing for a cluster that has no server yet', () => {
+    show([]);
 
-    expect(screen.getByTestId('cluster-server')).not.toHaveClass('cluster-frame-end');
+    expect(screen.queryByTestId('cluster-server')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('lists the servers found by DNS in the order of their names', () => {
+    show([server('a'), server('b')], true);
+
+    const [a, b] = screen.getAllByTestId('cluster-server');
+    expect(within(a).getByText('a')).toBeInTheDocument();
+    expect(a).not.toHaveClass('cluster-frame-end');
+    expect(b).toHaveClass('cluster-frame-end');
   });
 });

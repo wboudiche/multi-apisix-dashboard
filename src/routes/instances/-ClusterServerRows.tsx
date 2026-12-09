@@ -15,23 +15,19 @@
  * limitations under the License.
  */
 
-import { Button, Stack, Table, Text } from '@mantine/core';
-import { useTranslation } from 'react-i18next';
+import { Stack, Table, Text } from '@mantine/core';
 
 import type { InstanceNodeHealth } from '@/apis/instances';
 import type { ConfigSyncState, NodeState } from '@/apis/nodes';
 import { AdminApiBadge } from '@/components/AdminApiBadge';
 import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
-import IconPlus from '~icons/material-symbols/add';
 
 type Props = {
-  /** The name of the cluster they are the servers of. */
-  cluster: string;
   /** As the health of the cluster gives them: the last added first, or by name. */
   nodes: InstanceNodeHealth[];
-  /** None when the servers are found by DNS: no one adds one. */
-  onAddNode?: () => void;
+  /** The servers are found by DNS: no one added them. */
+  fromDNS?: boolean;
 };
 
 /**
@@ -39,18 +35,19 @@ type Props = {
  * one frame with it (clusters spec §3.1), in the order they were added. The
  * frame is drawn by the rows' classes, in global.css: the cluster's own row
  * opens it, the last one here closes it - and its own does when there is none.
+ * Servers are added and edited on the cluster's nodes page, which its row
+ * opens.
  */
-export const ClusterServerRows = ({ cluster, nodes, onAddNode }: Props) => {
-  const { t } = useTranslation();
+export const ClusterServerRows = ({ nodes, fromDNS = false }: Props) => {
   // No one added the ones found by DNS: they are in the order of their names.
-  const servers = onAddNode ? [...nodes].reverse() : nodes;
+  const servers = fromDNS ? nodes : [...nodes].reverse();
   return (
     <>
       {servers.map((node, i) => (
         <Table.Tr
           key={node.id}
           className={
-            !onAddNode && i === nodes.length - 1 ? 'cluster-frame cluster-frame-end' : 'cluster-frame'
+            i === servers.length - 1 ? 'cluster-frame cluster-frame-end' : 'cluster-frame'
           }
           data-testid="cluster-server"
           style={{ opacity: node.enabled ? undefined : 0.6 }}
@@ -83,24 +80,6 @@ export const ClusterServerRows = ({ cluster, nodes, onAddNode }: Props) => {
           <Table.Td className="sticky-actions" />
         </Table.Tr>
       ))}
-      {onAddNode && (
-        <Table.Tr className="cluster-frame cluster-frame-end">
-          <Table.Td colSpan={6}>
-            <Button
-              variant="subtle"
-              size="compact-sm"
-              ml={38}
-              leftSection={<IconPlus width="16" height="16" />}
-              onClick={onAddNode}
-              // One per cluster: named for the one it adds to.
-              aria-label={`${t('nodes.addNode')}: ${cluster}`}
-            >
-              {t('nodes.addNode')}
-            </Button>
-          </Table.Td>
-          <Table.Td className="sticky-actions" />
-        </Table.Tr>
-      )}
     </>
   );
 };

@@ -22,6 +22,8 @@ import { expect, type Page } from '@playwright/test';
 type NodeForm = {
   name?: string;
   controlApiUrl?: string;
+  /** Asked for the servers of a standard cluster only. */
+  adminApiUrl?: string;
   gatewayUrl?: string;
   enabled?: boolean;
 };
@@ -61,6 +63,9 @@ const action = {
     }
     if (node.controlApiUrl !== undefined) {
       await field(i18n.t('nodes.form.controlApiUrl')).fill(node.controlApiUrl);
+    }
+    if (node.adminApiUrl !== undefined) {
+      await field(i18n.t('nodes.form.adminApiUrl')).fill(node.adminApiUrl);
     }
     if (node.gatewayUrl !== undefined) {
       await field(i18n.t('nodes.form.gatewayUrl')).fill(node.gatewayUrl);

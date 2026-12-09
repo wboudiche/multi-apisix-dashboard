@@ -185,7 +185,7 @@ test('a standard instance reads as a cluster from its first node on', async ({ p
   await expect(nodesPom.getNodeRow(page, 'one')).toBeVisible();
 });
 
-test('registers a cluster with its first server, and adds another from its frame', async ({
+test('registers a cluster with its first server, and adds another on its nodes page', async ({
   page,
 }) => {
   const name = `${PREFIX}-cluster`;
@@ -217,17 +217,14 @@ test('registers a cluster with its first server, and adds another from its frame
   const server = (named: string) => page.getByTestId('cluster-server').filter({ hasText: named });
   await expect(server(first)).toContainText(adminApiUrl);
 
-  // From the frame, the cluster is known: the form asks for the server alone.
-  await page.getByRole('button', { name: `${i18n.t('nodes.addNode')}: ${name}` }).click();
-  await expect(
-    form.getByRole('heading', { name: i18n.t('nodes.addNodeTo', { name }) })
-  ).toBeVisible();
-  await expect(field(i18n.t('instances.fieldType'))).toHaveCount(0);
-  await expect(field(i18n.t('instances.fieldCluster'))).toHaveCount(0);
-  await field(i18n.t('instances.nodeName')).fill(second);
-  await field(i18n.t('nodes.form.controlApiUrl')).fill(nodeUrl(second));
-  await form.getByRole('button', { name: i18n.t('nodes.addNode'), exact: true }).click();
-  await expect(form).toBeHidden();
+  // The frame adds nothing: the cluster's servers are managed on its nodes
+  // page, which its row opens.
+  await expect(page.getByRole('button', { name: i18n.t('nodes.addNode') })).toHaveCount(0);
+  await row.getByRole('button', { name: i18n.t('nodes.instance.manageNodes') }).click();
+  await nodesPom.addNode(page, { name: second, controlApiUrl: nodeUrl(second) });
+  await expect(nodesPom.getNodeRow(page, second)).toBeVisible();
+
+  await adminPom.toInstances(page);
   await expect(server(second)).toBeVisible();
   await expect(server(first)).toBeVisible();
 });
@@ -243,23 +240,17 @@ test('refuses a server the Admin API of another instance', async ({ page }) => {
     json: { ...other, admin_key: 'unused-by-this-spec' },
   });
 
-  await adminPom.toInstances(page);
-  await page.getByRole('button', { name: i18n.t('instances.addInstance') }).first().click();
-  const form = nodesPom.getDialog(page);
-  const field = (label: string) => form.getByRole('textbox', { name: label, exact: true });
-  // The other way in: the add form, and the cluster picked in it.
-  await field(i18n.t('instances.fieldType')).click();
-  await page.getByRole('option', { name: i18n.t('instances.typeStandardCluster') }).click();
-  await field(i18n.t('instances.fieldCluster')).click();
-  await page.getByRole('option', { name: cluster.name, exact: true }).click();
-  await field(i18n.t('instances.nodeName')).fill('intruder');
-  await field(i18n.t('nodes.form.controlApiUrl')).fill(nodeUrl('intruder'));
-  await field(i18n.t('nodes.form.adminApiUrl')).fill(other.admin_api_url);
-  await form.getByRole('button', { name: i18n.t('nodes.addNode'), exact: true }).click();
+  await nodesPom.toNodes(page, cluster.id);
+  await nodesPom.addNode(page, {
+    name: 'intruder',
+    controlApiUrl: nodeUrl('intruder'),
+    adminApiUrl: other.admin_api_url,
+  });
 
-  await expect(
-    form.getByText(i18n.t('nodes.conflicts.adminApiInUse', { name: other.name }))
-  ).toBeVisible();
+  await uiHasToastMsg(page, {
+    hasText: i18n.t('nodes.conflicts.adminApiInUse', { name: other.name }),
+  });
+  await expect(nodesPom.getNodeRow(page, 'intruder')).toHaveCount(0);
 });
 
 test('finds the nodes of a cluster by DNS, and leaves them alone', async ({ page }) => {
@@ -287,10 +278,6 @@ test('finds the nodes of a cluster by DNS, and leaves them alone', async ({ page
 
   const row = adminPom.rowByText(page, name);
   await expect(row.getByText(i18n.t('overview.typeStandardCluster'), { exact: true })).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: `${i18n.t('nodes.addNode')}: ${name}` })
-  ).toHaveCount(0);
-
   await row.getByRole('button', { name: i18n.t('nodes.instance.manageNodes') }).click();
   await expect(page.getByText(i18n.t('nodes.dnsHelp', { name: nodeDns }))).toBeVisible();
   // There may be two: some machines have an IPv6 one.

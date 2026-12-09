@@ -209,7 +209,6 @@ const InstancesPage = () => {
     key: number;
     opened: boolean;
     editing?: Instance;
-    clusterId?: string;
   }>({ key: 0, opened: false });
   const [testingId, setTestingId] = useState<string | null>(null);
   const [health, setHealth] = useState<Record<string, InstanceHealth>>({});
@@ -262,7 +261,7 @@ const InstancesPage = () => {
     );
   }
 
-  const openForm = (what: { editing?: Instance; clusterId?: string } = {}) =>
+  const openForm = (what: { editing?: Instance } = {}) =>
     setForm(({ key }) => ({ ...what, key: key + 1, opened: true }));
 
   /**
@@ -412,7 +411,7 @@ const InstancesPage = () => {
               const framed = deployment === 'standardCluster';
               const servers = health[instance.id]?.nodes ?? [];
               // Nothing follows it: it closes the frame as well.
-              const frameEnds = framed && nodesFromDNS(instance) && servers.length === 0;
+              const frameEnds = framed && servers.length === 0;
 
               return (
                 <Fragment key={instance.id}>
@@ -533,15 +532,7 @@ const InstancesPage = () => {
                   </Table.Td>
                 </Table.Tr>
                 {framed && (
-                  <ClusterServerRows
-                    cluster={instance.name}
-                    nodes={servers}
-                    onAddNode={
-                      nodesFromDNS(instance)
-                        ? undefined
-                        : () => openForm({ clusterId: instance.id })
-                    }
-                  />
+                  <ClusterServerRows nodes={servers} fromDNS={nodesFromDNS(instance)} />
                 )}
                 </Fragment>
               );
@@ -613,10 +604,6 @@ const InstancesPage = () => {
         onClose={() => setForm((f) => ({ ...f, opened: false }))}
         onSaved={() => { reloadInstances(); loadHealth(); }}
         editing={form.editing}
-        clusters={instances.filter(
-          (i) => deploymentOf(i) === 'standardCluster' && !nodesFromDNS(i)
-        )}
-        clusterId={form.clusterId}
       />
 
       <Modal

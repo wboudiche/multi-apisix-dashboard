@@ -62,7 +62,6 @@ Il n'y a pas de case « Kubernetes » : la seule différence est de saisir les s
 │ cluster-standard   Standard cluster    http://gw1:9180           Healthy · 2/2 nodes     (●)  │
 │    gw1                                 http://gw1:9180    Up     Healthy · In sync            │
 │    gw1b                                http://gw1b:9180   Up     Healthy · In sync            │
-│    + Add Node                                                                                 │
 └───────────────────────────────────────────────────────────────────────────────────────────────┘
   apisix-2           Standard            http://apisix-2:9180      Connected               ( )
   cluster-decoupled  Decoupled cluster   http://cp:9180            Healthy · 2/2 nodes     ( )
@@ -70,23 +69,23 @@ Il n'y a pas de case « Kubernetes » : la seule différence est de saisir les s
 
 - La première ligne du cadre est le cluster, avec ses boutons d'aujourd'hui. Il n'a qu'un bouton « Active Manager » : modifier un serveur, c'est modifier tout le cluster.
 - Dessous, une ligne par serveur : son nom, son Admin API et si elle répond, son état, sa synchronisation. Un serveur désactivé est grisé.
-- **+ Add Node** ajoute un serveur à ce cluster : le formulaire ne demande ni le type ni le cluster. Cette ligne n'existe pas quand les serveurs viennent du DNS.
+- Le cadre n'a pas de bouton d'ajout : on ajoute, modifie ou supprime un serveur sur la page des nœuds du cluster, ouverte par l'icône « Manage nodes » de sa ligne. Cette page demande aussi l'Admin API du serveur.
 - Un cluster sans serveur garde son cadre : le type est déclaré, il ne dépend plus du nombre de nœuds.
 - La liste se met à jour toutes les 30 secondes.
 
 ### 3.2 Ajouter une instance
 
-Le formulaire pose jusqu'à trois questions :
+Le formulaire ajoute une instance ou un cluster, jamais un serveur à un cluster existant (cela se fait sur sa page des nœuds, §3.1). Il pose jusqu'à deux questions :
 
-1. **Deployment Type** : Standard instance, Standard cluster ou Decoupled cluster.
-2. **Cluster**, pour un cluster standard : New cluster, ou un cluster standard déjà enregistré dont les serveurs sont saisis à la main.
-3. **Node discovery**, pour un nouveau cluster : Manual list (liste saisie à la main), ou Automatic: read from DNS (lue dans le DNS).
+1. **Deployment mode** : Standard instance, Standard cluster ou Decoupled cluster.
+2. **Node discovery**, pour un cluster : Manual list (liste saisie à la main), ou Automatic: read from DNS (lue dans le DNS).
+
+L'aide des champs Gateway URL et Control API URL suit le mode choisi : ce que l'adresse désigne dans ce mode, et à quoi elle sert.
 
 | Choix | Ce qu'il faut saisir | Résultat |
 |---|---|---|
 | Instance standard | Comme aujourd'hui | Une instance |
 | **Nouveau** cluster standard, à la main | Comme aujourd'hui, plus le premier serveur : nom, Control API, adresse du trafic (facultative) | Le cluster et son premier serveur |
-| Cluster standard **existant** | Le serveur seulement : nom, Control API, Admin API et adresse du trafic (facultatives) | Un serveur de plus dans ce cluster, pas de nouvelle instance |
 | Cluster découplé, à la main | Comme aujourd'hui | Une instance ; ses DP s'ajoutent dans « Manage nodes » |
 | Cluster standard ou découplé, par DNS | Comme aujourd'hui, plus le nom DNS (§5.1) | Une instance, dont les serveurs apparaissent seuls |
 
@@ -214,7 +213,7 @@ Le nom vient de l'adresse et d'un secret : il reste le même tant que l'adresse 
 | | Instance standard | Cluster standard | Cluster découplé |
 |---|---|---|---|
 | **APISIX** | 1 pod | Plusieurs pods | 1 pod CP, plusieurs pods DP |
-| **Deployment Type** | Standard instance | Standard cluster | Decoupled cluster |
+| **Deployment mode** | Standard instance | Standard cluster | Decoupled cluster |
 | **Admin API URL** | Service de l'Admin API | Service de l'Admin API | Service de l'Admin API du CP |
 | **Gateway URL** | Service du trafic | Service du trafic | Service du trafic des DP |
 | **Nodes** | — | DNS : Service headless des pods | DNS : Service headless des pods DP |
@@ -316,7 +315,7 @@ Rien ne change pour l'utilisateur, sauf les corrections 4 et 5.
 **Étape 4, cluster standard**
 
 4. La liste montre `gw1` et `gw1b` dans le cadre de `cluster-standard` ; `apisix-2` et `cluster-decoupled` restent sur une ligne.
-5. On ajoute un serveur en choisissant un cluster existant : aucune instance n'est créée.
+5. On ajoute un serveur depuis la page des nœuds du cluster : aucune instance n'est créée.
 6. **`gw1` arrêté, on crée quand même une route, par `gw1b`.** Redémarré, `gw1` a la route.
 7. Un développeur voit les mêmes routes et garde les mêmes droits avant et après la bascule.
 8. Un serveur branché sur un autre etcd est refusé à l'ajout.
@@ -345,7 +344,7 @@ Rien ne change pour l'utilisateur, sauf les corrections 4 et 5.
 |---|---|
 | **Go** | Ordre de bascule et chaque ligne du tableau §4.3 ; vérification d'un serveur (identique, différent, vide, arrêté) ; anciens enregistrements sans `node_source` ; changement de source ; DNS avec un faux résolveur (adresses qui vont et viennent, plus de 50, adresse interdite, les deux erreurs) ; aucune clé envoyée à une adresse trouvée par DNS ; aucune adresse dans `/cluster`, `/overview` et les erreurs |
 | **Interface** (Vitest) | Cadre, libellés de type, états de l'Admin API, formulaire selon les choix |
-| **Navigateur** (Playwright) | Ajout dans un cluster nouveau et existant, cadre, liste DNS en lecture seule |
+| **Navigateur** (Playwright) | Création d'un cluster avec son premier serveur, ajout d'un serveur par sa page des nœuds, cadre, liste DNS en lecture seule |
 | **Essai réel** | Bascule sur `gw1` et `gw1b`, dont la démo locale ouvrira l'Admin API ; DNS avec plusieurs conteneurs Docker derrière un même nom ; Kubernetes local |
 
 ## 10. Hors périmètre et limites

@@ -70,7 +70,6 @@ const show = (props: Partial<Parameters<typeof InstanceFormModal>[0]> = {}) =>
         opened
         onClose={onClose}
         onSaved={onSaved}
-        clusters={[cluster]}
         {...props}
       />
     </MantineProvider>
@@ -108,65 +107,62 @@ describe('InstanceFormModal', () => {
     );
   });
 
-  it('adds a server to the cluster it is opened for', async () => {
-    show({ clusterId: 'c1' });
-
-    expect(screen.getByRole('heading', { name: /^nodes\.addNodeTo/ })).toBeInTheDocument();
-    // It is in that cluster: there is none to choose, nor a type.
-    expect(screen.queryByRole('textbox', { name: 'instances.fieldType' })).toBeNull();
-    expect(screen.queryByRole('textbox', { name: 'instances.fieldCluster' })).toBeNull();
-    // The cluster has its own key and name: they are not asked again.
-    expect(screen.queryByLabelText(/instances\.fieldAdminKey/)).toBeNull();
-    type('instances.nodeName', ' gw1b ');
-    type('nodes.form.controlApiUrl', 'http://gw1b:9090');
-    type('nodes.form.adminApiUrl', 'http://gw1b:9180');
-    press('nodes.addNode');
-
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(createNode).toHaveBeenCalledWith('c1', {
-      name: 'gw1b',
-      control_api_url: 'http://gw1b:9090',
-      admin_api_url: 'http://gw1b:9180',
-      gateway_url: '',
-    });
-    expect(createInstance).not.toHaveBeenCalled();
-    expect(onSaved).toHaveBeenCalledOnce();
-  });
-
-  it('asks for what a server needs before sending anything', () => {
-    show({ clusterId: 'c1' });
-
-    type('nodes.form.adminApiUrl', 'gw1b:9180');
-    press('nodes.addNode');
-
-    expect(screen.getAllByText('form.error.required')).toHaveLength(2);
-    expect(screen.getByText('form.error.invalidUrl')).toBeInTheDocument();
-    expect(createNode).not.toHaveBeenCalled();
-  });
-
-  it('says at its Admin API why a server on another etcd is refused', async () => {
-    createNode.mockRejectedValue(conflict({ code: 'different_configuration' }));
-    show({ clusterId: 'c1' });
-
-    type('instances.nodeName', 'intruder');
-    type('nodes.form.controlApiUrl', 'http://other:9090');
-    type('nodes.form.adminApiUrl', 'http://other:9180');
-    press('nodes.addNode');
-
-    await screen.findByText('nodes.conflicts.differentConfiguration');
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  const foundCluster = () => {
+  const foundCluster = ({ name = 'gw1', controlApiUrl = 'http://gw1:9090' } = {}) => {
     show();
     pick('instances.fieldType', 'instances.typeStandardCluster');
     type('instances.fieldName', 'prod');
     type('instances.fieldAdminUrl', 'http://gw1:9180');
     const first = screen.getByRole('group', { name: 'instances.firstNode' });
-    type('instances.nodeName', 'gw1', first);
-    type('nodes.form.controlApiUrl', 'http://gw1:9090', first);
+    type('instances.nodeName', name, first);
+    type('nodes.form.controlApiUrl', controlApiUrl, first);
     press('instances.createInstance');
   };
+
+  it('says what each address is for in the mode chosen', () => {
+    show();
+    const hint = (label: string) =>
+      screen.getByRole('textbox', { name: label }).getAttribute('aria-describedby');
+    const described = (label: string, text: string) =>
+      expect(document.getElementById(hint(label)!.split(' ')[0])).toHaveTextContent(text);
+
+    described('instances.fieldGatewayUrl', 'instances.gatewayUrlHint.standard');
+    described('instances.fieldControlUrl', 'instances.controlUrlHint.standard');
+
+    pick('instances.fieldType', 'instances.typeDecoupled');
+    described('instances.fieldGatewayUrl', 'instances.gatewayUrlHint.decoupled');
+    described('instances.fieldControlUrl', 'instances.controlUrlHint.decoupled');
+
+    // Its Control API is its first server's, asked with that server.
+    pick('instances.fieldType', 'instances.typeStandardCluster');
+    described('instances.fieldGatewayUrl', 'instances.gatewayUrlHint.standardCluster');
+    expect(screen.queryByRole('textbox', { name: 'instances.fieldControlUrl' })).toBeNull();
+    const first = screen.getByRole('group', { name: 'instances.firstNode' });
+    expect(first).toHaveTextContent('instances.firstNodeControlUrlHint');
+    expect(first).toHaveTextContent('instances.firstNodeGatewayUrlHint');
+
+    // Found by DNS, it has no first server: the cluster's own is asked.
+    pick('instances.fieldNodes', 'instances.nodesByDns');
+    described('instances.fieldControlUrl', 'instances.controlUrlHint.standardCluster');
+  });
+
+  it('asks for what the first server needs before sending anything', () => {
+    foundCluster({ name: '', controlApiUrl: 'gw1:9090' });
+
+    expect(screen.getByText('form.error.required')).toBeInTheDocument();
+    expect(screen.getByText('form.error.invalidUrl')).toBeInTheDocument();
+    expect(createInstance).not.toHaveBeenCalled();
+  });
+
+  it('says at its Admin API why a first server on another etcd is refused', async () => {
+    createNode.mockRejectedValue(conflict({ code: 'different_configuration' }));
+    foundCluster();
+
+    await screen.findByText('nodes.conflicts.differentConfiguration');
+    expect(screen.getByRole('textbox', { name: /^nodes\.form\.adminApiUrl\b/ })).toHaveValue(
+      'http://gw1:9180'
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
 
   it('creates a cluster with its first server', async () => {
     foundCluster();
@@ -208,12 +204,13 @@ describe('InstanceFormModal', () => {
     );
   });
 
-  it('offers no existing cluster when there is none', () => {
-    show({ clusters: [] });
+  it('makes a new cluster: the servers of one that exists are added on its nodes page', () => {
+    show();
     pick('instances.fieldType', 'instances.typeStandardCluster');
 
-    expect(screen.queryByRole('textbox', { name: 'instances.fieldCluster' })).toBeNull();
     expect(screen.getByRole('group', { name: 'instances.firstNode' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^instances\.fieldName\b/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'instances.createInstance' })).toBeInTheDocument();
   });
 
   it('drops the nodes of a cluster only once that is confirmed', async () => {
@@ -305,13 +302,11 @@ describe('InstanceFormModal', () => {
       expect(resolveNodes).not.toHaveBeenCalled();
     });
 
-    it('does not ask a gateway on its own, nor a server for an existing cluster', () => {
+    it('does not ask a gateway on its own', () => {
       show();
       expect(screen.queryByRole('textbox', { name: 'instances.fieldNodes' })).toBeNull();
       pick('instances.fieldType', 'instances.typeStandardCluster');
       expect(screen.getByRole('textbox', { name: 'instances.fieldNodes' })).toBeInTheDocument();
-      pick('instances.fieldCluster', 'prod');
-      expect(screen.queryByRole('textbox', { name: 'instances.fieldNodes' })).toBeNull();
     });
 
     it('sends nothing of DNS for a cluster that is not', async () => {
