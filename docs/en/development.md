@@ -72,6 +72,7 @@ Environment variables read by the backend (see `api/internal/config/config.go`):
 | `ETCD_USERNAME` / `ETCD_PASSWORD` | unset | Optional. |
 | `JWT_SECRET` | _required, ≥ 32 bytes_ | The backend refuses to start when this is empty or set to the legacy default `your-secret-key-change-in-production`. Generate one with `openssl rand -hex 32`. |
 | `ADMIN_PASSWORD` | `admin` | Used only on first boot to seed the bootstrap `admin` user. |
+| `NODE_*` | | Node supervision, listed in [`deploy/README.md`](../../deploy/README.md#settings). A node on `127.0.0.1` or `::1` is refused unless `NODE_ALLOW_LOOPBACK=true`, which local data planes need. |
 
 On first boot, the backend creates a default `admin` user (super_admin) with the password from `ADMIN_PASSWORD`. Change it from the UI immediately.
 
@@ -85,6 +86,7 @@ The etcd keyspace the backend owns:
 /apisix-dashboard/ownership/<instanceID>/<resourceType>/<resourceID>
 /apisix-dashboard/labels/<key>
 /apisix-dashboard/roles/<name>
+/apisix-dashboard/nodes/<instanceID>/<nodeID>
 /apisix-dashboard/config/admin_initialized
 ```
 
