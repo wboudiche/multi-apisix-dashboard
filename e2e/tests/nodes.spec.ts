@@ -45,9 +45,11 @@ const PREFIX = randomId('e2e-nodes');
 
 /**
  * A name that never resolves (RFC 6761), so the node is unreachable wherever
- * the suite runs, and at once rather than after a timeout. Not the gateways of
- * the e2e stack: they are on loopback, which the backend refuses for a node
- * unless it was started with NODE_ALLOW_LOOPBACK.
+ * the suite runs, with no connection to wait for. The answer can still take a
+ * while: a resolver that does not refuse .invalid itself asks upstream, and the
+ * backend waits up to 5 s for it. Not the gateways of the e2e stack: they are
+ * on loopback, which the backend refuses for a node unless it was started with
+ * NODE_ALLOW_LOOPBACK.
  */
 const NOWHERE = 'e2e.invalid';
 const nodeUrl = (host: string) => `http://${host}.${NOWHERE}:9090`;
@@ -323,8 +325,11 @@ test('asks before it drops the nodes of a cluster for DNS, and says when DNS has
   await expect(form).toBeHidden();
 
   await nodesPom.toNodes(page, instance.id);
+  // The page asks for the name before the poller has, so the cluster comes
+  // when DNS answers, or after the backend's 5 s bound on a lookup.
   await expect(page.getByTestId('cluster-summary')).toContainText(
-    i18n.t('nodes.clusterReason.dnsFailed')
+    i18n.t('nodes.clusterReason.dnsFailed'),
+    { timeout: 15_000 }
   );
   await expect(page.getByTestId('cluster-summary')).toContainText(
     i18n.t('nodes.clusterHealth.critical')
