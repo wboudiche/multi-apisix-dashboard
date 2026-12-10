@@ -32,13 +32,14 @@ control:
     # The chart serves the Control API to the pod itself only.
     ip: 0.0.0.0
 
-# The etcd of the release "apisix-cp". It only accepts the pods that carry
-# this label, which the chart puts on those of its own release.
+# The etcd of the release "apisix-cp", in the namespace "apisix-dashboard". It
+# only accepts the pods that carry this label, which the chart puts on those of
+# its own release, and those of the namespace "apisix" (values-cp.yaml).
 podLabels:
   apisix-cp-etcd-client: "true"
 etcd:
   enabled: false
 externalEtcd:
   host:
-    - http://apisix-cp-etcd.apisix.svc.cluster.local:2379
+    - http://apisix-cp-etcd.apisix-dashboard.svc.cluster.local:2379
   user: ""
