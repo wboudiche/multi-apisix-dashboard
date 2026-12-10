@@ -16,7 +16,9 @@
 #
 
 # Helm values of the control plane of a decoupled cluster, release
-# "apisix-cp": the Admin API and the etcd, no traffic.
+# "apisix-cp": the Admin API and the etcd, no traffic. It is installed in the
+# namespace of the dashboard, "apisix-dashboard"; the data planes are in
+# "apisix".
 
 replicaCount: 1
 
@@ -29,7 +31,7 @@ apisix:
     enable_admin_ui: false
     allow:
       # The chart lets only the pod itself in. The dashboard's address changes
-      # with its pod, so apisix-network-policy.yaml decides who may connect.
+      # with its pod, so cp-network-policy.yaml decides who may connect.
       ipList:
         - 0.0.0.0/0
 
@@ -46,3 +48,11 @@ service:
 # externalEtcd, here and in values-dp.yaml, with etcd.enabled: false.
 etcd:
   replicaCount: 1
+  # The chart lets in the pods of this namespace that carry the label
+  # "apisix-cp-etcd-client", and no other: a label alone selects pods of the
+  # etcd's own namespace. The data planes are in "apisix", let them in too.
+  networkPolicy:
+    ingressNSMatchLabels:
+      kubernetes.io/metadata.name: apisix
+    ingressNSPodMatchLabels:
+      apisix-cp-etcd-client: "true"

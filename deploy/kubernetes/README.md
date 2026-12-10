@@ -15,8 +15,10 @@ You need `kubectl`, Helm, a default storage class, and a network plugin that
 enforces NetworkPolicies: with one that does not, such as Flannel alone, any
 pod can reach the Control API, which has no password.
 
-The examples use the namespaces `apisix-dashboard` and `apisix`, and IPv4. The
-commands are run from this folder.
+The examples use two namespaces, and IPv4: `apisix-dashboard` for the
+dashboard, and for the control plane of a decoupled cluster; `apisix` for the
+pods that serve traffic, the data planes included. The commands are run from
+this folder.
 
 ## 1. Install the dashboard
 
@@ -72,23 +74,35 @@ helm install apisix-cluster apisix/apisix --version 3.1.0 -n apisix \
 **Decoupled cluster**
 
 ```sh
+kubectl apply -f decoupled-cluster/cp-network-policy.yaml
 kubectl apply -f decoupled-cluster/nodes-service.yaml
-helm install apisix-cp apisix/apisix --version 3.1.0 -n apisix \
+helm install apisix-cp apisix/apisix --version 3.1.0 -n apisix-dashboard \
   -f decoupled-cluster/values-cp.yaml --wait --timeout 15m
 helm install apisix-dp apisix/apisix --version 3.1.0 -n apisix \
   -f decoupled-cluster/values-dp.yaml
 ```
+
+The control plane and its etcd go in `apisix-dashboard`, next to the
+dashboard; the data planes in `apisix`, where they read that etcd from the
+other namespace.
 
 The names of the releases and of the namespaces are used in several files:
 change them everywhere or not at all.
 
 ## 3. Register it in the dashboard
 
-The chart generates the admin key. Print it, with `apisix`, `apisix-cluster`
-or `apisix-cp` as the release:
+The chart generates the admin key. Print it, with `apisix` or
+`apisix-cluster` as the release:
 
 ```sh
 kubectl get secret -n apisix <release>-admin-credentials \
+  -o jsonpath='{.data.admin}' | base64 -d
+```
+
+For a decoupled cluster, the key is the control plane's, in its namespace:
+
+```sh
+kubectl get secret -n apisix-dashboard apisix-cp-admin-credentials \
   -o jsonpath='{.data.admin}' | base64 -d
 ```
 
@@ -98,7 +112,7 @@ In **Instances**, **Add Instance**:
 |---|---|---|---|
 | Deployment mode | Standard instance | Standard cluster | Decoupled cluster |
 | Node discovery | — | Automatic: read from DNS | Automatic: read from DNS |
-| Admin API URL | `http://apisix-admin.apisix.svc.cluster.local:9180` | `http://apisix-cluster-admin.apisix.svc.cluster.local:9180` | `http://apisix-cp-admin.apisix.svc.cluster.local:9180` |
+| Admin API URL | `http://apisix-admin.apisix.svc.cluster.local:9180` | `http://apisix-cluster-admin.apisix.svc.cluster.local:9180` | `http://apisix-cp-admin.apisix-dashboard.svc.cluster.local:9180` |
 | Gateway URL | `http://apisix-gateway.apisix.svc.cluster.local` | `http://apisix-cluster-gateway.apisix.svc.cluster.local` | `http://apisix-dp-gateway.apisix.svc.cluster.local` |
 | Control API URL | `http://apisix-control.apisix.svc.cluster.local:9090` | `http://apisix-cluster-control.apisix.svc.cluster.local:9090` | — |
 | DNS name and Control API port | — | `apisix-cluster-nodes.apisix.svc.cluster.local:9090` | `apisix-dp-nodes.apisix.svc.cluster.local:9090` |
