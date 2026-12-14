@@ -962,6 +962,7 @@
       "results": {
         "target": "Hedef",
         "node": "Düğüm",
+        "allNodes": "Tüm düğümler",
         "status": "Durum",
         "latency": "Gecikme",
         "bodyPreview": "Yanıt Önizlemesi",

@@ -24,7 +24,8 @@ export type RouteTestTarget = {
 };
 
 export type RouteTestResultItem = {
-  target: 'instance' | 'node';
+  /** All nodes when none of them could be tested: a node has its own entry. */
+  target: 'instance' | 'node' | 'all_nodes';
   node_id?: string;
   node_name?: string;
   status: number;
