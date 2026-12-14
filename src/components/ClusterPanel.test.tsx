@@ -55,6 +55,7 @@ const node = (id: string, over: Partial<ClusterNode> = {}): ClusterNode => ({
 const cluster = (nodes: ClusterNode[], over: Partial<InstanceCluster> = {}): InstanceCluster => ({
   instance_id: 'cp',
   type: 'decoupled',
+  has_gateway: true,
   cluster_health: 'degraded',
   cluster_reason: 'node_down',
   nodes_active_count: 3,

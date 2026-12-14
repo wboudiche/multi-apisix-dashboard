@@ -338,7 +338,7 @@ NodePoller (services/node_poll.go), started in cmd/main.go
 
 The route test drawer allows testing a route through three targets:
 
-- **`instance`** (default): Tests through the APISIX Admin API gateway configured in the instance record. This is the original behavior, preserved for backward compatibility.
+- **`instance`** (default): Tests through the `gateway_url` of the instance record, a cluster's load balancer. This is the original behavior, preserved for backward compatibility. When the instance has none (`has_gateway` of `/cluster` is false), the drawer does not offer it and starts on the first testable node (`defaultTargetOf`, `src/utils/route-test-target.ts`).
 - **`node`**: Tests via a specific node's `gateway_url`. Returns a single result in the multi-response format.
 - **`all_nodes`**: Tests via every enabled node that has a `gateway_url` configured. Returns N results (one per node).
 

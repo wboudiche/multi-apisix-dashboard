@@ -726,6 +726,10 @@ type ClusterNode struct {
 type InstanceCluster struct {
 	InstanceID string `json:"instance_id"`
 	Type       string `json:"type"`
+	// HasGateway says the instance has a traffic address of its own, for a
+	// cluster its load balancer's, so a route test can go through it - without
+	// saying what the address is.
+	HasGateway bool `json:"has_gateway"`
 	ClusterSummary
 	Nodes []ClusterNode `json:"nodes"`
 }

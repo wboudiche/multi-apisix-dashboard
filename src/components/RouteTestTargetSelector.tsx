@@ -15,13 +15,13 @@
  * limitations under the License.
  */
 import { Badge, Group, Radio, Select, Stack, Text, Tooltip } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { clusterApi } from '@/apis/cluster';
 import type { RouteTestTarget } from '@/apis/route-test';
+import { useClusterQuery } from '@/hooks/useClusterQuery';
 import { usePermission } from '@/hooks/usePermission';
+import { testableNodesOf } from '@/utils/route-test-target';
 
 type RouteTestTargetSelectorProps = {
   instanceId: string;
@@ -44,17 +44,8 @@ export const RouteTestTargetSelector = ({
   // The nodes come from the cluster view, which every role on the instance
   // reads: the node endpoints are the super admin's, and reading them left
   // this selector empty for the developers the node target is open to.
-  const { data: cluster } = useQuery({
-    queryKey: ['cluster', instanceId],
-    queryFn: () => clusterApi.get(instanceId),
-  });
-
-  // Testable: enabled, with a traffic address (which the view flags without
-  // giving it).
-  const testableNodes = useMemo(
-    () => (cluster?.nodes ?? []).filter((node) => node.enabled && node.has_gateway),
-    [cluster]
-  );
+  const { data: cluster } = useClusterQuery(instanceId);
+  const testableNodes = useMemo(() => testableNodesOf(cluster), [cluster]);
 
   const isSafeMethod = SAFE_METHODS.includes(method.toUpperCase());
 
@@ -99,7 +90,11 @@ export const RouteTestTargetSelector = ({
       </Text>
       <Radio.Group value={targetType} onChange={handleTargetTypeChange}>
         <Stack gap="xs">
-          <Radio value="instance" label={t('form.routeTest.targetSelector.instanceGateway')} />
+          {/* Like a node with no traffic address, an instance without one is
+              not offered: there is nothing to send the test to. */}
+          {cluster?.has_gateway && (
+            <Radio value="instance" label={t('form.routeTest.targetSelector.instanceGateway')} />
+          )}
           <Radio value="node" label={t('form.routeTest.targetSelector.specificNode')} />
           {/* Fanning a test out to every node is the super admin's: the
               backend refuses it to other roles. */}
