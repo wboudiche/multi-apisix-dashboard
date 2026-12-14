@@ -307,8 +307,14 @@ function NodesPage() {
     <Container size="xl" py="md">
       <Stack gap="md">
         <Group justify="space-between">
-          <Title order={2}>
+          {/* Named: it may not be the instance the header has selected. */}
+          <Title order={2} style={{ overflowWrap: 'anywhere' }}>
             {isDecoupled ? t('nodes.titleDecoupled') : t('nodes.title')}
+            {instance && (
+              <Text span inherit c="dimmed">
+                {` · ${instance.name}`}
+              </Text>
+            )}
           </Title>
           {instance && !fromDNS && (
             <Button leftSection={<IconPlus />} onClick={() => handleOpenForm()}>
@@ -526,7 +532,9 @@ function NodesPage() {
           setEditingNode(null);
           form.reset();
         }}
-        title={editingNode ? t('nodes.editNode') : t('nodes.addNode')}
+        title={
+          editingNode ? t('nodes.editNode') : t('nodes.addNodeTo', { name: instance?.name ?? '' })
+        }
         size="lg"
       >
         <form onSubmit={handleSubmit}>
@@ -544,10 +552,21 @@ function NodesPage() {
               {...fieldProps.description}
             />
 
+            {hasAdminApis && (
+              <TextInput
+                label={t('nodes.form.adminApiUrl')}
+                /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
+                placeholder="http://node1.example.com:9180"
+                description={t('nodes.form.adminApiUrlHint')}
+                required
+                {...fieldProps.adminApiUrl}
+              />
+            )}
+
             <TextInput
               label={t('nodes.form.controlApiUrl')}
               /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
-              placeholder="https://node1.example.com:9090"
+              placeholder="http://node1.example.com:9090"
               description={t('nodes.form.controlApiUrlHint')}
               required
               {...fieldProps.controlApiUrl}
@@ -556,21 +575,10 @@ function NodesPage() {
             <TextInput
               label={t('nodes.form.gatewayUrl')}
               /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
-              placeholder="https://node1.example.com:9080"
+              placeholder="http://node1.example.com:9080"
               description={t('nodes.form.gatewayUrlHint')}
               {...fieldProps.gatewayUrl}
             />
-
-            {hasAdminApis && (
-              <TextInput
-                label={t('nodes.form.adminApiUrl')}
-                /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
-                placeholder="https://node1.example.com:9180"
-                description={t('nodes.form.adminApiUrlHint')}
-                required
-                {...fieldProps.adminApiUrl}
-              />
-            )}
 
             <Box>
               <Switch
