@@ -143,12 +143,12 @@ describe('InstanceFormModal', () => {
 
     // A control plane serves no traffic: its Control API is not asked.
     pick('instances.fieldType', 'instances.typeDecoupled');
-    described('instances.fieldLoadBalancerUrl', 'instances.gatewayUrlHint.decoupled');
+    described('instances.fieldClusterGatewayUrl', 'instances.gatewayUrlHint.decoupled');
     expect(screen.queryByRole('textbox', { name: /^instances\.fieldControlUrl\b/ })).toBeNull();
 
     // Its Control API is its first server's, asked with that server.
     pick('instances.fieldType', 'instances.typeStandardCluster');
-    described('instances.fieldLoadBalancerUrl', 'instances.gatewayUrlHint.standardCluster');
+    described('instances.fieldClusterGatewayUrl', 'instances.gatewayUrlHint.standardCluster');
     expect(screen.queryByRole('textbox', { name: 'instances.fieldControlUrl' })).toBeNull();
     const first = screen.getByRole('group', { name: 'instances.firstNode' });
     expect(first).toHaveTextContent('instances.firstNodeControlUrlHint');
@@ -166,10 +166,10 @@ describe('InstanceFormModal', () => {
       screen.getByRole('textbox', { name: new RegExp(`^${label}\\b`) });
     expect(address('instances.fieldGatewayUrl')).not.toBeRequired();
     pick('instances.fieldType', 'instances.typeStandardCluster');
-    expect(address('instances.fieldLoadBalancerUrl')).not.toBeRequired();
+    expect(address('instances.fieldClusterGatewayUrl')).not.toBeRequired();
     expect(address('nodes.form.gatewayUrl')).not.toBeRequired();
     pick('instances.fieldType', 'instances.typeDecoupled');
-    expect(address('instances.fieldLoadBalancerUrl')).not.toBeRequired();
+    expect(address('instances.fieldClusterGatewayUrl')).not.toBeRequired();
     pick('instances.fieldNodes', 'instances.nodesByDns');
     expect(address('instances.nodeDnsGatewayPort')).not.toBeRequired();
   });

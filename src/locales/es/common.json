@@ -106,11 +106,11 @@
     "fieldAdminKeyHintNewCluster": "La X-API-Key necesaria para la autenticación. Es la misma para todos los nodos del clúster.",
     "fieldAdminKeyPlaceholder": "Introduce la clave de administración",
     "fieldGatewayUrl": "URL de la pasarela",
-    "fieldLoadBalancerUrl": "URL del balanceador de carga",
+    "fieldClusterGatewayUrl": "URL de la pasarela del clúster",
     "gatewayUrlHint": {
       "standard": "Recomendado. Donde esta pasarela sirve tráfico. Sin ella no se pueden probar rutas.",
-      "standardCluster": "Opcional. El balanceador de carga frente a los servidores, para probar rutas.",
-      "decoupled": "Opcional. El balanceador de carga frente a los Data Planes, nunca el Control Plane, para probar rutas."
+      "standardCluster": "Opcional. La única dirección por la que los clientes llegan al clúster: su balanceador de carga o, en Kubernetes, el Service de su pasarela. Sirve para probar rutas.",
+      "decoupled": "Opcional. La única dirección por la que los clientes llegan al clúster: su balanceador de carga o, en Kubernetes, el Service de su pasarela, nunca el Control Plane. Sirve para probar rutas."
     },
     "controlUrlHint": {
       "standard": "Opcional. La Control API de esta pasarela, para mostrar el estado de los upstreams. Déjelo vacío si no está expuesta.",

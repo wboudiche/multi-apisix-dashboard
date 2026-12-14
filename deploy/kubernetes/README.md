@@ -113,7 +113,7 @@ In **Instances**, **Add Instance**:
 | Deployment mode | Standard instance | Standard cluster | Decoupled cluster |
 | Node discovery | — | Automatic: read from DNS | Automatic: read from DNS |
 | Admin API URL | `http://apisix-admin.apisix.svc.cluster.local:9180` | `http://apisix-cluster-admin.apisix.svc.cluster.local:9180` | `http://apisix-cp-admin.apisix-dashboard.svc.cluster.local:9180` |
-| Gateway URL (**Load balancer URL** for a cluster) | `http://apisix-gateway.apisix.svc.cluster.local` | `http://apisix-cluster-gateway.apisix.svc.cluster.local` | `http://apisix-dp-gateway.apisix.svc.cluster.local` |
+| Gateway URL (**Cluster gateway URL** for a cluster) | `http://apisix-gateway.apisix.svc.cluster.local` | `http://apisix-cluster-gateway.apisix.svc.cluster.local` | `http://apisix-dp-gateway.apisix.svc.cluster.local` |
 | Control API URL | `http://apisix-control.apisix.svc.cluster.local:9090` | `http://apisix-cluster-control.apisix.svc.cluster.local:9090` | — |
 | DNS name and Control API port | — | `apisix-cluster-nodes.apisix.svc.cluster.local:9090` | `apisix-dp-nodes.apisix.svc.cluster.local:9090` |
 | Traffic port | — | `9080` | `9080` |

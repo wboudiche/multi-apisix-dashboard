@@ -106,11 +106,11 @@
     "fieldAdminKeyHintNewCluster": "Der für die Authentifizierung erforderliche X-API-Key. Er ist für alle Knoten des Clusters gleich.",
     "fieldAdminKeyPlaceholder": "Admin-Schlüssel eingeben",
     "fieldGatewayUrl": "Gateway-URL",
-    "fieldLoadBalancerUrl": "Load-Balancer-URL",
+    "fieldClusterGatewayUrl": "Gateway-URL des Clusters",
     "gatewayUrlHint": {
       "standard": "Empfohlen. Wo dieses Gateway Datenverkehr bedient. Ohne sie können keine Routen getestet werden.",
-      "standardCluster": "Optional. Der Load-Balancer vor den Servern, für Routentests.",
-      "decoupled": "Optional. Der Load-Balancer vor den Data Planes, nie die Control Plane, für Routentests."
+      "standardCluster": "Optional. Die eine Adresse, über die Clients den Cluster erreichen: sein Load-Balancer oder, auf Kubernetes, sein Gateway-Service. Für Routentests.",
+      "decoupled": "Optional. Die eine Adresse, über die Clients den Cluster erreichen: sein Load-Balancer oder, auf Kubernetes, sein Gateway-Service, nie die Control Plane. Für Routentests."
     },
     "controlUrlHint": {
       "standard": "Optional. Die Control API dieses Gateways, für den Zustand der Upstreams. Leer lassen, wenn sie nicht erreichbar ist.",

@@ -106,11 +106,11 @@
     "fieldAdminKeyHintNewCluster": "Kimlik doğrulama için gereken X-API-Key. Kümenin tüm düğümleri için aynıdır.",
     "fieldAdminKeyPlaceholder": "Yönetim anahtarını girin",
     "fieldGatewayUrl": "Ağ geçidi URL'si",
-    "fieldLoadBalancerUrl": "Yük dengeleyici URL'si",
+    "fieldClusterGatewayUrl": "Küme ağ geçidi URL'si",
     "gatewayUrlHint": {
       "standard": "Önerilir. Bu ağ geçidinin trafiğe hizmet verdiği adres. Olmadan rotalar test edilemez.",
-      "standardCluster": "İsteğe bağlı. Sunucuların önündeki yük dengeleyici, rota testleri için.",
-      "decoupled": "İsteğe bağlı. Data Plane'lerin önündeki yük dengeleyici, asla Control Plane değil, rota testleri için."
+      "standardCluster": "İsteğe bağlı. İstemcilerin kümeye ulaştığı tek adres: yük dengeleyicisi veya Kubernetes'te ağ geçidi Service'i. Rota testleri için kullanılır.",
+      "decoupled": "İsteğe bağlı. İstemcilerin kümeye ulaştığı tek adres: yük dengeleyicisi veya Kubernetes'te ağ geçidi Service'i, asla Control Plane değil. Rota testleri için kullanılır."
     },
     "controlUrlHint": {
       "standard": "İsteğe bağlı. Bu ağ geçidinin Kontrol API'si, upstream sağlığını göstermek için. Dışarı açık değilse boş bırakın.",

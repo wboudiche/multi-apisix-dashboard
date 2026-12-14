@@ -494,12 +494,12 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         }}
       />
       <TextInput
-        // A cluster's is its load balancer's: each of its nodes has a Gateway
+        // A cluster's is the one its clients use: each of its nodes has a Gateway
         // URL of its own.
         label={
           deployment === 'standard'
             ? t('instances.fieldGatewayUrl')
-            : t('instances.fieldLoadBalancerUrl')
+            : t('instances.fieldClusterGatewayUrl')
         }
         // eslint-disable-next-line local/readable-key -- spelled in GATEWAY_URL_HINTS, above
         description={t(GATEWAY_URL_HINTS[deployment])}
