@@ -102,11 +102,11 @@
     "fieldAdminKeyHintNewCluster": "The X-API-Key required for authentication. It is the same for all the nodes of the cluster.",
     "fieldAdminKeyPlaceholder": "Enter admin key",
     "fieldGatewayUrl": "Gateway URL",
-    "fieldLoadBalancerUrl": "Load balancer URL",
+    "fieldClusterGatewayUrl": "Cluster gateway URL",
     "gatewayUrlHint": {
       "standard": "Recommended. Where this gateway serves traffic. Without it, routes cannot be tested.",
-      "standardCluster": "Optional. The load balancer in front of the servers, to test routes.",
-      "decoupled": "Optional. The load balancer in front of the Data Planes, never the Control Plane, to test routes."
+      "standardCluster": "Optional. The one address clients use to reach the cluster: its load balancer, or its gateway Service on Kubernetes. Used to test routes.",
+      "decoupled": "Optional. The one address clients use to reach the cluster: its load balancer, or its gateway Service on Kubernetes, never the Control Plane. Used to test routes."
     },
     "controlUrlHint": {
       "standard": "Optional. This gateway's Control API, to show upstream health. Leave empty if it is not exposed.",
