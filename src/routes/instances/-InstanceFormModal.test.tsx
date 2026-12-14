@@ -206,16 +206,25 @@ describe('InstanceFormModal', () => {
     expect(screen.getByText('instances.fieldAdminKeyHintEditCluster')).toBeInTheDocument();
   });
 
-  it('keeps no Control API for a control plane, which is not asked one', async () => {
-    show({ editing: { ...cluster, type: 'decoupled', control_api_url: 'http://cp:9090' } });
+  it('leaves alone the Control API of a control plane, which is not asked one', async () => {
+    const editing = { ...cluster, control_api_url: 'http://gw1:9090' };
+    show({ editing });
+    pick('instances.fieldType', 'instances.typeDecoupled');
     expect(screen.queryByRole('textbox', { name: /^instances\.fieldControlUrl\b/ })).toBeNull();
     press('form.btn.saveChanges');
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(updateInstance).toHaveBeenCalledWith(
-      'c1',
-      expect.objectContaining({ type: 'decoupled', control_api_url: '' }),
-      false
+    const sent = updateInstance.mock.calls[0][1];
+    expect(sent.type).toBe('decoupled');
+    // Absent, the backend keeps the address; empty, it removes it.
+    expect(JSON.parse(JSON.stringify(sent))).not.toHaveProperty('control_api_url');
+    cleanup();
+
+    // Back to a gateway, it is there again.
+    show({ editing: { ...editing, type: 'decoupled' } });
+    pick('instances.fieldType', 'instances.typeStandard');
+    expect(screen.getByRole('textbox', { name: /^instances\.fieldControlUrl\b/ })).toHaveValue(
+      'http://gw1:9090'
     );
   });
 

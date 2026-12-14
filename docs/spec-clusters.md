@@ -90,7 +90,7 @@ Aucune adresse de trafic n'est obligatoire, comme dans la spec du ticket #476 : 
 
 Le formulaire vérifie ce qu'il marque obligatoire (nom, Admin API URL, Admin Key à l'ajout) et montre d'un coup tout ce qui manque.
 
-Pour un cluster découplé, le champ Control API URL n'est pas montré : l'instance est alors le CP, qui ne sert pas de trafic, et cette adresse n'est jamais lue. Le formulaire l'enregistre vide.
+Pour un cluster découplé, le champ Control API URL n'est pas montré : l'instance est alors le CP, qui ne sert pas de trafic, et cette adresse n'est jamais lue. Celle déjà enregistrée est gardée, et revient si l'instance redevient standard.
 
 | Choix | Ce qu'il faut saisir | Résultat |
 |---|---|---|

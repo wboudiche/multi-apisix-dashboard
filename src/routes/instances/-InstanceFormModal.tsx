@@ -295,9 +295,9 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
       ...deploymentFields(deployment, byDNS),
       ...(findsNodes && { ...nodeDns, node_dns: nodeDns.node_dns.trim() }),
       ...(founding && { control_api_url: server.control_api_url }),
-      // Not shown for a control plane, so not kept either: an address held
-      // there would come back unseen if the instance became a gateway again.
-      ...(deployment === 'decoupled' && { control_api_url: '' }),
+      // Not asked of a control plane, so not sent: the address held is kept,
+      // for when the instance becomes a gateway again.
+      ...(deployment === 'decoupled' && { control_api_url: undefined }),
     };
     try {
       return editing
