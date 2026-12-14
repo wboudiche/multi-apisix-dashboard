@@ -144,6 +144,18 @@ describe('RouteTestResults', () => {
     expect(cells[3].textContent).toBe('—');
   });
 
+  it('says in words what was tested, not the code it came as', () => {
+    for (const [target, key] of [
+      ['instance', 'form.routeTest.targetSelector.instanceGateway'],
+      ['node', 'form.routeTest.results.node'],
+      ['all_nodes', 'form.routeTest.results.allNodes'],
+    ] as const) {
+      const { container } = render(<RouteTestResults results={[{ ...mockResults[0], target }]} />);
+      expect(container.querySelector('tbody td')?.textContent).toBe(key);
+      cleanup();
+    }
+  });
+
   it('skipped item says why in words, not the code it came as', () => {
     for (const [code, key] of [
       ['no_gateway_url', 'form.routeTest.results.skippedNoGateway'],

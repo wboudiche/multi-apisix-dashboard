@@ -964,6 +964,7 @@
       "results": {
         "target": "Objetivo",
         "node": "Nodo",
+        "allNodes": "Todos los nodos",
         "status": "Estado",
         "latency": "Latencia",
         "bodyPreview": "Vista previa de respuesta",

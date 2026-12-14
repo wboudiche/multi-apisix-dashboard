@@ -956,6 +956,7 @@
       "results": {
         "target": "目标",
         "node": "节点",
+        "allNodes": "所有节点",
         "status": "状态",
         "latency": "延迟",
         "bodyPreview": "响应预览",

@@ -962,6 +962,7 @@
       "results": {
         "target": "Ziel",
         "node": "Knoten",
+        "allNodes": "Alle Knoten",
         "status": "Status",
         "latency": "Latenz",
         "bodyPreview": "Antwortvorschau",

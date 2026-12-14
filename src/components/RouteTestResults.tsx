@@ -89,6 +89,20 @@ const SKIP_REASONS = {
   no_testable_node: 'form.routeTest.results.skippedNoTestableNode',
 } as const;
 
+/** What a result is of, in words: the backend sends a code. */
+const targetLabel = (t: TFunction, target: RouteTestResultItem['target']): string => {
+  switch (target) {
+    case 'instance':
+      return t('form.routeTest.targetSelector.instanceGateway');
+    case 'node':
+      return t('form.routeTest.results.node');
+    case 'all_nodes':
+      return t('form.routeTest.results.allNodes');
+    default:
+      return target;
+  }
+};
+
 /** The reason in words, or nothing for a code this page does not know. */
 const skipReason = (t: TFunction, code: string): string | undefined =>
   // Own properties only: "toString" is no reason.
@@ -145,7 +159,7 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
             <Table.Tr key={index}>
               <Table.Td>
                 <Badge size="sm" variant="light">
-                  {result.target}
+                  {targetLabel(t, result.target)}
                 </Badge>
               </Table.Td>
               <Table.Td>
