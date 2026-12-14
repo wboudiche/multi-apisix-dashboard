@@ -82,6 +82,10 @@ Le formulaire ajoute une instance ou un cluster, jamais un serveur à un cluster
 
 L'aide des champs Gateway URL et Control API URL suit le mode choisi : ce que l'adresse désigne dans ce mode, et à quoi elle sert.
 
+Pour un cluster, le champ Gateway URL s'appelle **Load balancer URL** : c'est l'adresse du load balancer devant les serveurs, alors que la Gateway URL d'un nœud est celle de ce serveur seul. Le champ enregistré reste `gateway_url`.
+
+L'Admin API URL d'un nouveau cluster standard saisi à la main se trouve dans le cadre de son premier serveur, puisque c'est la sienne. L'Admin Key reste au niveau du cluster : l'aide du champ dit qu'elle est la même pour tous les nœuds du cluster.
+
 La Gateway URL est obligatoire pour une instance standard : c'est par elle seule qu'on teste ses routes, alors qu'un cluster peut se tester par ses serveurs. Pour un cluster, elle reste facultative, et on peut l'effacer : un test de route passe alors par défaut par le premier nœud testable, et « Instance Gateway » n'est pas proposé. Seul le formulaire l'exige : l'API accepte toujours une instance sans elle.
 
 Pour un cluster découplé, le champ Control API URL n'est pas montré : l'instance est alors le CP, qui ne sert pas de trafic, et cette adresse n'est jamais lue. Le formulaire l'enregistre vide.
@@ -89,7 +93,7 @@ Pour un cluster découplé, le champ Control API URL n'est pas montré : l'insta
 | Choix | Ce qu'il faut saisir | Résultat |
 |---|---|---|
 | Instance standard | Comme aujourd'hui, Gateway URL obligatoire | Une instance |
-| **Nouveau** cluster standard, à la main | Comme aujourd'hui, plus le premier serveur : nom, Control API, adresse du trafic (facultative) | Le cluster et son premier serveur |
+| **Nouveau** cluster standard, à la main | Nom, Admin Key, Load balancer URL (facultative), et le premier serveur : nom, Admin API, Control API, adresse du trafic (facultative) | Le cluster et son premier serveur |
 | Cluster découplé, à la main | Comme aujourd'hui, sans Control API URL | Une instance ; ses DP s'ajoutent dans « Manage nodes » |
 | Cluster standard ou découplé, par DNS | Comme aujourd'hui, plus le nom DNS (§5.1) | Une instance, dont les serveurs apparaissent seuls |
 
@@ -219,7 +223,7 @@ Le nom vient de l'adresse et d'un secret : il reste le même tant que l'adresse 
 | **APISIX** | 1 pod | Plusieurs pods | 1 pod CP, plusieurs pods DP |
 | **Deployment mode** | Standard instance | Standard cluster | Decoupled cluster |
 | **Admin API URL** | Service de l'Admin API | Service de l'Admin API | Service de l'Admin API du CP |
-| **Gateway URL** | Service du trafic | Service du trafic | Service du trafic des DP |
+| **Gateway URL** (Load balancer URL pour un cluster) | Service du trafic | Service du trafic | Service du trafic des DP |
 | **Nodes** | — | DNS : Service headless des pods | DNS : Service headless des pods DP |
 
 ### 6.2 Ce qu'il faut régler côté APISIX
