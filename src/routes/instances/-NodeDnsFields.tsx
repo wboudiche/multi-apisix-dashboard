@@ -45,6 +45,8 @@ type Props = {
   error?: string | null;
   /** Says whether the name can be tried, and shows why not. */
   validate: () => boolean;
+  /** A name and a port, as they may be entered. */
+  example: string;
 };
 
 /** What a name was found to give. */
@@ -100,7 +102,7 @@ const Resolved = ({ result }: { result: ResolvedNodes }) => {
 };
 
 /** The DNS name the nodes of a cluster are found from (clusters spec §5.1). */
-export const NodeDnsFields = ({ value, onChange, error, validate }: Props) => {
+export const NodeDnsFields = ({ value, onChange, error, validate, example }: Props) => {
   const { t } = useTranslation();
   const [resolving, setResolving] = useState(false);
   const [result, setResult] = useState<ResolvedNodes | null>(null);
@@ -141,8 +143,7 @@ export const NodeDnsFields = ({ value, onChange, error, validate }: Props) => {
         <TextInput
           label={t('instances.nodeDns')}
           description={t('instances.nodeDnsHint')}
-          /* eslint-disable-next-line i18next/no-literal-string -- an example name, not prose */
-          placeholder="apisix-dp-control.apisix.svc.cluster.local:9090"
+          placeholder={example}
           required
           value={value.node_dns}
           error={error}
