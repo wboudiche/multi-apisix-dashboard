@@ -179,7 +179,7 @@ Le dashboard essaie l'Admin API du cluster, puis celles des serveurs activés et
 
 | Champ | Exemple |
 |---|---|
-| Nom DNS et port de la Control API | `apisix-dp-control.apisix.svc.cluster.local:9090` |
+| Nom DNS et port de la Control API | `apisix-cluster-nodes.apisix.svc.cluster.local:9090`, ou `apisix-dp-nodes…` pour les DP d'un cluster découplé |
 | Protocole | `http` (par défaut) ou `https` |
 | Port du trafic, facultatif | `9080` : active le contrôle du trafic et le test d'une route sur un serveur |
 

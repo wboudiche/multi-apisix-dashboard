@@ -144,6 +144,7 @@ describe('InstanceFormModal', () => {
     // A control plane serves no traffic: its Control API is not asked.
     pick('instances.fieldType', 'instances.typeDecoupled');
     described('instances.fieldClusterGatewayUrl', 'instances.gatewayUrlHint.decoupled');
+    described('instances.fieldAdminUrl', 'instances.fieldAdminUrlHintDecoupled');
     expect(screen.queryByRole('textbox', { name: /^instances\.fieldControlUrl\b/ })).toBeNull();
 
     // Its Control API is its first server's, asked with that server.
@@ -157,6 +158,19 @@ describe('InstanceFormModal', () => {
     // Found by DNS, it has no first server: the cluster's own is asked.
     pick('instances.fieldNodes', 'instances.nodesByDns');
     described('instances.fieldControlUrl', 'instances.controlUrlHint.standardCluster');
+  });
+
+  it('gives as example the DNS name of the nodes of the mode chosen', () => {
+    show();
+    const example = () =>
+      screen.getByRole('textbox', { name: /^instances\.nodeDns\b/ }).getAttribute('placeholder');
+
+    pick('instances.fieldType', 'instances.typeDecoupled');
+    pick('instances.fieldNodes', 'instances.nodesByDns');
+    expect(example()).toMatch(/^apisix-dp-nodes\./);
+
+    pick('instances.fieldType', 'instances.typeStandardCluster');
+    expect(example()).toMatch(/^apisix-cluster-nodes\./);
   });
 
   it('requires no address of traffic', () => {

@@ -327,11 +327,13 @@ function NodesPage() {
           <Alert color="blue">{t('nodes.dnsHelp', { name: instance?.node_dns ?? '' })}</Alert>
         )}
         {fromDNS && cluster && <ClusterSummaryLine cluster={cluster} />}
-        {instance && !isDecoupled && !fromDNS && !isLoading && (
+        {instance && !fromDNS && !isLoading && (
           <Alert color="blue">
-            {deploymentOf(instance) === 'standardCluster'
-              ? t('nodes.standardHelp')
-              : t('nodes.standaloneHelp')}
+            {isDecoupled
+              ? t('nodes.decoupledHelp')
+              : deploymentOf(instance) === 'standardCluster'
+                ? t('nodes.standardHelp')
+                : t('nodes.standaloneHelp')}
           </Alert>
         )}
 

@@ -17,14 +17,24 @@
 
 import type { TFunction } from 'i18next';
 
+/** The names the Kubernetes guide (deploy/kubernetes) gives to the nodes. */
+export const NODE_DNS_EXAMPLES = {
+  standardCluster: 'apisix-cluster-nodes.apisix.svc.cluster.local:9090',
+  decoupled: 'apisix-dp-nodes.apisix.svc.cluster.local:9090',
+} as const;
+
 /**
  * Why what was typed is not the DNS name and port nodes are found from, or null
  * when it looks like one. The backend has the last word.
  */
-export const nodeDnsError = (t: TFunction, value: string): string | null => {
+export const nodeDnsError = (
+  t: TFunction,
+  value: string,
+  example: string = NODE_DNS_EXAMPLES.standardCluster
+): string | null => {
   const [, host, port] = /^([a-z0-9._-]+):(\d{1,5})$/i.exec(value.trim()) ?? [];
   if (!value.trim()) return t('form.error.required');
   // An address is no name: that node is to be entered by hand.
   const valid = host && !/^[\d.]+$/.test(host) && Number(port) >= 1 && Number(port) <= 65535;
-  return valid ? null : t('instances.nodeDnsInvalid');
+  return valid ? null : t('instances.nodeDnsInvalid', { example });
 };

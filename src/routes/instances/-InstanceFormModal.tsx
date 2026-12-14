@@ -49,7 +49,7 @@ import {
 import { getNodeConflict, NODE_CONFLICT, nodeApi } from '@/apis/nodes';
 import { nodeRefusal } from '@/config/node-refusal';
 import { describeError } from '@/utils/api-error';
-import { nodeDnsError } from '@/utils/node-dns';
+import { NODE_DNS_EXAMPLES, nodeDnsError } from '@/utils/node-dns';
 import { nodeUrlError } from '@/utils/node-url';
 import IconInfo from '~icons/material-symbols/info-outline';
 import IconWarning from '~icons/material-symbols/warning-outline';
@@ -193,8 +193,11 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     return Object.values(errors).every((error) => !error);
   };
 
+  const dnsExample =
+    deployment === 'decoupled' ? NODE_DNS_EXAMPLES.decoupled : NODE_DNS_EXAMPLES.standardCluster;
+
   const dnsIsValid = (): boolean => {
-    const error = nodeDnsError(t, nodeDns.node_dns);
+    const error = nodeDnsError(t, nodeDns.node_dns, dnsExample);
     setDnsError(error);
     return !error;
   };
@@ -368,7 +371,11 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     <TextInput
       label={t('instances.fieldAdminUrl')}
       description={
-        founding ? t('instances.firstNodeAdminUrlHint') : t('instances.fieldAdminUrlHint')
+        founding
+          ? t('instances.firstNodeAdminUrlHint')
+          : deployment === 'decoupled'
+            ? t('instances.fieldAdminUrlHintDecoupled')
+            : t('instances.fieldAdminUrlHint')
       }
       // An address, not a sentence: the placeholders on this form show
       // APISIX's own default ports, and a translator cannot improve one
@@ -533,6 +540,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
           }}
           error={dnsError}
           validate={dnsIsValid}
+          example={dnsExample}
         />
       )}
       {founding && (
