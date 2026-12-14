@@ -102,7 +102,8 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
 
   // Detect divergence: different status codes across results
   const hasDivergence = useMemo(() => {
-    const statuses = new Set(results.map((r) => r.status));
+    // A node that was not tested answered nothing to compare.
+    const statuses = new Set(results.filter((r) => !r.skipped_reason).map((r) => r.status));
     return statuses.size > 1;
   }, [results]);
 
@@ -174,7 +175,9 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
               </Table.Td>
               <Table.Td>
                 <Text size="sm" c="dimmed">
-                  {t('form.routeTest.results.duration', { ms: result.duration_ms })}
+                  {result.skipped_reason
+                    ? '—'
+                    : t('form.routeTest.results.duration', { ms: result.duration_ms })}
                 </Text>
               </Table.Td>
               <Table.Td>

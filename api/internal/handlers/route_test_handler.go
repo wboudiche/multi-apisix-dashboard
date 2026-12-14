@@ -623,7 +623,8 @@ func (h *RouteTestHandler) testRouteOnNode(ctx context.Context, instance *models
 	return []models.RouteTestResult{result}
 }
 
-// testRouteOnAllNodes tests the route against all enabled nodes with gateway_url
+// testRouteOnAllNodes tests the route against all enabled nodes with gateway_url,
+// and lists the enabled ones without it as skipped (spec v3.0 §7, rule 5).
 // Note: method safety validation is done in testRouteTargeted
 func (h *RouteTestHandler) testRouteOnAllNodes(ctx context.Context, instance *models.Instance, req *TestRouteRequest, parsedPath *url.URL) []models.RouteTestResult {
 	// Fetch all nodes
@@ -635,11 +636,21 @@ func (h *RouteTestHandler) testRouteOnAllNodes(ctx context.Context, instance *mo
 		}}
 	}
 
-	// Filter to enabled nodes with gateway_url
+	// Left out of the results, an untested node would read as one that passed.
 	var targetNodes []*models.Node
+	var skipped []models.RouteTestResult
 	for _, node := range nodes {
-		if node.Enabled && node.GatewayURL != "" {
+		switch {
+		case !node.Enabled:
+		case node.GatewayURL != "":
 			targetNodes = append(targetNodes, node)
+		default:
+			skipped = append(skipped, models.RouteTestResult{
+				Target:        "node",
+				NodeID:        node.ID,
+				NodeName:      node.Name,
+				SkippedReason: models.ErrorCodeNoGatewayURL,
+			})
 		}
 	}
 
@@ -683,7 +694,7 @@ func (h *RouteTestHandler) testRouteOnAllNodes(ctx context.Context, instance *mo
 		results = append(results, result)
 	}
 
-	return results
+	return append(results, skipped...)
 }
 
 // executeRouteTest performs the actual HTTP request to a gateway URL
