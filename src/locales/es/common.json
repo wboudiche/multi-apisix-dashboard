@@ -108,7 +108,7 @@
     "fieldGatewayUrl": "URL de la pasarela",
     "fieldLoadBalancerUrl": "URL del balanceador de carga",
     "gatewayUrlHint": {
-      "standard": "Donde esta pasarela sirve tráfico, para probar rutas.",
+      "standard": "Recomendado. Donde esta pasarela sirve tráfico. Sin ella no se pueden probar rutas.",
       "standardCluster": "Opcional. El balanceador de carga frente a los servidores, para probar rutas.",
       "decoupled": "Opcional. El balanceador de carga frente a los Data Planes, nunca el Control Plane, para probar rutas."
     },
@@ -196,7 +196,7 @@
     "firstNodeHint": "Un servidor del clúster. Su API de administración y su Control API son también las del clúster.",
     "firstNodeAdminUrlHint": "La API de administración de este servidor: el panel configura el clúster a través de ella.",
     "firstNodeControlUrlHint": "La Control API de este servidor: allí se leen su estado, su sincronización y el estado de los upstreams del clúster.",
-    "firstNodeGatewayUrlHint": "Recomendado. Donde este servidor sirve tráfico, para comprobarlo y probar rutas en él.",
+    "firstNodeGatewayUrlHint": "Recomendado. Donde este servidor sirve tráfico. Sin ella no se comprueba su tráfico ni se pueden probar rutas en él.",
     "nodeName": "Nombre del nodo",
     "clusterCreated": "El clúster se ha creado, pero no su primer nodo. Corríjalo y vuelva a intentarlo, o añádalo más tarde desde la página de nodos del clúster.",
     "dropNodesTitle": "¿Quitar los nodos de «{{name}}»?",
@@ -212,7 +212,7 @@
     "nodeDnsScheme": "Protocolo de la Control API",
     "nodeDnsSchemeHint": "Con https, el certificado debe ser de este nombre DNS.",
     "nodeDnsGatewayPort": "Puerto del tráfico",
-    "nodeDnsGatewayPortHint": "Opcional: permite al panel comprobar el tráfico y probar rutas en un nodo.",
+    "nodeDnsGatewayPortHint": "Recomendado. Donde cada nodo sirve tráfico. Sin él no se comprueba el tráfico ni se pueden probar rutas en un nodo.",
     "resolve": "Resolver",
     "resolveFailed": "No se pudo probar el nombre DNS.",
     "resolvedAnswers": "Responde",
@@ -1738,7 +1738,7 @@
       "enableWarning": "Este nodo se incluirá en la supervisión y verificaciones de salud.",
       "noCredentialsInUrl": "Las URLs con credenciales (user:pass@) no están permitidas",
       "adminApiUrl": "URL de la API de administración",
-      "adminApiUrlHint": "Opcional: permite al panel configurar el clúster a través de este servidor cuando otro está caído. Debe aceptar la clave de administración del clúster."
+      "adminApiUrlHint": "Permite al panel configurar el clúster a través de este servidor cuando otro está caído. Debe aceptar la clave de administración del clúster."
     },
     "drawer": {
       "general": "General",

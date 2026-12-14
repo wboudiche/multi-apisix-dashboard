@@ -108,7 +108,7 @@
     "fieldGatewayUrl": "Ağ geçidi URL'si",
     "fieldLoadBalancerUrl": "Yük dengeleyici URL'si",
     "gatewayUrlHint": {
-      "standard": "Bu ağ geçidinin trafiğe hizmet verdiği adres, rota testleri için.",
+      "standard": "Önerilir. Bu ağ geçidinin trafiğe hizmet verdiği adres. Olmadan rotalar test edilemez.",
       "standardCluster": "İsteğe bağlı. Sunucuların önündeki yük dengeleyici, rota testleri için.",
       "decoupled": "İsteğe bağlı. Data Plane'lerin önündeki yük dengeleyici, asla Control Plane değil, rota testleri için."
     },
@@ -196,7 +196,7 @@
     "firstNodeHint": "Kümenin bir sunucusu. Yönetim API'si ve Kontrol API'si kümenin de API'leridir.",
     "firstNodeAdminUrlHint": "Bu sunucunun Yönetim API'si: panel kümeyi bunun üzerinden yapılandırır.",
     "firstNodeControlUrlHint": "Bu sunucunun Kontrol API'si: sağlığı, senkronizasyonu ve kümenin upstream sağlığı buradan okunur.",
-    "firstNodeGatewayUrlHint": "Önerilir. Bu sunucunun trafiğe hizmet verdiği adres; onu denetlemek ve üzerinde rota testi yapmak için.",
+    "firstNodeGatewayUrlHint": "Önerilir. Bu sunucunun trafiğe hizmet verdiği adres. Olmadan trafiği denetlenmez ve üzerinde rota test edilemez.",
     "nodeName": "Düğüm adı",
     "clusterCreated": "Küme oluşturuldu, ancak ilk düğümü oluşturulamadı. Düzeltip yeniden deneyin veya daha sonra kümenin düğümler sayfasından ekleyin.",
     "dropNodesTitle": "\"{{name}}\" düğümleri kaldırılsın mı?",
@@ -212,7 +212,7 @@
     "nodeDnsScheme": "Kontrol API'si protokolü",
     "nodeDnsSchemeHint": "https ile sertifika bu DNS adına ait olmalıdır.",
     "nodeDnsGatewayPort": "Trafik portu",
-    "nodeDnsGatewayPortHint": "İsteğe bağlı: panelin trafiği denetlemesini ve bir düğümde rota testi yapmasını sağlar.",
+    "nodeDnsGatewayPortHint": "Önerilir. Her düğümün trafiğe hizmet verdiği port. Olmadan trafik denetlenmez ve düğümlerde rota test edilemez.",
     "resolve": "Çözümle",
     "resolveFailed": "DNS adı denenemedi.",
     "resolvedAnswers": "Yanıt veriyor",
@@ -1736,7 +1736,7 @@
       "enableWarning": "Bu düğüm izleme ve sağlık kontrollerine dahil edilecek.",
       "noCredentialsInUrl": "Kimlik bilgileri (user:pass@) içeren URL'ler izin verilmemektedir",
       "adminApiUrl": "Yönetim API'si URL'si",
-      "adminApiUrlHint": "İsteğe bağlı: başka bir sunucu çalışmadığında panelin kümeyi bu sunucu üzerinden yapılandırmasını sağlar. Kümenin yönetim anahtarını kabul etmelidir."
+      "adminApiUrlHint": "Başka bir sunucu çalışmadığında panelin kümeyi bu sunucu üzerinden yapılandırmasını sağlar. Kümenin yönetim anahtarını kabul etmelidir."
     },
     "drawer": {
       "general": "Genel",

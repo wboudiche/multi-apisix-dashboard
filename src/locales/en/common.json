@@ -104,7 +104,7 @@
     "fieldGatewayUrl": "Gateway URL",
     "fieldLoadBalancerUrl": "Load balancer URL",
     "gatewayUrlHint": {
-      "standard": "Where this gateway serves traffic, to test routes.",
+      "standard": "Recommended. Where this gateway serves traffic. Without it, routes cannot be tested.",
       "standardCluster": "Optional. The load balancer in front of the servers, to test routes.",
       "decoupled": "Optional. The load balancer in front of the Data Planes, never the Control Plane, to test routes."
     },
@@ -141,7 +141,7 @@
     "firstNodeHint": "A server of the cluster. Its Admin API and its Control API are also the cluster's.",
     "firstNodeAdminUrlHint": "This server's Admin API: the dashboard configures the cluster through it.",
     "firstNodeControlUrlHint": "This server's Control API: its health, its sync and the cluster's upstream health are read there.",
-    "firstNodeGatewayUrlHint": "Recommended. Where this server serves traffic, to check it and test routes on it.",
+    "firstNodeGatewayUrlHint": "Recommended. Where this server serves traffic. Without it, its traffic is not checked and no route can be tested on it.",
     "nodeName": "Node name",
     "clusterCreated": "The cluster is created, but not its first node. Correct it and try again, or add it later from the cluster's nodes page.",
     "dropNodesTitle": "Remove the nodes of \"{{name}}\"?",
@@ -157,7 +157,7 @@
     "nodeDnsScheme": "Control API protocol",
     "nodeDnsSchemeHint": "With https, the certificate must be for this DNS name.",
     "nodeDnsGatewayPort": "Traffic port",
-    "nodeDnsGatewayPortHint": "Optional: lets the dashboard check the traffic and run route tests on a node.",
+    "nodeDnsGatewayPortHint": "Recommended. Where each node serves traffic. Without it, traffic is not checked and no route can be tested on a node.",
     "resolve": "Resolve",
     "resolveFailed": "The DNS name could not be tried.",
     "resolvedAnswers": "Answers",
@@ -1736,7 +1736,7 @@
       "enableWarning": "This node will be included in supervision and health checks.",
       "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed",
       "adminApiUrl": "Admin API URL",
-      "adminApiUrlHint": "Optional: lets the dashboard configure the cluster through this server when another one is down. It must accept the cluster's admin key."
+      "adminApiUrlHint": "Lets the dashboard configure the cluster through this server when another one is down. It must accept the cluster's admin key."
     },
     "drawer": {
       "general": "General",

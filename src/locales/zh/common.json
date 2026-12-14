@@ -108,7 +108,7 @@
     "fieldGatewayUrl": "网关地址",
     "fieldLoadBalancerUrl": "负载均衡器地址",
     "gatewayUrlHint": {
-      "standard": "此网关提供流量服务的地址，用于路由测试。",
+      "standard": "推荐。此网关提供流量服务的地址。若为空，则无法测试路由。",
       "standardCluster": "可选。服务器前面的负载均衡器，用于路由测试。",
       "decoupled": "可选。Data Plane 前面的负载均衡器（绝不是 Control Plane），用于路由测试。"
     },
@@ -196,7 +196,7 @@
     "firstNodeHint": "集群中的一台服务器。它的 Admin API 和控制 API 也是集群的。",
     "firstNodeAdminUrlHint": "此服务器的 Admin API：仪表板通过它配置集群。",
     "firstNodeControlUrlHint": "此服务器的控制 API：从这里读取它的健康状态、同步状态以及集群的上游健康状态。",
-    "firstNodeGatewayUrlHint": "推荐。此服务器提供流量服务的地址，用于检查它并在其上测试路由。",
+    "firstNodeGatewayUrlHint": "推荐。此服务器提供流量服务的地址。若为空，则不会检查其流量，也无法在其上测试路由。",
     "nodeName": "节点名称",
     "clusterCreated": "集群已创建，但第一个节点未创建。请更正后重试，或稍后从集群的节点页面添加。",
     "dropNodesTitle": "移除“{{name}}”的节点？",
@@ -212,7 +212,7 @@
     "nodeDnsScheme": "控制 API 协议",
     "nodeDnsSchemeHint": "使用 https 时，证书必须属于此 DNS 名称。",
     "nodeDnsGatewayPort": "流量端口",
-    "nodeDnsGatewayPortHint": "可选：使仪表板能够检查流量并在节点上测试路由。",
+    "nodeDnsGatewayPortHint": "推荐。每个节点提供流量服务的端口。若为空，则不会检查流量，也无法在节点上测试路由。",
     "resolve": "解析",
     "resolveFailed": "无法尝试该 DNS 名称。",
     "resolvedAnswers": "有响应",
@@ -1730,7 +1730,7 @@
       "enableWarning": "此节点将纳入监控和健康检查。",
       "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed",
       "adminApiUrl": "Admin API 地址",
-      "adminApiUrlHint": "可选：当其他服务器宕机时，仪表板可通过此服务器配置集群。它必须接受集群的 Admin 密钥。"
+      "adminApiUrlHint": "当其他服务器宕机时，仪表板可通过此服务器配置集群。它必须接受集群的 Admin 密钥。"
     },
     "drawer": {
       "general": "常规",
