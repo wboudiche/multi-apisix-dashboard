@@ -48,9 +48,6 @@ const DEAD_URLS = {
   status: 'http://127.0.0.1:2',
   saveWarning: 'http://127.0.0.1:3',
 } as const;
-// The form asks a standard instance where it serves traffic. No test here
-// sends any, and a name under .invalid never resolves.
-const GATEWAY_URL = 'http://gateway.invalid:9080';
 
 test.afterAll(async () => {
   await deleteInstancesByPrefix(PREFIX);
@@ -67,7 +64,6 @@ test('creates an instance via the Add Instance modal', async ({ page }) => {
   await page.getByLabel('Description').fill('created by instances.admin e2e');
   await page.getByLabel('Admin API URL').fill(STAGING_ADMIN_URL);
   await page.getByLabel('Admin Key').fill(STAGING_ADMIN_KEY);
-  await page.getByLabel('Gateway URL').fill(GATEWAY_URL);
   await page.getByRole('button', { name: 'Create Instance' }).click();
 
   // The global fixture already registered this gateway, so the duplicate-URL
@@ -95,7 +91,6 @@ test('rejects an instance whose name is already taken', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name.toUpperCase());
   await page.getByLabel('Admin API URL').fill('http://127.0.0.1:9999');
   await page.getByLabel('Admin Key').fill('irrelevant');
-  await page.getByLabel('Gateway URL').fill(GATEWAY_URL);
   await page.getByRole('button', { name: 'Create Instance' }).click();
 
   await expect(page.getByText(/already exists/)).toBeVisible();
@@ -135,7 +130,6 @@ test('warns that saving an unreachable instance did not connect', async ({ page 
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
   await page.getByLabel('Admin API URL').fill(DEAD_URLS.saveWarning);
   await page.getByLabel('Admin Key').fill('irrelevant');
-  await page.getByLabel('Gateway URL').fill(GATEWAY_URL);
   await page.getByRole('button', { name: 'Create Instance' }).click();
 
   // Saved, but never reported as a clean success.
@@ -221,8 +215,6 @@ test('edits and deletes an instance', async ({ page }) => {
     name,
     admin_api_url: STAGING_ADMIN_URL,
     admin_key: STAGING_ADMIN_KEY,
-    // Without one, the form would not save the edit.
-    gateway_url: GATEWAY_URL,
   });
 
   await adminPom.toInstances(page);

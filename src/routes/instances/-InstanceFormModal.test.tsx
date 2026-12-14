@@ -80,6 +80,10 @@ const type = (label: string, value: string, within_: HTMLElement = document.body
     target: { value },
   });
 
+// A password has no role to be found by.
+const typeKey = (value = 'key') =>
+  fireEvent.change(screen.getByLabelText(/instances\.fieldAdminKey/), { target: { value } });
+
 const pick = (label: string, option: string) => {
   fireEvent.click(screen.getByRole('textbox', { name: label }));
   fireEvent.click(screen.getByRole('option', { name: option, hidden: true }));
@@ -111,14 +115,17 @@ describe('InstanceFormModal', () => {
     name = 'gw1',
     adminApiUrl = 'http://gw1:9180',
     controlApiUrl = 'http://gw1:9090',
+    gatewayUrl = 'http://gw1:9080',
   } = {}) => {
     show();
     pick('instances.fieldType', 'instances.typeStandardCluster');
     type('instances.fieldName', 'prod');
+    typeKey();
     const first = screen.getByRole('group', { name: 'instances.firstNode' });
     type('instances.nodeName', name, first);
     type('instances.fieldAdminUrl', adminApiUrl, first);
     type('nodes.form.controlApiUrl', controlApiUrl, first);
+    type('nodes.form.gatewayUrl', gatewayUrl, first);
     press('instances.createInstance');
   };
 
@@ -152,37 +159,19 @@ describe('InstanceFormModal', () => {
     described('instances.fieldControlUrl', 'instances.controlUrlHint.standardCluster');
   });
 
-  it('asks where a standard instance serves traffic before sending anything', async () => {
+  it('requires no address of traffic', () => {
+    // The design of #476: without one, a node counts by its Control API.
     show();
-    const gateway = () => screen.getByRole('textbox', { name: /^instances\.fieldGatewayUrl\b/ });
-    expect(gateway()).toBeRequired();
-    type('instances.fieldName', 'solo');
-    type('instances.fieldAdminUrl', 'http://gw1:9180');
-    type('instances.fieldGatewayUrl', '  ');
-    press('instances.createInstance');
-
-    expect(screen.getByText('form.error.required')).toBeInTheDocument();
-    expect(createInstance).not.toHaveBeenCalled();
-
-    type('instances.fieldGatewayUrl', 'http://gw1:9080');
-    expect(screen.queryByText('form.error.required')).toBeNull();
-    press('instances.createInstance');
-
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(createInstance).toHaveBeenCalledWith(
-      expect.objectContaining({ gateway_url: 'http://gw1:9080' }),
-      false
-    );
-  });
-
-  it('leaves a cluster free to go without one', () => {
-    show();
-    const loadBalancer = () =>
-      screen.getByRole('textbox', { name: /^instances\.fieldLoadBalancerUrl\b/ });
+    const address = (label: string) =>
+      screen.getByRole('textbox', { name: new RegExp(`^${label}\\b`) });
+    expect(address('instances.fieldGatewayUrl')).not.toBeRequired();
     pick('instances.fieldType', 'instances.typeStandardCluster');
-    expect(loadBalancer()).not.toBeRequired();
+    expect(address('instances.fieldLoadBalancerUrl')).not.toBeRequired();
+    expect(address('nodes.form.gatewayUrl')).not.toBeRequired();
     pick('instances.fieldType', 'instances.typeDecoupled');
-    expect(loadBalancer()).not.toBeRequired();
+    expect(address('instances.fieldLoadBalancerUrl')).not.toBeRequired();
+    pick('instances.fieldNodes', 'instances.nodesByDns');
+    expect(address('instances.nodeDnsGatewayPort')).not.toBeRequired();
   });
 
   it('asks the Admin API of a new cluster with its first server, once', () => {
@@ -238,6 +227,27 @@ describe('InstanceFormModal', () => {
     expect(createInstance).not.toHaveBeenCalled();
   });
 
+  it('shows all that is missing at once, and sends nothing', () => {
+    show();
+    press('instances.createInstance');
+
+    // The name, the Admin API and its key.
+    expect(screen.getAllByText('form.error.required')).toHaveLength(3);
+    expect(createInstance).not.toHaveBeenCalled();
+  });
+
+  it('asks no key on an edit, which keeps the one held, but a name', async () => {
+    show({ editing: cluster });
+    type('instances.fieldName', ' ');
+    press('form.btn.saveChanges');
+    expect(screen.getAllByText('form.error.required')).toHaveLength(1);
+    expect(updateInstance).not.toHaveBeenCalled();
+
+    type('instances.fieldName', 'prod');
+    press('form.btn.saveChanges');
+    await waitFor(() => expect(updateInstance).toHaveBeenCalled());
+  });
+
   it('asks for the Admin API of the first server before sending anything', () => {
     foundCluster({ adminApiUrl: '' });
 
@@ -276,7 +286,11 @@ describe('InstanceFormModal', () => {
     // The cluster's Admin API is that server's.
     expect(createNode).toHaveBeenCalledWith(
       'c1',
-      expect.objectContaining({ name: 'gw1', admin_api_url: 'http://gw1:9180' })
+      expect.objectContaining({
+        name: 'gw1',
+        admin_api_url: 'http://gw1:9180',
+        gateway_url: 'http://gw1:9080',
+      })
     );
   });
 
@@ -289,6 +303,12 @@ describe('InstanceFormModal', () => {
     await screen.findByText('instances.clusterCreated');
     expect(screen.getByText('nodes.conflicts.duplicateUrl')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+    // Still asked of it, now that it is the server's alone.
+    type('nodes.form.adminApiUrl', '');
+    press('nodes.addNode');
+    expect(screen.getByText('form.error.required')).toBeInTheDocument();
+    expect(createNode).toHaveBeenCalledOnce();
+    type('nodes.form.adminApiUrl', 'http://gw1:9180');
     press('nodes.addNode');
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -365,6 +385,7 @@ describe('InstanceFormModal', () => {
       show();
       byDNS(deployment);
       type('instances.fieldName', 'k8s');
+      typeKey();
       type('instances.fieldAdminUrl', 'http://admin:9180');
       type('instances.nodeDns', ` ${name} `);
       type('instances.nodeDnsGatewayPort', '9080');
@@ -388,6 +409,9 @@ describe('InstanceFormModal', () => {
     it('asks for a name before it sends anything', () => {
       show();
       byDNS('instances.typeDecoupled');
+      type('instances.fieldName', 'k8s');
+      typeKey();
+      type('instances.fieldAdminUrl', 'http://admin:9180');
       press('instances.createInstance');
       expect(screen.getByText('form.error.required')).toBeInTheDocument();
 
@@ -520,6 +544,7 @@ describe('InstanceFormModal', () => {
     );
     show();
     type('instances.fieldName', 'copy');
+    typeKey();
     type('instances.fieldAdminUrl', 'http://gw1:9180');
     type('instances.fieldGatewayUrl', 'http://gw1:9080');
     press('instances.createInstance');

@@ -86,13 +86,15 @@ Pour un cluster, le champ Gateway URL s'appelle **Load balancer URL** : c'est l'
 
 L'Admin API URL d'un nouveau cluster standard saisi à la main se trouve dans le cadre de son premier serveur, puisque c'est la sienne. L'Admin Key reste au niveau du cluster : l'aide du champ dit qu'elle est la même pour tous les nœuds du cluster.
 
-La Gateway URL est obligatoire pour une instance standard : c'est par elle seule qu'on teste ses routes, alors qu'un cluster peut se tester par ses serveurs. Pour un cluster, elle reste facultative, et on peut l'effacer : un test de route passe alors par défaut par le premier nœud testable, et « Instance Gateway » n'est pas proposé. Seul le formulaire l'exige : l'API accepte toujours une instance sans elle.
+Aucune adresse de trafic n'est obligatoire, comme dans la spec du ticket #476 : ni la Gateway URL d'une instance standard, facultative avant les clusters, ni celle d'un nœud, ni le port du trafic avec le DNS, ni la Load balancer URL. L'aide du champ dit ce qu'on perd sans elle : le contrôle du trafic et le test de route. On peut effacer celle d'une instance : un test de route d'un cluster passe alors par défaut par le premier nœud testable, et « Instance Gateway » n'est pas proposé.
+
+Le formulaire vérifie ce qu'il marque obligatoire (nom, Admin API URL, Admin Key à l'ajout) et montre d'un coup tout ce qui manque.
 
 Pour un cluster découplé, le champ Control API URL n'est pas montré : l'instance est alors le CP, qui ne sert pas de trafic, et cette adresse n'est jamais lue. Le formulaire l'enregistre vide.
 
 | Choix | Ce qu'il faut saisir | Résultat |
 |---|---|---|
-| Instance standard | Comme aujourd'hui, Gateway URL obligatoire | Une instance |
+| Instance standard | Comme aujourd'hui | Une instance |
 | **Nouveau** cluster standard, à la main | Nom, Admin Key, Load balancer URL (facultative), et le premier serveur : nom, Admin API, Control API, adresse du trafic (facultative) | Le cluster et son premier serveur |
 | Cluster découplé, à la main | Comme aujourd'hui, sans Control API URL | Une instance ; ses DP s'ajoutent dans « Manage nodes » |
 | Cluster standard ou découplé, par DNS | Comme aujourd'hui, plus le nom DNS (§5.1) | Une instance, dont les serveurs apparaissent seuls |
@@ -122,7 +124,7 @@ Si le cluster est créé mais pas son premier serveur (nom refusé, par exemple)
 
 ### 4.1 L'Admin API de chaque serveur
 
-Chaque serveur peut avoir la sienne. Elle est **facultative** : un serveur sans Admin API est surveillé, mais ne sert pas à configurer.
+Chaque serveur a la sienne. Elle est **obligatoire dans les formulaires** pour chaque nœud d'un cluster standard saisi à la main, pas seulement le premier : sans elle, le dashboard ne pourrait pas configurer le cluster par ce serveur quand un autre tombe. L'API accepte toujours un serveur sans Admin API : il est surveillé, mais ne sert pas à configurer. Les DP d'un cluster découplé n'en ont pas.
 
 Le dashboard vérifie toutes les 30 secondes qu'elle répond, par la même requête que « Test connection ».
 
@@ -274,7 +276,7 @@ L'essai se fera sur un Kubernetes local, après accord et contrôle de la mémoi
 
 | Champ | Règle |
 |---|---|
-| `admin_api_url` | Facultatif ; cluster standard avec serveurs à la main seulement |
+| `admin_api_url` | Facultatif pour l'API, exigé par le formulaire ; cluster standard avec serveurs à la main seulement |
 | `verified_admin_api_url` | Écrit par le dashboard seul. Le serveur est vérifié quand il est égal à `admin_api_url` : changer l'adresse annule donc la vérification |
 
 L'état de l'Admin API (`up`, `down`, `key_refused`, `not_verified`, `different`, `not_configured`) reste en mémoire, avec le reste de l'état du nœud.

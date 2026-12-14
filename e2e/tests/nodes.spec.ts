@@ -223,7 +223,11 @@ test('registers a cluster with its first server, and adds another on its nodes p
   // page, which its row opens.
   await expect(page.getByRole('button', { name: i18n.t('nodes.addNode') })).toHaveCount(0);
   await row.getByRole('button', { name: i18n.t('nodes.instance.manageNodes') }).click();
-  await nodesPom.addNode(page, { name: second, controlApiUrl: nodeUrl(second) });
+  await nodesPom.addNode(page, {
+    name: second,
+    controlApiUrl: nodeUrl(second),
+    adminApiUrl: `http://joiner.${NOWHERE}:9180`,
+  });
   await expect(nodesPom.getNodeRow(page, second)).toBeVisible();
 
   await adminPom.toInstances(page);

@@ -133,7 +133,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [adminUrlError, setAdminUrlError] = useState<string | null>(null);
-  const [gatewayUrlError, setGatewayUrlError] = useState<string | null>(null);
+  const [adminKeyError, setAdminKeyError] = useState<string | null>(null);
   const [serverErrors, setServerErrors] = useState<Partial<Record<keyof Server, string>>>({});
   // Why the server was refused, when no field of it is to blame.
   const [serverRefusal, setServerRefusal] = useState<string | null>(null);
@@ -149,10 +149,6 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   const hasNodes = deployment !== 'standard' && !joining;
   const findsNodes = hasNodes && byDNS;
   const founding = inCluster && !joining && !findsNodes;
-  // A gateway on its own is tested through this address alone, while a
-  // cluster can be tested through its servers. Required by this form only:
-  // the API still takes an instance without one.
-  const needsGateway = deployment === 'standard';
 
   const editServer = (change: Partial<Server>) => {
     setServer((s) => ({ ...s, ...change }));
@@ -163,22 +159,38 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     setServerRefusal(null);
   };
 
+  const required = (value: string | undefined) =>
+    value?.trim() ? null : t('form.error.required');
+
+  /** What every deployment asks. An emptied name would be ignored, not saved. */
+  const ownFieldsAreValid = (): boolean => {
+    const errors = [
+      required(formData.name),
+      // Left empty on an edit, the key held is kept.
+      editing ? null : required(formData.admin_key),
+      // A server's too, on the form that makes a cluster: held to the same.
+      required(formData.admin_api_url) ??
+        (founding ? nodeUrlError(t, formData.admin_api_url) : null),
+    ];
+    setNameError(errors[0]);
+    setAdminKeyError(errors[1]);
+    setAdminUrlError(errors[2]);
+    return errors.every((error) => !error);
+  };
+
   const serverIsValid = (): boolean => {
-    const required = (value: string) => (value.trim() ? null : t('form.error.required'));
     const errors = {
       name: required(server.name) ?? undefined,
       control_api_url:
         required(server.control_api_url) ?? nodeUrlError(t, server.control_api_url) ?? undefined,
-      admin_api_url: nodeUrlError(t, server.admin_api_url) ?? undefined,
+      // Held in the instance until the cluster is created.
+      admin_api_url: joining
+        ? (required(server.admin_api_url) ?? nodeUrlError(t, server.admin_api_url) ?? undefined)
+        : undefined,
       gateway_url: nodeUrlError(t, server.gateway_url) ?? undefined,
     };
     setServerErrors(errors);
-    // Asked beside them, but held as the instance's.
-    const ownAdminError = founding
-      ? (required(formData.admin_api_url) ?? nodeUrlError(t, formData.admin_api_url))
-      : null;
-    setAdminUrlError(ownAdminError);
-    return !ownAdminError && Object.values(errors).every((error) => !error);
+    return Object.values(errors).every((error) => !error);
   };
 
   const dnsIsValid = (): boolean => {
@@ -187,10 +199,13 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     return !error;
   };
 
-  const gatewayIsValid = (): boolean => {
-    const error = formData.gateway_url?.trim() ? null : t('form.error.required');
-    setGatewayUrlError(error);
-    return !error;
+  /** Checks everything that is asked, so that all that is missing shows at once. */
+  const formIsValid = (): boolean => {
+    if (joining) return serverIsValid();
+    const checks = [ownFieldsAreValid()];
+    if (founding) checks.push(serverIsValid());
+    if (findsNodes) checks.push(dnsIsValid());
+    return checks.every(Boolean);
   };
 
   /** Saved, but reporting it as a plain success would hide that nothing answers there. */
@@ -303,9 +318,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
    * about, and confirming one does not confirm the other.
    */
   const submit = async ({ force = false, dropNodes = false } = {}) => {
-    if ((joining || founding) && !serverIsValid()) return;
-    if (findsNodes && !dnsIsValid()) return;
-    if (needsGateway && !gatewayIsValid()) return;
+    if (!formIsValid()) return;
     setSaving(true);
     setNameError(null);
     setAdminUrlError(null);
@@ -390,6 +403,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
           description={t('nodes.form.adminApiUrlHint')}
           /* eslint-disable-next-line i18next/no-literal-string -- an address, as below */
           placeholder="http://localhost:9180"
+          required
           value={server.admin_api_url}
           error={serverErrors.admin_api_url}
           onChange={(e) => editServer({ admin_api_url: e.target.value })}
@@ -473,7 +487,11 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         // would then replace the gateway's key.
         autoComplete="new-password"
         value={formData.admin_key}
-        onChange={(e) => setFormData({ ...formData, admin_key: e.target.value })}
+        error={adminKeyError}
+        onChange={(e) => {
+          setAdminKeyError(null);
+          setFormData({ ...formData, admin_key: e.target.value });
+        }}
       />
       <TextInput
         // A cluster's is its load balancer's: each of its nodes has a Gateway
@@ -487,13 +505,8 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         description={t(GATEWAY_URL_HINTS[deployment])}
         /* eslint-disable-next-line i18next/no-literal-string */
         placeholder="http://localhost:9080"
-        required={needsGateway}
         value={formData.gateway_url}
-        error={gatewayUrlError}
-        onChange={(e) => {
-          setGatewayUrlError(null);
-          setFormData({ ...formData, gateway_url: e.target.value });
-        }}
+        onChange={(e) => setFormData({ ...formData, gateway_url: e.target.value })}
       />
       {/* Optional, and empty for most gateways: APISIX binds its Control API to
           loopback unless the deployment says otherwise, and it carries no
@@ -588,8 +601,6 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
               ]}
               value={deployment}
               onChange={(value) => {
-                // Required of a standard instance alone.
-                setGatewayUrlError(null);
                 setAdminUrlError(null);
                 setDeployment((value ?? 'standard') as Deployment);
               }}

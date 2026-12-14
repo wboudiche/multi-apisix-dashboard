@@ -137,6 +137,8 @@ function NodesPage() {
 
   // Found by DNS, they come and go by themselves, and are not edited here.
   const fromDNS = nodesFromDNS(instance);
+  // A server of a standard cluster has an Admin API, a data plane has none.
+  const hasAdminApis = instance?.type === 'standard' && !fromDNS;
   const { data: cluster } = useClusterQuery(fromDNS ? instanceId : '');
 
   const form = useForm<CreateNodeRequest>({
@@ -153,7 +155,10 @@ function NodesPage() {
       control_api_url: (value) =>
         value ? nodeUrlError(t, value) : t('form.error.required'),
       gateway_url: (value) => nodeUrlError(t, value),
-      admin_api_url: (value) => nodeUrlError(t, value),
+      // The dashboard goes on configuring the cluster through it when another
+      // server is down. Required by the form only, not by the API.
+      admin_api_url: (value) =>
+        hasAdminApis && !value ? t('form.error.required') : nodeUrlError(t, value),
     },
   });
 
@@ -287,7 +292,6 @@ function NodesPage() {
   // Every instance may carry nodes. On a standard one they are the servers of
   // a standard cluster, the registered server included.
   const isDecoupled = instance?.type === 'decoupled';
-  const hasAdminApis = instance?.type === 'standard' && !fromDNS;
 
   // Field bindings, read outside the JSX: the names are form keys, not prose.
   const fieldProps = {
@@ -563,6 +567,7 @@ function NodesPage() {
                 /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
                 placeholder="https://node1.example.com:9180"
                 description={t('nodes.form.adminApiUrlHint')}
+                required
                 {...fieldProps.adminApiUrl}
               />
             )}

@@ -108,7 +108,7 @@
     "fieldGatewayUrl": "Gateway-URL",
     "fieldLoadBalancerUrl": "Load-Balancer-URL",
     "gatewayUrlHint": {
-      "standard": "Wo dieses Gateway Datenverkehr bedient, für Routentests.",
+      "standard": "Empfohlen. Wo dieses Gateway Datenverkehr bedient. Ohne sie können keine Routen getestet werden.",
       "standardCluster": "Optional. Der Load-Balancer vor den Servern, für Routentests.",
       "decoupled": "Optional. Der Load-Balancer vor den Data Planes, nie die Control Plane, für Routentests."
     },
@@ -196,7 +196,7 @@
     "firstNodeHint": "Ein Server des Clusters. Seine Admin API und seine Control API sind auch die des Clusters.",
     "firstNodeAdminUrlHint": "Die Admin API dieses Servers: Darüber konfiguriert das Dashboard den Cluster.",
     "firstNodeControlUrlHint": "Die Control API dieses Servers: Dort werden sein Zustand, seine Synchronisierung und der Zustand der Upstreams des Clusters gelesen.",
-    "firstNodeGatewayUrlHint": "Empfohlen. Wo dieser Server Datenverkehr bedient, um ihn zu prüfen und Routen darauf zu testen.",
+    "firstNodeGatewayUrlHint": "Empfohlen. Wo dieser Server Datenverkehr bedient. Ohne sie wird sein Datenverkehr nicht geprüft und keine Route kann darauf getestet werden.",
     "nodeName": "Knotenname",
     "clusterCreated": "Der Cluster ist angelegt, sein erster Knoten aber nicht. Korrigieren Sie ihn und versuchen Sie es erneut, oder fügen Sie ihn später auf der Knotenseite des Clusters hinzu.",
     "dropNodesTitle": "Die Knoten von „{{name}}“ entfernen?",
@@ -212,7 +212,7 @@
     "nodeDnsScheme": "Protokoll der Control API",
     "nodeDnsSchemeHint": "Bei https muss das Zertifikat für diesen DNS-Namen gelten.",
     "nodeDnsGatewayPort": "Port für den Datenverkehr",
-    "nodeDnsGatewayPortHint": "Optional: Damit kann das Dashboard den Datenverkehr prüfen und Routentests auf einem Knoten ausführen.",
+    "nodeDnsGatewayPortHint": "Empfohlen. Wo jeder Knoten Datenverkehr bedient. Ohne ihn wird der Datenverkehr nicht geprüft und keine Route kann auf einem Knoten getestet werden.",
     "resolve": "Auflösen",
     "resolveFailed": "Der DNS-Name konnte nicht ausprobiert werden.",
     "resolvedAnswers": "Antwortet",
@@ -1736,7 +1736,7 @@
       "enableWarning": "Dieser Knoten wird in die Überwachung und Gesundheitsprüfungen einbezogen.",
       "noCredentialsInUrl": "URLs mit Anmeldedaten (user:pass@) sind nicht erlaubt",
       "adminApiUrl": "Admin-API-URL",
-      "adminApiUrlHint": "Optional: Damit kann das Dashboard den Cluster über diesen Server konfigurieren, wenn ein anderer ausfällt. Er muss den Admin-Schlüssel des Clusters akzeptieren."
+      "adminApiUrlHint": "Damit kann das Dashboard den Cluster über diesen Server konfigurieren, wenn ein anderer ausfällt. Er muss den Admin-Schlüssel des Clusters akzeptieren."
     },
     "drawer": {
       "general": "Allgemein",
