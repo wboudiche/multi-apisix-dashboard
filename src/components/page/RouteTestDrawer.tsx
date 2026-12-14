@@ -46,8 +46,10 @@ import {
 } from '@/apis/route-test';
 import { RouteTestResults } from '@/components/RouteTestResults';
 import { RouteTestTargetSelector } from '@/components/RouteTestTargetSelector';
+import { useClusterQuery } from '@/hooks/useClusterQuery';
 import { presetTargetFor, routeTestPresetAtom } from '@/stores/route-test';
 import { probeLimitKey } from '@/utils/api-error';
+import { defaultTargetOf } from '@/utils/route-test-target';
 import IconAdd from '~icons/material-symbols/add';
 import IconDelete from '~icons/material-symbols/close';
 import IconSend from '~icons/material-symbols/send';
@@ -130,7 +132,9 @@ export const RouteTestDrawer = ({
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string | null>('headers');
   const [responseTab, setResponseTab] = useState<string | null>('body');
-  const [target, setTarget] = useState<RouteTestTarget | null>(null);
+  const [pickedTarget, setPickedTarget] = useState<RouteTestTarget | null>(null);
+  const { data: cluster } = useClusterQuery(opened ? instanceId : '');
+  const target = pickedTarget ?? defaultTargetOf(cluster);
   // A target set from elsewhere for this test (the Nodes drawer's "Test
   // propagation"): read when the drawer opens, dropped when it closes.
   const [preset, setPreset] = useAtom(routeTestPresetAtom);
@@ -160,7 +164,7 @@ export const RouteTestDrawer = ({
       setResponse(null);
       setMultiResponse(null);
       setError(null);
-      setTarget(presetTargetFor(preset, instanceId));
+      setPickedTarget(presetTargetFor(preset, instanceId));
       // The drawer stays mounted between opens, so headers are rebuilt for the
       // route it was (re)opened on — otherwise a previous route's Host/SOAPAction
       // (and a content type ratcheted to text/xml) would leak into the next test.
@@ -303,7 +307,7 @@ export const RouteTestDrawer = ({
             instanceId={instanceId}
             method={method}
             value={target}
-            onChange={setTarget}
+            onChange={setPickedTarget}
           />
 
           {/* Request config tabs */}

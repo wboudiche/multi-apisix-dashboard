@@ -82,7 +82,7 @@ Le formulaire ajoute une instance ou un cluster, jamais un serveur à un cluster
 
 L'aide des champs Gateway URL et Control API URL suit le mode choisi : ce que l'adresse désigne dans ce mode, et à quoi elle sert.
 
-La Gateway URL est obligatoire pour une instance standard : c'est par elle seule qu'on teste ses routes, alors qu'un cluster peut se tester par ses serveurs. Pour un cluster, elle reste facultative. Seul le formulaire l'exige : l'API accepte toujours une instance sans elle.
+La Gateway URL est obligatoire pour une instance standard : c'est par elle seule qu'on teste ses routes, alors qu'un cluster peut se tester par ses serveurs. Pour un cluster, elle reste facultative, et on peut l'effacer : un test de route passe alors par défaut par le premier nœud testable, et « Instance Gateway » n'est pas proposé. Seul le formulaire l'exige : l'API accepte toujours une instance sans elle.
 
 Pour un cluster découplé, le champ Control API URL n'est pas montré : l'instance est alors le CP, qui ne sert pas de trafic, et cette adresse n'est jamais lue. Le formulaire l'enregistre vide.
 

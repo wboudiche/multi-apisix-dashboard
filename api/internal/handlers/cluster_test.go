@@ -16,6 +16,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -181,5 +182,30 @@ func TestGetCluster_UnknownInstance(t *testing.T) {
 	rec := callCluster(t, handler, "nope", models.RoleSuperAdmin, "")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("want 404, got %d", rec.Code)
+	}
+}
+
+// TestGetCluster_SaysWhetherTheInstanceHasAGateway — a route test goes through
+// the load balancer of a cluster only if it has one. The address stays out.
+func TestGetCluster_SaysWhetherTheInstanceHasAGateway(t *testing.T) {
+	handler := newNodeTestHandler(t, 50)
+	store := handler.instanceService.(*instanceServiceFake).store
+	for _, gateway := range []string{"", "http://10.1.2.3:9080"} {
+		if err := store.PutJSON(context.Background(), models.KeyPrefixInstances+"inst-1", &models.Instance{
+			ID: "inst-1", Name: "CP", Type: models.InstanceTypeDecoupled, GatewayURL: gateway,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rec := callCluster(t, handler, "inst-1", models.RoleViewer, "inst-1")
+		var got models.InstanceCluster
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("bad response: %v", err)
+		}
+		if got.HasGateway != (gateway != "") {
+			t.Errorf("gateway %q: has_gateway = %v", gateway, got.HasGateway)
+		}
+		if strings.Contains(rec.Body.String(), "10.1.2.3") {
+			t.Errorf("the cluster view must not carry the address, got %s", rec.Body.String())
+		}
 	}
 }

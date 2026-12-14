@@ -103,6 +103,7 @@ const clusterNode = (id: string, name: string, enabled: boolean, hasGateway: boo
 const withNodes = (nodes: ClusterNode[]): InstanceCluster => ({
   instance_id: 'inst-1',
   type: 'decoupled',
+  has_gateway: true,
   cluster_health: 'healthy',
   nodes_active_count: nodes.length,
   node_disabled_count: 0,
@@ -292,6 +293,16 @@ describe('RouteTestTargetSelector', () => {
     const { container } = renderWith(withNodes([clusterNode('node-4', 'Node 4', true, false)]), null);
 
     expect(container.firstChild).toBeNull();
+  });
+
+  it('does not offer the gateway of an instance that has none', () => {
+    const { container } = renderWith(
+      { ...mockNodes, has_gateway: false },
+      { type: 'node', node_id: 'node-1' }
+    );
+
+    expect(within(container).queryByTestId('radio-instance')).toBeNull();
+    expect(within(container).getByTestId('radio-node')).toBeTruthy();
   });
 
   it('selects the first testable node when "one node" is picked', () => {

@@ -78,12 +78,13 @@ const node = (id: string, over: Partial<ClusterNode> = {}): ClusterNode => ({
 });
 
 /** The instance has these nodes, whatever it really has. */
-const withNodes = (page: Page, nodes: ClusterNode[]) =>
+const withNodes = (page: Page, nodes: ClusterNode[], over: Partial<InstanceCluster> = {}) =>
   page.route('**/api/v1/instances/*/cluster', (route) =>
     route.fulfill({
       json: {
         instance_id: getFixtures().localInstanceId,
         type: 'standard',
+        has_gateway: true,
         cluster_health: 'healthy',
         nodes_active_count: nodes.length,
         node_disabled_count: 0,
@@ -92,6 +93,7 @@ const withNodes = (page: Page, nodes: ClusterNode[]) =>
         nodes_unreachable: 0,
         nodes_unknown: 0,
         nodes,
+        ...over,
       } satisfies InstanceCluster,
     })
   );
@@ -158,6 +160,21 @@ test('offers no choice when no node can be tested', async ({ page }) => {
   await read;
 
   await expect(drawer.getByText(target('label'), { exact: true })).toHaveCount(0);
+});
+
+test('tests a cluster with no load balancer through its first node', async ({ page }) => {
+  await withNodes(page, [node('off', { enabled: false }), node('a'), node('b')], {
+    has_gateway: false,
+  });
+  const asked = await answering(page, [result('a')]);
+  const drawer = await openDrawer(page);
+
+  await expect(radio(drawer, target('specificNode'))).toBeChecked();
+  await expect(radio(drawer, target('instanceGateway'))).toHaveCount(0);
+
+  await sendBtn(drawer).click();
+  await expect(resultRow(drawer, 'node-a')).toBeVisible();
+  expect(asked[0].target).toEqual({ type: 'node', node_id: 'a' });
 });
 
 test('sends the test to the node that is picked', async ({ page }) => {

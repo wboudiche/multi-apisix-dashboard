@@ -61,6 +61,7 @@ func (h *NodeHandler) GetCluster(c *gin.Context) {
 	c.JSON(http.StatusOK, models.InstanceCluster{
 		InstanceID:     instance.ID,
 		Type:           instanceTypeOf(instance),
+		HasGateway:     instance.GatewayURL != "",
 		ClusterSummary: list.Summarize(statusCache, instance.ID),
 		Nodes:          services.BuildClusterNodes(list.Nodes, statusCache, instance.ID),
 	})

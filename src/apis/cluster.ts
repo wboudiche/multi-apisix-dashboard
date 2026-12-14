@@ -38,6 +38,8 @@ export type ClusterNode = InstanceNodeHealth & {
 export type InstanceCluster = {
   instance_id: string;
   type: string;
+  /** The instance has a traffic address, for a cluster its load balancer's. */
+  has_gateway: boolean;
   cluster_health: ClusterHealth;
   cluster_reason?: ClusterReason;
   nodes_active_count: number;
