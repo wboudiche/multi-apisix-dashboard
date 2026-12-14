@@ -202,10 +202,12 @@ test('registers a cluster with its first server, and adds another on its nodes p
   await field(i18n.t('instances.fieldType')).click();
   await page.getByRole('option', { name: i18n.t('instances.typeStandardCluster') }).click();
   await field(i18n.t('instances.fieldName')).fill(name);
-  await field(i18n.t('instances.fieldAdminUrl')).fill(adminApiUrl);
   await form.getByLabel(i18n.t('instances.fieldAdminKey')).fill('unused-by-this-spec');
   const founder = form.getByRole('group', { name: i18n.t('instances.firstNode') });
   await founder.getByRole('textbox', { name: i18n.t('instances.nodeName') }).fill(first);
+  await founder
+    .getByRole('textbox', { name: i18n.t('instances.fieldAdminUrl') })
+    .fill(adminApiUrl);
   await founder
     .getByRole('textbox', { name: i18n.t('nodes.form.controlApiUrl') })
     .fill(nodeUrl(first));

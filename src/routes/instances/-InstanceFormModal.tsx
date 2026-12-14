@@ -173,7 +173,12 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
       gateway_url: nodeUrlError(t, server.gateway_url) ?? undefined,
     };
     setServerErrors(errors);
-    return Object.values(errors).every((error) => !error);
+    // Asked beside them, but held as the instance's.
+    const ownAdminError = founding
+      ? (required(formData.admin_api_url) ?? nodeUrlError(t, formData.admin_api_url))
+      : null;
+    setAdminUrlError(ownAdminError);
+    return !ownAdminError && Object.values(errors).every((error) => !error);
   };
 
   const dnsIsValid = (): boolean => {
@@ -344,6 +349,30 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
       ? t('nodes.addNodeTo', { name: cluster.name })
       : t('instances.addTitle');
 
+  // The instance's own, asked with the first server of a new cluster: it is
+  // that server's.
+  const adminUrlField = (
+    <TextInput
+      label={t('instances.fieldAdminUrl')}
+      description={
+        founding ? t('instances.firstNodeAdminUrlHint') : t('instances.fieldAdminUrlHint')
+      }
+      // An address, not a sentence: the placeholders on this form show
+      // APISIX's own default ports, and a translator cannot improve one
+      // without pointing the operator somewhere else (the Users page keeps
+      // "johndoe" for the same reason).
+      /* eslint-disable-next-line i18next/no-literal-string */
+      placeholder="http://localhost:9180"
+      required
+      value={formData.admin_api_url}
+      error={adminUrlError}
+      onChange={(e) => {
+        setAdminUrlError(null);
+        setFormData({ ...formData, admin_api_url: e.target.value });
+      }}
+    />
+  );
+
   const serverFields = (
     <>
       <TextInput
@@ -354,16 +383,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         error={serverErrors.name}
         onChange={(e) => editServer({ name: e.target.value })}
       />
-      <TextInput
-        label={t('nodes.form.controlApiUrl')}
-        description={t('instances.firstNodeControlUrlHint')}
-        /* eslint-disable-next-line i18next/no-literal-string -- an address, as below */
-        placeholder="http://localhost:9090"
-        required
-        value={server.control_api_url}
-        error={serverErrors.control_api_url}
-        onChange={(e) => editServer({ control_api_url: e.target.value })}
-      />
+      {founding && adminUrlField}
       {joining && (
         <TextInput
           label={t('nodes.form.adminApiUrl')}
@@ -376,8 +396,16 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         />
       )}
       <TextInput
-        // The instance has a field of that name too, on the form that makes a
-        // cluster: this one is in a group of its own there.
+        label={t('nodes.form.controlApiUrl')}
+        description={t('instances.firstNodeControlUrlHint')}
+        /* eslint-disable-next-line i18next/no-literal-string -- an address, as below */
+        placeholder="http://localhost:9090"
+        required
+        value={server.control_api_url}
+        error={serverErrors.control_api_url}
+        onChange={(e) => editServer({ control_api_url: e.target.value })}
+      />
+      <TextInput
         label={t('nodes.form.gatewayUrl')}
         description={t('instances.firstNodeGatewayUrlHint')}
         /* eslint-disable-next-line i18next/no-literal-string -- an address, as below */
@@ -393,6 +421,17 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
       )}
     </>
   );
+
+  // One key for all the servers of a standard cluster. The data planes of a
+  // decoupled one have no Admin API, so no key.
+  const adminKeyHint =
+    deployment === 'standardCluster'
+      ? editing
+        ? t('instances.fieldAdminKeyHintEditCluster')
+        : t('instances.fieldAdminKeyHintNewCluster')
+      : editing
+        ? t('instances.fieldAdminKeyHintEdit')
+        : t('instances.fieldAdminKeyHintNew');
 
   const instanceFields = (
     <>
@@ -421,28 +460,10 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
           {findsNodes ? t('instances.decoupledDnsHelp') : t('instances.decoupledHelp')}
         </Alert>
       )}
-      <TextInput
-        label={t('instances.fieldAdminUrl')}
-        description={t('instances.fieldAdminUrlHint')}
-        // An address, not a sentence: the placeholders on this form show
-        // APISIX's own default ports, and a translator cannot improve one
-        // without pointing the operator somewhere else (the Users page keeps
-        // "johndoe" for the same reason).
-        /* eslint-disable-next-line i18next/no-literal-string */
-        placeholder="http://localhost:9180"
-        required
-        value={formData.admin_api_url}
-        error={adminUrlError}
-        onChange={(e) => {
-          setAdminUrlError(null);
-          setFormData({ ...formData, admin_api_url: e.target.value });
-        }}
-      />
+      {!founding && adminUrlField}
       <TextInput
         label={t('instances.fieldAdminKey')}
-        description={
-          editing ? t('instances.fieldAdminKeyHintEdit') : t('instances.fieldAdminKeyHintNew')
-        }
+        description={adminKeyHint}
         placeholder={t('instances.fieldAdminKeyPlaceholder')}
         required={!editing}
         type="password"
@@ -455,7 +476,13 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         onChange={(e) => setFormData({ ...formData, admin_key: e.target.value })}
       />
       <TextInput
-        label={t('instances.fieldGatewayUrl')}
+        // A cluster's is its load balancer's: each of its nodes has a Gateway
+        // URL of its own.
+        label={
+          deployment === 'standard'
+            ? t('instances.fieldGatewayUrl')
+            : t('instances.fieldLoadBalancerUrl')
+        }
         // eslint-disable-next-line local/readable-key -- spelled in GATEWAY_URL_HINTS, above
         description={t(GATEWAY_URL_HINTS[deployment])}
         /* eslint-disable-next-line i18next/no-literal-string */
@@ -563,6 +590,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
               onChange={(value) => {
                 // Required of a standard instance alone.
                 setGatewayUrlError(null);
+                setAdminUrlError(null);
                 setDeployment((value ?? 'standard') as Deployment);
               }}
             />

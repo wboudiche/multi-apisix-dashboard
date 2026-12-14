@@ -107,13 +107,17 @@ describe('InstanceFormModal', () => {
     );
   });
 
-  const foundCluster = ({ name = 'gw1', controlApiUrl = 'http://gw1:9090' } = {}) => {
+  const foundCluster = ({
+    name = 'gw1',
+    adminApiUrl = 'http://gw1:9180',
+    controlApiUrl = 'http://gw1:9090',
+  } = {}) => {
     show();
     pick('instances.fieldType', 'instances.typeStandardCluster');
     type('instances.fieldName', 'prod');
-    type('instances.fieldAdminUrl', 'http://gw1:9180');
     const first = screen.getByRole('group', { name: 'instances.firstNode' });
     type('instances.nodeName', name, first);
+    type('instances.fieldAdminUrl', adminApiUrl, first);
     type('nodes.form.controlApiUrl', controlApiUrl, first);
     press('instances.createInstance');
   };
@@ -132,12 +136,12 @@ describe('InstanceFormModal', () => {
 
     // A control plane serves no traffic: its Control API is not asked.
     pick('instances.fieldType', 'instances.typeDecoupled');
-    described('instances.fieldGatewayUrl', 'instances.gatewayUrlHint.decoupled');
+    described('instances.fieldLoadBalancerUrl', 'instances.gatewayUrlHint.decoupled');
     expect(screen.queryByRole('textbox', { name: /^instances\.fieldControlUrl\b/ })).toBeNull();
 
     // Its Control API is its first server's, asked with that server.
     pick('instances.fieldType', 'instances.typeStandardCluster');
-    described('instances.fieldGatewayUrl', 'instances.gatewayUrlHint.standardCluster');
+    described('instances.fieldLoadBalancerUrl', 'instances.gatewayUrlHint.standardCluster');
     expect(screen.queryByRole('textbox', { name: 'instances.fieldControlUrl' })).toBeNull();
     const first = screen.getByRole('group', { name: 'instances.firstNode' });
     expect(first).toHaveTextContent('instances.firstNodeControlUrlHint');
@@ -173,14 +177,44 @@ describe('InstanceFormModal', () => {
 
   it('leaves a cluster free to go without one', () => {
     show();
+    const loadBalancer = () =>
+      screen.getByRole('textbox', { name: /^instances\.fieldLoadBalancerUrl\b/ });
     pick('instances.fieldType', 'instances.typeStandardCluster');
-    expect(
-      screen.getByRole('textbox', { name: /^instances\.fieldGatewayUrl\b/ })
-    ).not.toBeRequired();
+    expect(loadBalancer()).not.toBeRequired();
     pick('instances.fieldType', 'instances.typeDecoupled');
-    expect(
-      screen.getByRole('textbox', { name: /^instances\.fieldGatewayUrl\b/ })
-    ).not.toBeRequired();
+    expect(loadBalancer()).not.toBeRequired();
+  });
+
+  it('asks the Admin API of a new cluster with its first server, once', () => {
+    show();
+    const adminUrls = () => screen.getAllByRole('textbox', { name: /fieldAdminUrl\b/ });
+    const first = () => screen.queryByRole('group', { name: 'instances.firstNode' });
+    type('instances.fieldAdminUrl', 'http://gw1:9180');
+
+    pick('instances.fieldType', 'instances.typeStandardCluster');
+    expect(adminUrls()).toHaveLength(1);
+    expect(first()).toContainElement(adminUrls()[0]);
+    // What was typed before the mode was changed is kept.
+    expect(adminUrls()[0]).toHaveValue('http://gw1:9180');
+
+    // Found by DNS, it has no first server to ask it with.
+    pick('instances.fieldNodes', 'instances.nodesByDns');
+    expect(first()).toBeNull();
+    expect(adminUrls()).toHaveLength(1);
+  });
+
+  it('says the admin key is the same for all the servers of a standard cluster only', () => {
+    show();
+    expect(screen.getByText('instances.fieldAdminKeyHintNew')).toBeInTheDocument();
+    pick('instances.fieldType', 'instances.typeStandardCluster');
+    expect(screen.getByText('instances.fieldAdminKeyHintNewCluster')).toBeInTheDocument();
+    // Data planes have no Admin API.
+    pick('instances.fieldType', 'instances.typeDecoupled');
+    expect(screen.getByText('instances.fieldAdminKeyHintNew')).toBeInTheDocument();
+    cleanup();
+
+    show({ editing: cluster });
+    expect(screen.getByText('instances.fieldAdminKeyHintEditCluster')).toBeInTheDocument();
   });
 
   it('keeps no Control API for a control plane, which is not asked one', async () => {
@@ -200,6 +234,17 @@ describe('InstanceFormModal', () => {
     foundCluster({ name: '', controlApiUrl: 'gw1:9090' });
 
     expect(screen.getByText('form.error.required')).toBeInTheDocument();
+    expect(screen.getByText('form.error.invalidUrl')).toBeInTheDocument();
+    expect(createInstance).not.toHaveBeenCalled();
+  });
+
+  it('asks for the Admin API of the first server before sending anything', () => {
+    foundCluster({ adminApiUrl: '' });
+
+    expect(screen.getByText('form.error.required')).toBeInTheDocument();
+    expect(createInstance).not.toHaveBeenCalled();
+    type('instances.fieldAdminUrl', 'gw1:9180');
+    press('instances.createInstance');
     expect(screen.getByText('form.error.invalidUrl')).toBeInTheDocument();
     expect(createInstance).not.toHaveBeenCalled();
   });
