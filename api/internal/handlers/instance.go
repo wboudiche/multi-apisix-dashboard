@@ -105,12 +105,12 @@ type UpdateInstanceRequest struct {
 	Description string `json:"description"`
 	AdminAPIURL string `json:"admin_api_url"`
 	AdminKey    string `json:"admin_key"`
-	GatewayURL  string `json:"gateway_url"`
-	// A pointer for the same reason is_active is one, and for one more: a
-	// gateway can stop exposing its control API, so an empty address has to
-	// mean "remove the one held" rather than "say nothing about it". The
-	// fields above cannot be cleared at all, which is a wart this one does not
-	// copy (#281).
+	// Pointers for the same reason is_active is one, and for one more: a
+	// gateway can stop exposing its control API, and a cluster lose its load
+	// balancer, so an empty address has to mean "remove the one held" rather
+	// than "say nothing about it". The fields above cannot be cleared at all,
+	// which is a wart these do not copy (#281).
+	GatewayURL    *string `json:"gateway_url"`
 	ControlAPIURL *string `json:"control_api_url"`
 	// A pointer so that omitting is_active leaves the stored value alone,
 	// consistent with every other field in UpdateInstance. As a plain bool an
@@ -186,14 +186,14 @@ func nodeSourceFor(instanceType, asked string) (string, error) {
 	return "", errors.New("node_source must be none, static or dns")
 }
 
-// applyControlAPIURL writes an update's control API address onto an instance:
-// the address when one is given, nothing when the field is absent, and an
-// empty address - the gateway stopped exposing it - when it is given empty.
-func applyControlAPIURL(instance *models.Instance, update *string) {
+// applyAddress writes an update's optional address over the one held: the
+// address when one is given, nothing when the field is absent, and an empty
+// address - there is none any more - when it is given empty.
+func applyAddress(held, update *string) {
 	if update == nil {
 		return
 	}
-	instance.ControlAPIURL = *update
+	*held = *update
 }
 
 type SetUserInstanceRoleRequest struct {
@@ -571,10 +571,8 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 	if req.AdminKey != "" {
 		instance.AdminKey = req.AdminKey
 	}
-	if req.GatewayURL != "" {
-		instance.GatewayURL = req.GatewayURL
-	}
-	applyControlAPIURL(instance, req.ControlAPIURL)
+	applyAddress(&instance.GatewayURL, req.GatewayURL)
+	applyAddress(&instance.ControlAPIURL, req.ControlAPIURL)
 	if req.IsActive != nil {
 		instance.IsActive = *req.IsActive
 	}
