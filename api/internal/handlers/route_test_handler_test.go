@@ -748,6 +748,45 @@ func TestRouteTest_AllNodes_NoEnabledNodes(t *testing.T) {
 	}
 }
 
+// TestRouteTest_AllNodes_ListsNodesWithoutGateway — spec v3.0 §7, rule 5: an
+// enabled node that cannot be tested is said to be skipped, not left out.
+func TestRouteTest_AllNodes_ListsNodesWithoutGateway(t *testing.T) {
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer gateway.Close()
+	handler := newTestHandler(
+		&mockOwnerReader{},
+		&mockNodeReader{
+			nodesList: map[string][]*models.Node{
+				"instance1": {
+					{ID: "node1", InstanceID: "instance1", Name: "Node 1", Enabled: true},
+					{ID: "node2", InstanceID: "instance1", Name: "Node 2", Enabled: true, GatewayURL: gateway.URL},
+					{ID: "node3", InstanceID: "instance1", Name: "Node 3", Enabled: false},
+				},
+			},
+		},
+		&mockConfigReader{},
+	)
+
+	results := handler.testRouteOnAllNodes(context.Background(), &models.Instance{ID: "instance1"}, &TestRouteRequest{
+		RouteID: "route1",
+		Method:  "GET",
+		Path:    "/test",
+		Target:  &models.RouteTestTarget{Type: "all_nodes"},
+	}, mustParsePath("/test"))
+
+	if len(results) != 2 {
+		t.Fatalf("expected the 2 enabled nodes, got %+v", results)
+	}
+	if results[0].NodeID != "node2" || results[0].Status != http.StatusOK || results[0].SkippedReason != "" {
+		t.Errorf("expected node2 to be tested, got %+v", results[0])
+	}
+	if results[1].Target != "node" || results[1].NodeName != "Node 1" || results[1].SkippedReason != models.ErrorCodeNoGatewayURL {
+		t.Errorf("expected node1 to be skipped for want of a gateway_url, got %+v", results[1])
+	}
+}
+
 // TestRouteTest_Headers tests that custom headers are passed through
 func TestRouteTest_Headers(t *testing.T) {
 	var receivedHeaders http.Header

@@ -135,6 +135,15 @@ describe('RouteTestResults', () => {
     },
   ];
 
+  it('a node that was not tested is no divergence, and has no duration', () => {
+    const { container } = render(
+      <RouteTestResults results={[mockResults[0], ...skippedFor('no_gateway_url')]} />
+    );
+    expect(screen.queryByTestId('divergence-alert')).toBeNull();
+    const cells = container.querySelectorAll('tbody tr')[1].querySelectorAll('td');
+    expect(cells[3].textContent).toBe('—');
+  });
+
   it('skipped item says why in words, not the code it came as', () => {
     for (const [code, key] of [
       ['no_gateway_url', 'form.routeTest.results.skippedNoGateway'],
