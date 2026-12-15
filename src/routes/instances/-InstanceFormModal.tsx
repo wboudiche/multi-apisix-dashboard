@@ -281,21 +281,8 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         setUrlConflict({ name: conflict.conflicting_instance ?? '', ...confirmed });
         return;
       case INSTANCE_CONFLICT.hasNodes:
-        // They can be dropped from here, unless a control plane is to become a
-        // gateway: its data planes are deleted where they were declared.
-        if (
-          editing &&
-          (editing.type !== 'decoupled' || deployment === 'decoupled') &&
-          !confirmed.dropNodes
-        ) {
-          setDroppingNodes(confirmed);
-          return;
-        }
-        notifications.show({
-          title: t('instances.errorTitle'),
-          message: t('instances.hasNodesError'),
-          color: 'red',
-        });
+        // Its nodes are to be found by DNS: those entered by hand go.
+        setDroppingNodes(confirmed);
         return;
       default:
         notifications.show({
@@ -657,7 +644,11 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
           {!created && (
             <Select
               label={t('instances.fieldType')}
-              description={t('instances.fieldTypeHint')}
+              description={
+                editing ? t('instances.fieldTypeHintEdit') : t('instances.fieldTypeHint')
+              }
+              // What an instance is stays what it was added as.
+              disabled={!!editing}
               allowDeselect={false}
               data={[
                 { value: 'standard', label: t('instances.typeStandard') },
@@ -735,7 +726,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
       >
         <Stack gap="md">
           <Text size="sm">
-            {findsNodes ? t('instances.dropNodesDnsBody') : t('instances.dropNodesBody')}
+            {t('instances.dropNodesDnsBody')}
           </Text>
           <Group justify="flex-end">
             <Button variant="subtle" color="gray" onClick={() => setDroppingNodes(null)}>

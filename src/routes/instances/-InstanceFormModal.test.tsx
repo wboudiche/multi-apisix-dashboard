@@ -245,9 +245,7 @@ describe('InstanceFormModal', () => {
   });
 
   it('leaves alone the Control API of a control plane, which is not asked one', async () => {
-    const editing = { ...cluster, control_api_url: 'http://gw1:9090' };
-    show({ editing });
-    pick('instances.fieldType', 'instances.typeDecoupled');
+    show({ editing: { ...cluster, type: 'decoupled', control_api_url: 'http://gw1:9090' } });
     expect(screen.queryByRole('textbox', { name: /^instances\.fieldControlUrl\b/ })).toBeNull();
     press('form.btn.saveChanges');
 
@@ -256,14 +254,26 @@ describe('InstanceFormModal', () => {
     expect(sent.type).toBe('decoupled');
     // Absent, the backend keeps the address; empty, it removes it.
     expect(JSON.parse(JSON.stringify(sent))).not.toHaveProperty('control_api_url');
+  });
+
+  it.each([
+    ['standard', 'none', 'instances.typeStandard'],
+    ['standard', 'static', 'instances.typeStandardCluster'],
+    ['decoupled', 'static', 'instances.typeDecoupled'],
+  ] as const)('does not change what a %s instance (%s) is', async (typ, node_source, label) => {
+    show({ editing: { ...cluster, type: typ, node_source } });
+    const mode = screen.getByRole('textbox', { name: 'instances.fieldType' });
+    expect(mode).toBeDisabled();
+    expect(mode).toHaveValue(label);
+    expect(screen.getByText('instances.fieldTypeHintEdit')).toBeInTheDocument();
+    press('form.btn.saveChanges');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(updateInstance.mock.calls[0][1]).toMatchObject({ type: typ, node_source });
     cleanup();
 
-    // Back to a gateway, it is there again.
-    show({ editing: { ...editing, type: 'decoupled' } });
-    pick('instances.fieldType', 'instances.typeStandard');
-    expect(screen.getByRole('textbox', { name: /^instances\.fieldControlUrl\b/ })).toHaveValue(
-      'http://gw1:9090'
-    );
+    show();
+    expect(screen.getByRole('textbox', { name: 'instances.fieldType' })).toBeEnabled();
   });
 
   it('asks for what the first server needs before sending anything', () => {
@@ -415,25 +425,6 @@ describe('InstanceFormModal', () => {
     expect(screen.getByRole('button', { name: 'instances.createInstance' })).toBeInTheDocument();
   });
 
-  it('drops the nodes of a cluster only once that is confirmed', async () => {
-    updateInstance.mockRejectedValueOnce(conflict({ code: 'instance_has_nodes' }));
-    show({ editing: cluster });
-    pick('instances.fieldType', 'instances.typeStandard');
-    press('form.btn.saveChanges');
-
-    await screen.findByText('instances.dropNodesBody');
-    expect(updateInstance.mock.calls[0][1]).not.toHaveProperty('drop_static_nodes');
-    press('instances.dropNodesConfirm');
-
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(updateInstance).toHaveBeenLastCalledWith(
-      'c1',
-      expect.objectContaining({ node_source: 'none', drop_static_nodes: true }),
-      // Going on past an address in use was not asked, so not confirmed.
-      false
-    );
-  });
-
   it('keeps one confirmation when it asks for the other', async () => {
     updateInstance
       .mockRejectedValueOnce(conflict({ code: 'instance_has_nodes' }))
@@ -441,9 +432,10 @@ describe('InstanceFormModal', () => {
         conflict({ code: 'duplicate_admin_api_url', conflicting_instance: 'other' })
       );
     show({ editing: cluster });
-    pick('instances.fieldType', 'instances.typeStandard');
+    pick('instances.fieldNodes', 'instances.nodesByDns');
+    type('instances.nodeDns', 'gw.test:9090');
     press('form.btn.saveChanges');
-    await screen.findByText('instances.dropNodesBody');
+    await screen.findByText('instances.dropNodesDnsBody');
     press('instances.dropNodesConfirm');
     await screen.findByText('instances.duplicateUrlBody');
     press('instances.saveAnyway');
@@ -544,6 +536,7 @@ describe('InstanceFormModal', () => {
         press('form.btn.saveChanges');
 
         await screen.findByText('instances.dropNodesDnsBody');
+        expect(updateInstance.mock.calls[0][1]).not.toHaveProperty('drop_static_nodes');
         press('instances.dropNodesConfirm');
         await waitFor(() => expect(onClose).toHaveBeenCalled());
         expect(updateInstance).toHaveBeenLastCalledWith(
@@ -553,16 +546,6 @@ describe('InstanceFormModal', () => {
         );
       }
     );
-
-    it('does not offer to drop data planes to make their control plane a gateway', async () => {
-      updateInstance.mockRejectedValue(conflict({ code: 'instance_has_nodes' }));
-      show({ editing: { ...cluster, type: 'decoupled' } });
-      pick('instances.fieldType', 'instances.typeStandard');
-      press('form.btn.saveChanges');
-
-      await waitFor(() => expect(updateInstance).toHaveBeenCalled());
-      expect(screen.queryByText(/dropNodes/)).toBeNull();
-    });
 
     const answer = { nodes: [], left_out: 0, problem: '', detail: '' };
     const up = (address: string) => ({ address, reachable: true });

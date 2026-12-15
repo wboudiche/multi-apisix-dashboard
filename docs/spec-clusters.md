@@ -91,7 +91,7 @@ Aucune adresse de trafic n'est obligatoire, comme dans la spec du ticket #476 : 
 
 Le formulaire vérifie ce qu'il marque obligatoire (nom, Admin API URL, Admin Key à l'ajout) et montre d'un coup tout ce qui manque.
 
-Pour un cluster découplé, le champ Control API URL n'est pas montré : l'instance est alors le CP, qui ne sert pas de trafic, et cette adresse n'est jamais lue. Celle déjà enregistrée est gardée, et revient si l'instance redevient standard.
+Pour un cluster découplé, le champ Control API URL n'est pas montré : l'instance est alors le CP, qui ne sert pas de trafic, et cette adresse n'est jamais lue. Celle déjà enregistrée est gardée.
 
 | Choix | Ce qu'il faut saisir | Résultat |
 |---|---|---|
@@ -108,9 +108,8 @@ Si le cluster est créé mais pas son premier serveur (nom refusé, par exemple)
 
 | Action | Règle |
 |---|---|
-| Instance standard → cluster standard | Possible à tout moment, en changeant le type. « Manage nodes » n'est pas proposé sur une instance standard, qui n'a pas de nœuds : en ajouter un en ferait un cluster sans prévenir |
-| Cluster découplé → standard | Refusé tant qu'il a des nœuds, comme aujourd'hui |
-| Serveurs à la main → DNS, ou retour à une instance seule | Supprime du dashboard les serveurs déclarés, après confirmation |
+| Changer le type (Deployment mode) | Impossible dans le formulaire (amendé 2026-12-15) : le champ est grisé, et son aide dit de supprimer l'instance puis de l'ajouter de nouveau. L'API l'accepte toujours ; un cluster découplé → standard y est refusé tant qu'il a des nœuds. « Manage nodes » n'est pas proposé sur une instance standard, qui n'a pas de nœuds : en ajouter un en ferait un cluster sans prévenir |
+| Serveurs à la main → DNS | Supprime du dashboard les serveurs déclarés, après confirmation |
 | Supprimer le serveur dont l'Admin API est celle du cluster | La confirmation prévient qu'il faut en donner une autre au cluster |
 | Mettre dans un cluster une instance déjà enregistrée | Refusé : il faut la supprimer du dashboard, puis l'ajouter au cluster. Ses équipes et ses droits sont à redonner |
 
