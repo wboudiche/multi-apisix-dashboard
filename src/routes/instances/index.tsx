@@ -51,6 +51,7 @@ import {
   nodesFromDNS,
 } from '@/apis/instances';
 import { instancesQueryOptions } from '@/apis/queries';
+import { AddressText } from '@/components/AddressText';
 import { RouteActionIconBtn } from '@/components/Btn';
 import { ConnectivityBadge } from '@/components/ConnectivityBadge';
 import { deploymentLabel } from '@/config/deployment-label';
@@ -388,7 +389,7 @@ const InstancesPage = () => {
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('instances.columnName')}</Table.Th>
-              <Table.Th>{t('instances.columnInstanceType')}</Table.Th>
+              <Table.Th style={{ whiteSpace: 'normal' }}>{t('instances.columnInstanceType')}</Table.Th>
               <Table.Th>{t('instances.columnAdminUrl')}</Table.Th>
               <Table.Th>
                 <Tooltip label={t('instances.enabledHint')}>
@@ -400,7 +401,9 @@ const InstancesPage = () => {
                   <span>{t('instances.columnConnectivity')}</span>
                 </Tooltip>
               </Table.Th>
-              <Table.Th>{t('instances.columnActiveManager')}</Table.Th>
+              {/* On two lines when room runs short: the column holds a switch,
+                  and its title on one line took more room than any cell. */}
+              <Table.Th style={{ whiteSpace: 'normal' }}>{t('instances.columnActiveManager')}</Table.Th>
               <Table.Th className="sticky-actions" style={{ textAlign: 'right' }}>{t('table.actions')}</Table.Th>
             </Table.Tr>
           </Table.Thead>
@@ -449,9 +452,7 @@ const InstancesPage = () => {
                     <Text size="sm">{deploymentLabel(t, instance)}</Text>
                   </Table.Td>
                   <Table.Td>
-                    <Text size="sm" ff="monospace" c="dimmed">
-                      {instance.admin_api_url}
-                    </Text>
+                    <AddressText address={instance.admin_api_url} />
                   </Table.Td>
                   <Table.Td>
                     <Badge
