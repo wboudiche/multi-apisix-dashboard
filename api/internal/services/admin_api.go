@@ -45,7 +45,7 @@ type AdminCall struct {
 	Method string
 	// Path is what follows /apisix/admin, query included: "/routes?page=1".
 	Path string
-	// Header is sent with the request, under the instance's admin key.
+	// Header is sent with the request, under the admin key.
 	Header http.Header
 	// Body is held whole rather than read from a stream, so that a request
 	// can be sent again.
@@ -72,7 +72,9 @@ func adminURLAt(base, path string) string {
 
 // adminTarget is one address an instance can be configured through.
 type adminTarget struct {
-	url    string
+	url string
+	// key is the admin key of that address, sent to no other.
+	key    string
 	client *http.Client
 	// own says it is the instance's own Admin API, not another server's.
 	own bool
@@ -86,7 +88,8 @@ var clusterAdmin atomic.Pointer[ClusterAdmin]
 // through another of its servers when the first does not answer.
 func UseClusterAdmin(a *ClusterAdmin) { clusterAdmin.Store(a) }
 
-// CallAdminAPI sends a request to an instance's Admin API, with its admin key.
+// CallAdminAPI sends a request to an instance's Admin API, with the admin key
+// of the address it goes to.
 // Every call the dashboard makes to one goes through here. The client is the
 // caller's: how long an answer is worth waiting for depends on what it is for.
 //
@@ -110,7 +113,7 @@ func CallAdminAPI(ctx context.Context, client *http.Client, instance *models.Ins
 		if i < len(targets)-1 {
 			connectTimeout = adminConnectTimeout
 		}
-		resp, sent, err := sendAdminCall(ctx, target, instance.AdminKey, call, connectTimeout)
+		resp, sent, err := sendAdminCall(ctx, target, call, connectTimeout)
 		if err != nil && sent && !call.reads() {
 			// Logged rather than returned: it names the server's address.
 			log.Printf("[instance %s] the Admin API at %s did not answer a write: %v", instance.ID, target.url, err)
@@ -144,7 +147,7 @@ func CallAdminAPI(ctx context.Context, client *http.Client, instance *models.Ins
 
 // ownAdminAPI is the instance's own Admin API, called with the caller's client.
 func ownAdminAPI(instance *models.Instance, client *http.Client) adminTarget {
-	return adminTarget{url: instance.AdminAPIURL, client: client, own: true}
+	return adminTarget{url: instance.AdminAPIURL, key: instance.AdminKey, client: client, own: true}
 }
 
 // gatewayFailure is an answer given for a server that is not there, by
@@ -167,7 +170,7 @@ func closeResponse(resp *http.Response) {
 // from the moment there is a connection to send it on, which is a little
 // before its first byte is written. A connection is waited for
 // connectTimeout at most, or as long as the client waits when that is zero.
-func sendAdminCall(ctx context.Context, target adminTarget, adminKey string, call AdminCall, connectTimeout time.Duration) (resp *http.Response, sent bool, err error) {
+func sendAdminCall(ctx context.Context, target adminTarget, call AdminCall, connectTimeout time.Duration) (resp *http.Response, sent bool, err error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer func() {
 		if resp == nil {
@@ -202,8 +205,8 @@ func sendAdminCall(ctx context.Context, target adminTarget, adminKey string, cal
 	if call.Header != nil {
 		req.Header = call.Header.Clone()
 	}
-	if adminKey != "" {
-		req.Header.Set("X-API-Key", adminKey)
+	if target.key != "" {
+		req.Header.Set("X-API-Key", target.key)
 	}
 	resp, err = target.client.Do(req)
 	if err != nil {

@@ -100,11 +100,13 @@
     "fieldAdminUrl": "URL de la API de administración",
     "fieldAdminUrlHint": "La URL donde está accesible la API de administración de APISIX",
     "fieldAdminUrlHintDecoupled": "La API de administración del Control Plane: el panel configura el clúster a través de ella.",
+    "fieldAdminUrlHintCluster": "La URL de la Admin API de uno de los nodos del clúster. El panel usa la clave de administración de ese nodo.",
+    "adminApiNotANode": "Ningún nodo de este clúster tiene esta URL de Admin API. Añade primero el nodo, con su clave de administración.",
     "fieldAdminKey": "Clave de administración",
     "fieldAdminKeyHintEdit": "Déjalo vacío para conservar la clave actual",
-    "fieldAdminKeyHintEditCluster": "Déjalo vacío para conservar la clave actual. Es la misma para todos los nodos del clúster.",
+    "fieldAdminKeyHintEditDns": "Déjalo vacío para conservar la clave actual. Debe ser la misma en todos los pods: cualquiera de ellos puede responder en esta dirección.",
     "fieldAdminKeyHintNew": "La X-API-Key necesaria para la autenticación",
-    "fieldAdminKeyHintNewCluster": "La X-API-Key necesaria para la autenticación. Es la misma para todos los nodos del clúster.",
+    "fieldAdminKeyHintNewDns": "La X-API-Key necesaria para la autenticación. Debe ser la misma en todos los pods: cualquiera de ellos puede responder en esta dirección.",
     "fieldAdminKeyPlaceholder": "Introduce la clave de administración",
     "fieldGatewayUrl": "URL de la pasarela",
     "fieldClusterGatewayUrl": "URL de la pasarela del clúster",
@@ -1742,7 +1744,8 @@
       "enableWarning": "Este nodo se incluirá en la supervisión y verificaciones de salud.",
       "noCredentialsInUrl": "Las URLs con credenciales (user:pass@) no están permitidas",
       "adminApiUrl": "URL de la API de administración",
-      "adminApiUrlHint": "Permite al panel configurar el clúster a través de este servidor cuando otro está caído. Debe aceptar la clave de administración del clúster."
+      "adminApiUrlHint": "Permite al panel configurar el clúster a través de este servidor cuando otro está caído.",
+      "adminKeyHint": "La X-API-Key de la Admin API de este servidor. Cada nodo tiene la suya."
     },
     "drawer": {
       "general": "General",
@@ -1862,7 +1865,7 @@
       "different": "Configuración distinta",
       "upHint": "Responde, y el panel puede configurar el clúster a través de ella.",
       "downHint": "No responde.",
-      "keyRefusedHint": "Rechaza la clave de administración del clúster.",
+      "keyRefusedHint": "Rechaza la clave de administración de este nodo.",
       "notVerifiedHint": "Responde, pero el panel aún no ha podido comprobar que tiene la configuración del clúster. No se usa.",
       "differentHint": "No tiene la configuración del clúster. No se usa: compruebe que este servidor usa el mismo etcd."
     },

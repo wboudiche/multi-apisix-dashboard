@@ -41,6 +41,12 @@ const (
 	duplicateAdminAPIURLCode    = "duplicate_admin_api_url"
 	instanceHasDependenciesCode = "instance_has_dependencies"
 	instanceHasNodesCode        = "instance_has_nodes"
+	// adminAPINotANodeCode: the Admin API given to a cluster is none of its
+	// nodes', so its key is not known.
+	adminAPINotANodeCode = "admin_api_not_a_node"
+	// adminKeyOfNodeCode: a key was given to a cluster whose Admin API is a
+	// node's, which has its own.
+	adminKeyOfNodeCode = "admin_key_of_node"
 )
 
 type InstanceHandler struct {
@@ -564,6 +570,10 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		return
 	}
 
+	if instance.HasDeclaredServers() && h.refusesClusterKey(c, instance, req.AdminKey, urlChanged) {
+		return
+	}
+
 	// Read on the instance as it is to be saved: what it may not share depends
 	// on its deployment.
 	if (urlChanged || (instance.HasDeclaredServers() && !hadServers)) && h.refusesAdminAPI(c, instance) {
@@ -604,6 +614,36 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 	h.resolveDeployment(c.Request.Context(), instance)
 	instance.AdminKey = ""
 	c.JSON(http.StatusOK, InstanceResponse{Instance: instance, ConnectionWarning: warning})
+}
+
+// refusesClusterKey gives a cluster of servers entered by hand the key of its own
+// Admin API, which is the key of the server that has it: the cluster has none of
+// its own (clusters spec §4.1). It refuses another key for that server, and an
+// address that is no server's when its key is not given: the key held is another
+// address's. It reports whether it answered.
+func (h *InstanceHandler) refusesClusterKey(c *gin.Context, instance *models.Instance, givenKey string, urlChanged bool) bool {
+	server, err := h.nodeService.ServerWithAdminAPI(c.Request.Context(), instance.ID, instance.AdminAPIURL)
+	switch {
+	case err != nil:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return true
+	case server == nil && urlChanged && givenKey == "":
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "this Admin API is not one of the cluster's nodes'",
+			"code":  adminAPINotANodeCode,
+		})
+		return true
+	case server == nil || server.AdminKey == "":
+		return false
+	case givenKey != "" && givenKey != server.AdminKey:
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "this Admin API is node " + server.Name + "'s: change the key on that node",
+			"code":  adminKeyOfNodeCode,
+		})
+		return true
+	}
+	instance.AdminKey = server.AdminKey
+	return false
 }
 
 // refusesAdminAPI refuses an instance an Admin API it may not share with

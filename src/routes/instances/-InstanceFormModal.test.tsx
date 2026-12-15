@@ -206,18 +206,42 @@ describe('InstanceFormModal', () => {
     expect(adminUrls()).toHaveLength(1);
   });
 
-  it('says the admin key is the same for all the servers of a standard cluster only', () => {
+  it('asks the admin key of a new cluster with its first server, once', () => {
     show();
+    const keys = () => screen.queryAllByLabelText(/instances\.fieldAdminKey/);
     expect(screen.getByText('instances.fieldAdminKeyHintNew')).toBeInTheDocument();
+
     pick('instances.fieldType', 'instances.typeStandardCluster');
-    expect(screen.getByText('instances.fieldAdminKeyHintNewCluster')).toBeInTheDocument();
+    expect(keys()).toHaveLength(1);
+    expect(screen.getByRole('group', { name: 'instances.firstNode' })).toContainElement(keys()[0]);
+    expect(screen.getByText('nodes.form.adminKeyHint')).toBeInTheDocument();
+
+    // Found by DNS, they are configured through one address: one key.
+    pick('instances.fieldNodes', 'instances.nodesByDns');
+    expect(keys()).toHaveLength(1);
+    expect(screen.getByText('instances.fieldAdminKeyHintNewDns')).toBeInTheDocument();
+
     // Data planes have no Admin API.
     pick('instances.fieldType', 'instances.typeDecoupled');
     expect(screen.getByText('instances.fieldAdminKeyHintNew')).toBeInTheDocument();
-    cleanup();
+  });
 
+  it('asks no key of a cluster whose servers each have theirs', async () => {
+    updateInstance.mockRejectedValueOnce(conflict({ code: 'admin_api_not_a_node' }));
     show({ editing: cluster });
-    expect(screen.getByText('instances.fieldAdminKeyHintEditCluster')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/instances\.fieldAdminKey/)).toBeNull();
+    expect(screen.getByText('instances.fieldAdminUrlHintCluster')).toBeInTheDocument();
+
+    // Typed while the nodes were to be found by DNS, it is not sent unseen.
+    pick('instances.fieldNodes', 'instances.nodesByDns');
+    typeKey('typed-before');
+    pick('instances.fieldNodes', 'instances.nodesByHand');
+    type('instances.fieldAdminUrl', 'http://nowhere:9180');
+    press('form.btn.saveChanges');
+
+    await screen.findByText('instances.adminApiNotANode');
+    expect(updateInstance.mock.calls[0][1].admin_key).toBeUndefined();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('leaves alone the Control API of a control plane, which is not asked one', async () => {
@@ -312,6 +336,7 @@ describe('InstanceFormModal', () => {
       expect.objectContaining({
         name: 'gw1',
         admin_api_url: 'http://gw1:9180',
+        admin_key: 'key',
         gateway_url: 'http://gw1:9080',
       })
     );
@@ -326,7 +351,11 @@ describe('InstanceFormModal', () => {
     });
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    const addresses = { admin_api_url: 'http://gw1:9180', control_api_url: 'http://gw1:9090' };
+    const addresses = {
+      admin_api_url: 'http://gw1:9180',
+      admin_key: 'key',
+      control_api_url: 'http://gw1:9090',
+    };
     expect(createInstance).toHaveBeenCalledWith(expect.objectContaining(addresses), false);
     expect(createNode).toHaveBeenCalledWith('c1', {
       ...addresses,
@@ -361,6 +390,11 @@ describe('InstanceFormModal', () => {
     expect(screen.getByText('form.error.required')).toBeInTheDocument();
     expect(createNode).toHaveBeenCalledOnce();
     type('nodes.form.adminApiUrl', 'http://gw1:9180');
+    typeKey('');
+    press('nodes.addNode');
+    expect(screen.getByText('form.error.required')).toBeInTheDocument();
+    expect(createNode).toHaveBeenCalledOnce();
+    typeKey('key-1');
     press('nodes.addNode');
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -368,7 +402,7 @@ describe('InstanceFormModal', () => {
     expect(createNode).toHaveBeenCalledTimes(2);
     expect(createNode).toHaveBeenLastCalledWith(
       'c1',
-      expect.objectContaining({ admin_api_url: 'http://gw1:9180' })
+      expect.objectContaining({ admin_api_url: 'http://gw1:9180', admin_key: 'key-1' })
     );
   });
 

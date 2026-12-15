@@ -20,7 +20,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { type Instance, instanceApi } from '@/apis/instances';
-import { type Node, nodeApi } from '@/apis/nodes';
+import { type Node, nodeApi, type NodeWithStatus } from '@/apis/nodes';
 
 import { Route } from './index';
 
@@ -40,6 +40,13 @@ vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ isSuperAdmin: 
 
 const listNodes = vi.spyOn(nodeApi, 'list');
 const createNode = vi.spyOn(nodeApi, 'create');
+const updateNode = vi.spyOn(nodeApi, 'update');
+
+// A password has no role to be found by.
+const typeKey = (value: string) =>
+  fireEvent.change(screen.getByLabelText(/instances\.fieldAdminKey/), { target: { value } });
+const submit = () =>
+  fireEvent.submit(screen.getByRole('textbox', { name: /^nodes\.form\.name\b/ }).closest('form')!);
 
 const show = () => {
   const Page = Route.options.component!;
@@ -90,6 +97,7 @@ it('adds a node without the spaces typed around its name and addresses', async (
   type('nodes.form.controlApiUrl', 'http://gw1:9090 ');
   type('nodes.form.adminApiUrl', ' http://gw1:9180');
   type('nodes.form.gatewayUrl', ' ');
+  typeKey('key-1');
   const form = screen.getByRole('textbox', { name: /^nodes\.form\.name\b/ }).closest('form')!;
   fireEvent.submit(form);
   await screen.findByText('form.error.required');
@@ -104,8 +112,54 @@ it('adds a node without the spaces typed around its name and addresses', async (
         name: 'gw1',
         control_api_url: 'http://gw1:9090',
         admin_api_url: 'http://gw1:9180',
+        admin_key: 'key-1',
         gateway_url: '',
       })
     )
   );
+});
+
+it('asks the key of a new node, and keeps the one of a node that has an Admin API', async () => {
+  const node = { id: 'n1', name: 'gw1', enabled: true, control_api_url: 'http://gw1:9090' };
+  listNodes.mockResolvedValue([{ ...node, admin_api_url: 'http://gw1:9180' } as NodeWithStatus]);
+  updateNode.mockResolvedValue(node as Node);
+  show();
+  await screen.findByText('gw1');
+
+  fireEvent.click(screen.getByRole('button', { name: 'nodes.addNode' }));
+  expect(await screen.findByText('nodes.form.adminKeyHint')).toBeInTheDocument();
+  expect(screen.getByLabelText(/instances\.fieldAdminKey/)).toBeRequired();
+  for (const [label, value] of [
+    ['nodes.form.name', 'gw2'],
+    ['nodes.form.controlApiUrl', 'http://gw2:9090'],
+    ['nodes.form.adminApiUrl', 'http://gw2:9180'],
+  ]) {
+    fireEvent.change(screen.getByRole('textbox', { name: new RegExp(`^${label}\\b`) }), {
+      target: { value },
+    });
+  }
+  submit();
+  await screen.findByText('form.error.required');
+  expect(createNode).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'nodes.actionEdit', hidden: true }));
+  expect(await screen.findByText('instances.fieldAdminKeyHintEdit')).toBeInTheDocument();
+  expect(screen.getByLabelText(/instances\.fieldAdminKey/)).not.toBeRequired();
+  submit();
+  await waitFor(() => expect(updateNode).toHaveBeenCalledWith(
+    'c1',
+    'n1',
+    expect.objectContaining({ admin_api_url: 'http://gw1:9180', admin_key: '' })
+  ));
+
+  // The key is that address's: another address needs its own.
+  updateNode.mockClear();
+  fireEvent.click(await screen.findByRole('button', { name: 'nodes.actionEdit', hidden: true }));
+  fireEvent.change(await screen.findByRole('textbox', { name: /^nodes\.form\.adminApiUrl\b/ }), {
+    target: { value: 'http://gw9:9180' },
+  });
+  expect(screen.getByLabelText(/instances\.fieldAdminKey/)).toBeRequired();
+  submit();
+  await screen.findByText('form.error.required');
+  expect(updateNode).not.toHaveBeenCalled();
 });

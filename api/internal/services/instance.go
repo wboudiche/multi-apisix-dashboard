@@ -444,7 +444,7 @@ func (s *InstanceService) TestConnection(ctx context.Context, instance *models.I
 		return fmt.Errorf("admin API URL is empty")
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, _, err := sendAdminCall(ctx, ownAdminAPI(instance, client), instance.AdminKey, AdminCall{Path: adminProbePath}, 0)
+	resp, _, err := sendAdminCall(ctx, ownAdminAPI(instance, client), AdminCall{Path: adminProbePath}, 0)
 	return probeOutcome(resp, err, instance)
 }
 

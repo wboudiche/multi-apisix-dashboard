@@ -139,6 +139,10 @@ function NodesPage() {
   // A server of a standard cluster has an Admin API, a data plane has none.
   const hasAdminApis = instance?.type === 'standard' && !fromDNS;
   const { data: cluster } = useClusterQuery(fromDNS ? instanceId : '');
+  // Never shown: the key of a server that has one is kept when none is typed,
+  // as long as its address is: a key is one address's.
+  const keepsKey = (adminApiUrl = '') =>
+    !!editingNode?.admin_api_url && adminApiUrl.trim() === editingNode.admin_api_url;
 
   const form = useForm<CreateNodeRequest>({
     initialValues: {
@@ -147,6 +151,7 @@ function NodesPage() {
       control_api_url: '',
       gateway_url: '',
       admin_api_url: '',
+      admin_key: '',
       enabled: true,
     },
     transformValues: trimStrings,
@@ -159,6 +164,10 @@ function NodesPage() {
       // server is down. Required by the form only, not by the API.
       admin_api_url: (value) =>
         hasAdminApis && !value?.trim() ? t('form.error.required') : nodeUrlError(t, value),
+      admin_key: (value, values) =>
+        hasAdminApis && !keepsKey(values.admin_api_url) && !value?.trim()
+          ? t('form.error.required')
+          : null,
     },
   });
 
@@ -261,6 +270,7 @@ function NodesPage() {
         control_api_url: node.control_api_url,
         gateway_url: node.gateway_url,
         admin_api_url: node.admin_api_url ?? '',
+        admin_key: '',
         enabled: node.enabled,
       });
     } else {
@@ -300,6 +310,7 @@ function NodesPage() {
     controlApiUrl: form.getInputProps('control_api_url'),
     gatewayUrl: form.getInputProps('gateway_url'),
     adminApiUrl: form.getInputProps('admin_api_url'),
+    adminKey: form.getInputProps('admin_key'),
     enabled: form.getInputProps('enabled', { type: 'checkbox' }),
   };
 
@@ -557,14 +568,31 @@ function NodesPage() {
             />
 
             {hasAdminApis && (
-              <TextInput
-                label={t('nodes.form.adminApiUrl')}
-                /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
-                placeholder="http://node1.example.com:9180"
-                description={t('nodes.form.adminApiUrlHint')}
-                required
-                {...fieldProps.adminApiUrl}
-              />
+              <>
+                <TextInput
+                  label={t('nodes.form.adminApiUrl')}
+                  /* eslint-disable-next-line i18next/no-literal-string -- an example address, not prose */
+                  placeholder="http://node1.example.com:9180"
+                  description={t('nodes.form.adminApiUrlHint')}
+                  required
+                  {...fieldProps.adminApiUrl}
+                />
+                <TextInput
+                  label={t('instances.fieldAdminKey')}
+                  placeholder={t('instances.fieldAdminKeyPlaceholder')}
+                  description={
+                    keepsKey(form.values.admin_api_url)
+                      ? t('instances.fieldAdminKeyHintEdit')
+                      : t('nodes.form.adminKeyHint')
+                  }
+                  required={!keepsKey(form.values.admin_api_url)}
+                  type="password"
+                  // Not the dashboard's own password, which the browser would
+                  // fill in otherwise (as on the instance form).
+                  autoComplete="new-password"
+                  {...fieldProps.adminKey}
+                />
+              </>
             )}
 
             <TextInput

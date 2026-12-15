@@ -98,11 +98,13 @@
     "fieldAdminUrl": "Admin API URL",
     "fieldAdminUrlHint": "The URL where the APISIX Admin API is accessible",
     "fieldAdminUrlHintDecoupled": "The Control Plane's Admin API: the dashboard configures the cluster through it.",
+    "fieldAdminUrlHintCluster": "The Admin API URL of one of the cluster's nodes. The dashboard uses that node's admin key.",
+    "adminApiNotANode": "No node of this cluster has this Admin API URL. Add the node first, with its admin key.",
     "fieldAdminKey": "Admin Key",
     "fieldAdminKeyHintEdit": "Leave empty to keep existing key",
-    "fieldAdminKeyHintEditCluster": "Leave empty to keep existing key. It is the same for all the nodes of the cluster.",
+    "fieldAdminKeyHintEditDns": "Leave empty to keep existing key. It must be the same in all the pods: this address may be answered by any of them.",
     "fieldAdminKeyHintNew": "The X-API-Key required for authentication",
-    "fieldAdminKeyHintNewCluster": "The X-API-Key required for authentication. It is the same for all the nodes of the cluster.",
+    "fieldAdminKeyHintNewDns": "The X-API-Key required for authentication. It must be the same in all the pods: this address may be answered by any of them.",
     "fieldAdminKeyPlaceholder": "Enter admin key",
     "fieldGatewayUrl": "Gateway URL",
     "fieldClusterGatewayUrl": "Cluster gateway URL",
@@ -1740,7 +1742,8 @@
       "enableWarning": "This node will be included in supervision and health checks.",
       "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed",
       "adminApiUrl": "Admin API URL",
-      "adminApiUrlHint": "Lets the dashboard configure the cluster through this server when another one is down. It must accept the cluster's admin key."
+      "adminApiUrlHint": "Lets the dashboard configure the cluster through this server when another one is down.",
+      "adminKeyHint": "The X-API-Key of this server's Admin API. Each node has its own."
     },
     "drawer": {
       "general": "General",
@@ -1860,7 +1863,7 @@
       "different": "Different configuration",
       "upHint": "It answers, and the dashboard can configure the cluster through it.",
       "downHint": "It does not answer.",
-      "keyRefusedHint": "It refuses the cluster's admin key.",
+      "keyRefusedHint": "It refuses this node's admin key.",
       "notVerifiedHint": "It answers, but the dashboard has not been able to check yet that it has the cluster's configuration. It is not used.",
       "differentHint": "It does not have the cluster's configuration. It is not used: check that this server uses the same etcd."
     },

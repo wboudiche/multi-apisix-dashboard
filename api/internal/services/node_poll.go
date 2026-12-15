@@ -339,7 +339,7 @@ func (p *NodePoller) runPollCycle(ctx context.Context, instanceID string) {
 			if !slices.ContainsFunc(nodes, func(n *models.Node) bool {
 				return n.Enabled && sameAdminAPI(n.AdminAPIURL, instance.AdminAPIURL)
 			}) {
-				p.admin.check(ctx, instance, instance.AdminAPIURL)
+				p.admin.check(ctx, instance, nil)
 			}
 		})
 	}
@@ -401,7 +401,7 @@ func (p *NodePoller) clusterOf(ctx context.Context, instanceID string) *models.I
 func (p *NodePoller) probeAdminAPI(ctx context.Context, instance *models.Instance, node *models.Node) {
 	state := models.AdminAPIStateNotConfigured
 	if node.AdminAPIURL != "" {
-		state = p.admin.check(ctx, instance, node.AdminAPIURL)
+		state = p.admin.check(ctx, instance, node)
 	}
 	if state == models.AdminAPIStateUp {
 		state = p.usableState(instance, node, node.AdminAPIVerified())
@@ -431,7 +431,7 @@ func (p *NodePoller) verifyAdminAPI(ctx context.Context, instance *models.Instan
 	}
 	key := instance.ID + "/" + node.ID
 	verified := node.AdminAPIVerified()
-	switch p.admin.compareOnce(ctx, instance, node.AdminAPIURL, own) {
+	switch p.admin.compareOnce(ctx, instance, node, own) {
 	case ConfigUnknown:
 		return
 	case ConfigSame:
@@ -796,7 +796,7 @@ func (p *NodePoller) verifyAdminAPIs(ctx context.Context, instance *models.Insta
 	}) {
 		return
 	}
-	own, err := p.admin.readLists(ctx, instance, instance.AdminAPIURL)
+	own, err := p.admin.readLists(ctx, instance, nil)
 	if err != nil {
 		return
 	}

@@ -80,6 +80,7 @@ type Server = {
   name: string;
   control_api_url: string;
   admin_api_url: string;
+  admin_key: string;
   gateway_url: string;
 };
 
@@ -122,6 +123,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     name: '',
     control_api_url: '',
     admin_api_url: '',
+    admin_key: '',
     gateway_url: '',
   });
   const [byDNS, setByDNS] = useState(nodesFromDNS(editing));
@@ -150,6 +152,9 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   const hasNodes = deployment !== 'standard' && !joining;
   const findsNodes = hasNodes && byDNS;
   const founding = inCluster && !joining && !findsNodes;
+  // A cluster of servers entered by hand has no key of its own: each server
+  // has one, entered with it, and the cluster's Admin API is one server's.
+  const keysOnNodes = !!editing && deployment === 'standardCluster' && !byDNS;
 
   const editServer = (change: Partial<Server>) => {
     setServer((s) => ({ ...s, ...change }));
@@ -188,6 +193,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
       admin_api_url: joining
         ? (required(server.admin_api_url) ?? nodeUrlError(t, server.admin_api_url) ?? undefined)
         : undefined,
+      admin_key: joining ? (required(server.admin_key) ?? undefined) : undefined,
       gateway_url: nodeUrlError(t, server.gateway_url) ?? undefined,
     };
     setServerErrors(errors);
@@ -221,12 +227,19 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     );
 
   /** Adds the server, and answers whether it was. The form stays on it when not. */
-  const addServer = async (to: Instance, adminApiUrl: string): Promise<boolean> => {
+  const addServer = async (
+    to: Instance,
+    adminApi: Pick<Server, 'admin_api_url' | 'admin_key'>
+  ): Promise<boolean> => {
     setServerRefusal(null);
     try {
       const saved = await nodeApi.create(
         to.id,
-        trimStrings({ ...server, admin_api_url: adminApiUrl })
+        trimStrings({
+          ...server,
+          admin_api_url: adminApi.admin_api_url,
+          admin_key: adminApi.admin_key,
+        })
       );
       notifySaved(t('nodes.createSuccess'), saved.connection_warning);
       return true;
@@ -260,6 +273,9 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         setAdminUrlError(
           t('nodes.conflicts.adminApiInUse', { name: conflict.conflicting_instance })
         );
+        return;
+      case INSTANCE_CONFLICT.adminApiNotANode:
+        setAdminUrlError(t('instances.adminApiNotANode'));
         return;
       case INSTANCE_CONFLICT.duplicateAdminAPIURL:
         setUrlConflict({ name: conflict.conflicting_instance ?? '', ...confirmed });
@@ -306,6 +322,9 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
       // Not asked of a control plane, so not sent: the address held is kept,
       // for when the instance becomes a gateway again.
       ...(deployment === 'decoupled' && { control_api_url: undefined }),
+      // Not shown, so not sent, whatever was typed while the nodes were to be
+      // found by DNS.
+      ...(keysOnNodes && { admin_key: undefined }),
     };
     try {
       return editing
@@ -334,7 +353,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     setDroppingNodes(null);
     try {
       if (joining) {
-        if (!(await addServer(cluster, server.admin_api_url))) return;
+        if (!(await addServer(cluster, server))) return;
       } else {
         const saved = await saveInstance({ force, dropNodes });
         if (!saved) return;
@@ -343,8 +362,8 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
           saved.connection_warning
         );
         if (founding) {
-          // The cluster's Admin API is its first server's.
-          if (!(await addServer(saved, formData.admin_api_url))) {
+          // The cluster's Admin API is its first server's, and so is its key.
+          if (!(await addServer(saved, formData))) {
             editServerAfterCluster(saved);
             return;
           }
@@ -360,7 +379,11 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   /** The cluster is there and its server is not: what is left is the server. */
   const editServerAfterCluster = (saved: Instance) => {
     setCreated(saved);
-    setServer((s) => ({ ...s, admin_api_url: formData.admin_api_url }));
+    setServer((s) => ({
+      ...s,
+      admin_api_url: formData.admin_api_url,
+      admin_key: formData.admin_key,
+    }));
     onSaved();
   };
 
@@ -380,7 +403,9 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
           ? t('instances.firstNodeAdminUrlHint')
           : deployment === 'decoupled'
             ? t('instances.fieldAdminUrlHintDecoupled')
-            : t('instances.fieldAdminUrlHint')
+            : keysOnNodes
+              ? t('instances.fieldAdminUrlHintCluster')
+              : t('instances.fieldAdminUrlHint')
       }
       // An address, not a sentence: the placeholders on this form show
       // APISIX's own default ports, and a translator cannot improve one
@@ -398,6 +423,36 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     />
   );
 
+  /** An Admin API's key, asked beside its address. */
+  const adminKeyField = (
+    hint: string,
+    value: string,
+    error: string | null | undefined,
+    onChange: (key: string) => void
+  ) => (
+    <TextInput
+      label={t('instances.fieldAdminKey')}
+      description={hint}
+      placeholder={t('instances.fieldAdminKeyPlaceholder')}
+      required={!editing}
+      type="password"
+      // Not the dashboard's own password: without this the browser takes
+      // the form for a login and fills this with the password it saved,
+      // and the Admin API URL above with the user name. On an edit, saving
+      // would then replace the gateway's key.
+      autoComplete="new-password"
+      value={value}
+      error={error}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+
+  const ownKeyField = (hint: string) =>
+    adminKeyField(hint, formData.admin_key, adminKeyError, (admin_key) => {
+      setAdminKeyError(null);
+      setFormData({ ...formData, admin_key });
+    });
+
   const serverFields = (
     <>
       <TextInput
@@ -408,18 +463,31 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         error={serverErrors.name}
         onChange={(e) => editServer({ name: e.target.value })}
       />
-      {founding && adminUrlField}
+      {founding && (
+        <>
+          {adminUrlField}
+          {ownKeyField(t('nodes.form.adminKeyHint'))}
+        </>
+      )}
       {joining && (
-        <TextInput
-          label={t('nodes.form.adminApiUrl')}
-          description={t('nodes.form.adminApiUrlHint')}
-          /* eslint-disable-next-line i18next/no-literal-string -- an address, as below */
-          placeholder="http://localhost:9180"
-          required
-          value={server.admin_api_url}
-          error={serverErrors.admin_api_url}
-          onChange={(e) => editServer({ admin_api_url: e.target.value })}
-        />
+        <>
+          <TextInput
+            label={t('nodes.form.adminApiUrl')}
+            description={t('nodes.form.adminApiUrlHint')}
+            /* eslint-disable-next-line i18next/no-literal-string -- an address, as below */
+            placeholder="http://localhost:9180"
+            required
+            value={server.admin_api_url}
+            error={serverErrors.admin_api_url}
+            onChange={(e) => editServer({ admin_api_url: e.target.value })}
+          />
+          {adminKeyField(
+            t('nodes.form.adminKeyHint'),
+            server.admin_key,
+            serverErrors.admin_key,
+            (admin_key) => editServer({ admin_key })
+          )}
+        </>
       )}
       <TextInput
         label={t('nodes.form.controlApiUrl')}
@@ -448,13 +516,14 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     </>
   );
 
-  // One key for all the servers of a standard cluster. The data planes of a
-  // decoupled one have no Admin API, so no key.
+  // Found by DNS, the servers of a standard cluster are configured through one
+  // address, which any of them may answer: they have one key. The data planes
+  // of a decoupled one have no Admin API, so no key.
   const adminKeyHint =
     deployment === 'standardCluster'
       ? editing
-        ? t('instances.fieldAdminKeyHintEditCluster')
-        : t('instances.fieldAdminKeyHintNewCluster')
+        ? t('instances.fieldAdminKeyHintEditDns')
+        : t('instances.fieldAdminKeyHintNewDns')
       : editing
         ? t('instances.fieldAdminKeyHintEdit')
         : t('instances.fieldAdminKeyHintNew');
@@ -487,24 +556,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         </Alert>
       )}
       {!founding && adminUrlField}
-      <TextInput
-        label={t('instances.fieldAdminKey')}
-        description={adminKeyHint}
-        placeholder={t('instances.fieldAdminKeyPlaceholder')}
-        required={!editing}
-        type="password"
-        // Not the dashboard's own password: without this the browser takes
-        // the form for a login and fills this with the password it saved,
-        // and the Admin API URL above with the user name. On an edit, saving
-        // would then replace the gateway's key.
-        autoComplete="new-password"
-        value={formData.admin_key}
-        error={adminKeyError}
-        onChange={(e) => {
-          setAdminKeyError(null);
-          setFormData({ ...formData, admin_key: e.target.value });
-        }}
-      />
+      {!founding && !keysOnNodes && ownKeyField(adminKeyHint)}
       <TextInput
         // A cluster's is the one its clients use: each of its nodes has a Gateway
         // URL of its own.

@@ -602,7 +602,7 @@ func TestNewNodeHandler_TestsWithinProbeCeiling(t *testing.T) {
 func TestNodeHandler_TrimsWhatWasTyped(t *testing.T) {
 	h := newNodeTestHandler(t, 50)
 	created := callNode(t, h, http.MethodPost, "/instances/inst-std/nodes", models.RoleSuperAdmin,
-		`{"name":" gw1 ","control_api_url":" http://127.0.0.1:1 ","gateway_url":"http://127.0.0.1:2 ","admin_api_url":" http://gw1:9180 "}`)
+		`{"name":" gw1 ","control_api_url":" http://127.0.0.1:1 ","gateway_url":"http://127.0.0.1:2 ","admin_api_url":" http://gw1:9180 ","admin_key":"k"}`)
 	var answer struct{ Node models.Node }
 	if err := json.Unmarshal(created.Body.Bytes(), &answer); err != nil || created.Code != http.StatusCreated {
 		t.Fatalf("answered %d %s: %v", created.Code, created.Body, err)

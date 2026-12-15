@@ -28,13 +28,15 @@
 #   ADMIN_PASSWORD default: the one in deploy/.env, else "admin"
 #   K8S_KEY        set by kubernetes.sh: registers its two clusters too
 #
-# The demo admin key is the public one of the demo configurations. The
+# The demo admin key is the public one of the demo configurations, but for gw1b,
+# which has its own (apisix_standard_conf.yml). The
 # backend must run with NODE_ALLOW_LOOPBACK=true to supervise the nodes.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 API=${API:-http://127.0.0.1:9000/api/v1}
 KEY=edd1c9f034335f136f87ad84b625c8f1
+GW1B_KEY=demo-gw1b-key-never-elsewhere
 if [ -z "${ADMIN_PASSWORD:-}" ] && [ -f "$HERE/../.env" ]; then
   ADMIN_PASSWORD=$(sed -n 's/^ADMIN_PASSWORD=//p' "$HERE/../.env" | tail -1 | tr -d "\"'")
 fi
@@ -58,12 +60,12 @@ add_instance() { # name body
   fi
 }
 
-add_node() { # instance-id name control-url gateway-url [admin-url, on a standard cluster]
+add_node() { # instance-id name control-url gateway-url [admin-url admin-key, on a standard cluster]
   if [ -n "$(id_of "$API/instances/$1/nodes" "$2")" ]; then
     echo "node $2: already registered"
   else
     curl -sf -o /dev/null -w "node $2: added [%{http_code}]\n" "$API/instances/$1/nodes" -H "$AUTH" -H "$JSON" \
-      -d "{\"name\":\"$2\",\"control_api_url\":\"$3\",\"gateway_url\":\"$4\",\"admin_api_url\":\"${5:-}\"}"
+      -d "{\"name\":\"$2\",\"control_api_url\":\"$3\",\"gateway_url\":\"$4\",\"admin_api_url\":\"${5:-}\",\"admin_key\":\"${6:-}\"}"
   fi
 }
 
@@ -73,8 +75,8 @@ add_instance cluster-standard "{\"name\":\"cluster-standard\",\"description\":\"
 # standard cluster. Both are nodes.
 if curl -sf -m3 -o /dev/null http://127.0.0.1:19093/v1/healthcheck; then
   SID=$(id_of "$API/instances" cluster-standard)
-  add_node "$SID" gw1 http://127.0.0.1:9090 http://127.0.0.1:9080 http://127.0.0.1:9180
-  add_node "$SID" gw1b http://127.0.0.1:19093 http://127.0.0.1:19084 http://127.0.0.1:19180
+  add_node "$SID" gw1 http://127.0.0.1:9090 http://127.0.0.1:9080 http://127.0.0.1:9180 "$KEY"
+  add_node "$SID" gw1b http://127.0.0.1:19093 http://127.0.0.1:19084 http://127.0.0.1:19180 "$GW1B_KEY"
 else
   echo "standard cluster skipped: no second gateway on :19093 (see docker-compose.multinode.yml)"
 fi

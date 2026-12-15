@@ -24,6 +24,8 @@ type NodeForm = {
   controlApiUrl?: string;
   /** Asked for the servers of a standard cluster only. */
   adminApiUrl?: string;
+  /** The key of that Admin API. */
+  adminKey?: string;
   gatewayUrl?: string;
   enabled?: boolean;
 };
@@ -66,6 +68,9 @@ const action = {
     }
     if (node.adminApiUrl !== undefined) {
       await field(i18n.t('nodes.form.adminApiUrl')).fill(node.adminApiUrl);
+    }
+    if (node.adminKey !== undefined) {
+      await form.getByLabel(i18n.t('instances.fieldAdminKey')).fill(node.adminKey);
     }
     if (node.gatewayUrl !== undefined) {
       await field(i18n.t('nodes.form.gatewayUrl')).fill(node.gatewayUrl);
