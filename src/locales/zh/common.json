@@ -152,6 +152,7 @@
     "disabled": "已禁用",
     "connected": "已连接",
     "unreachable": "不可达",
+    "adminApiUnreachable": "Admin API 不可达",
     "checking": "检查中…",
     "connectivityHint": "联系 Admin API 的实时结果",
     "connectivityUnknown": "未知",

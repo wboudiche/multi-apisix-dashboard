@@ -152,6 +152,7 @@
     "disabled": "Devre dışı",
     "connected": "Bağlı",
     "unreachable": "Erişilemiyor",
+    "adminApiUnreachable": "Admin API erişilemiyor",
     "checking": "Denetleniyor…",
     "connectivityHint": "Yönetim API'sine ulaşmanın anlık sonucu",
     "connectivityUnknown": "Bilinmiyor",
