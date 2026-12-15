@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { chromium, FullConfig } from '@playwright/test';
+import { chromium, type FullConfig } from '@playwright/test';
 import { execSync, spawn } from 'child_process';
 import * as path from 'path';
 
