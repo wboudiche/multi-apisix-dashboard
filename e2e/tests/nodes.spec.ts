@@ -217,7 +217,11 @@ test('registers a cluster with its first server, and adds another on its nodes p
   const row = adminPom.rowByText(page, name);
   await expect(row.getByText(i18n.t('overview.typeStandardCluster'), { exact: true })).toBeVisible();
   const server = (named: string) => page.getByTestId('cluster-server').filter({ hasText: named });
-  await expect(server(first)).toContainText(adminApiUrl);
+  // The servers come with the health of the instances, which asks the
+  // cluster's Admin API: a name that does not resolve can take the resolver
+  // a few seconds to say so.
+  const health = { timeout: 15_000 };
+  await expect(server(first)).toContainText(adminApiUrl, health);
 
   // The frame adds nothing: the cluster's servers are managed on its nodes
   // page, which its row opens.
@@ -231,8 +235,8 @@ test('registers a cluster with its first server, and adds another on its nodes p
   await expect(nodesPom.getNodeRow(page, second)).toBeVisible();
 
   await adminPom.toInstances(page);
-  await expect(server(second)).toBeVisible();
-  await expect(server(first)).toBeVisible();
+  await expect(server(second)).toBeVisible(health);
+  await expect(server(first)).toBeVisible(health);
 });
 
 test('refuses a server the Admin API of another instance', async ({ page }) => {
