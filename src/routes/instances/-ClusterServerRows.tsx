@@ -19,6 +19,7 @@ import { Stack, Table, Text } from '@mantine/core';
 
 import type { InstanceNodeHealth } from '@/apis/instances';
 import type { ConfigSyncState, NodeState } from '@/apis/nodes';
+import { AddressText } from '@/components/AddressText';
 import { AdminApiBadge } from '@/components/AdminApiBadge';
 import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
@@ -62,9 +63,7 @@ export const ClusterServerRows = ({ nodes, fromDNS = false }: Props) => {
           <Table.Td>
             <Stack gap={4} align="flex-start">
               {node.admin_api_url && (
-                <Text size="sm" ff="monospace" c="dimmed">
-                  {node.admin_api_url}
-                </Text>
+                <AddressText address={node.admin_api_url} />
               )}
               <AdminApiBadge state={node.admin_api_state} />
             </Stack>
