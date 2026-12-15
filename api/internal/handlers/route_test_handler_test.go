@@ -844,7 +844,7 @@ func TestRouteTest_QueryParameters(t *testing.T) {
 	req := TestRouteRequest{
 		RouteID: "route1",
 		Method:  "GET",
-		Path:    "/test?existing=value",
+		Path:    "/test?existing=value&kept=1",
 		Query: map[string]string{
 			"new_param": "new_value",
 			"existing":  "overridden", // Should override
@@ -852,14 +852,11 @@ func TestRouteTest_QueryParameters(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	parsedPath := mustParsePath("/test?existing=value")
+	parsedPath := mustParsePath(req.Path)
 	_ = handler.executeRouteTest(ctx, srv.URL, &req, parsedPath)
 
-	if !strings.Contains(receivedQuery, "new_param=new_value") {
-		t.Errorf("expected query to contain 'new_param=new_value', got: %s", receivedQuery)
-	}
-	if !strings.Contains(receivedQuery, "existing=overridden") {
-		t.Errorf("expected 'existing' to be overridden to 'overridden', got: %s", receivedQuery)
+	if want := "existing=overridden&kept=1&new_param=new_value"; receivedQuery != want {
+		t.Errorf("the gateway was sent %q, want %q", receivedQuery, want)
 	}
 }
 
