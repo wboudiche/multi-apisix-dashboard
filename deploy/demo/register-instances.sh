@@ -26,6 +26,7 @@
 # Settings (environment):
 #   API            backend API, default http://127.0.0.1:9000/api/v1
 #   ADMIN_PASSWORD default: the one in deploy/.env, else "admin"
+#   K8S_KEY        set by kubernetes.sh: registers its two clusters too
 #
 # The demo admin key is the public one of the demo configurations. The
 # backend must run with NODE_ALLOW_LOOPBACK=true to supervise the nodes.
@@ -91,6 +92,21 @@ if curl -sf -m3 -o /dev/null -H "X-API-KEY: $KEY" http://127.0.0.1:19181/apisix/
     -d '{"name":"demo","uri":"/demo","plugins":{"serverless-pre-function":{"phase":"access","functions":["return function() ngx.say(\"demo ok\") ngx.exit(200) end"]}}}'
 else
   echo "cluster-decoupled skipped: no control plane on :19181 (see docker-compose.multinode.yml)"
+fi
+
+# The two clusters of kubernetes.sh, at the addresses of deploy/kubernetes. Their
+# nodes are found by DNS: none to add.
+if [ -n "${K8S_KEY:-}" ]; then
+  SVC=apisix.svc.cluster.local
+  CP=http://apisix-cp-admin.apisix-dashboard.svc.cluster.local:9180
+  add_instance k8s-standard "{\"name\":\"k8s-standard\",\"description\":\"Standard cluster on Kubernetes, nodes found by DNS\",\"admin_api_url\":\"http://apisix-cluster-admin.$SVC:9180\",\"admin_key\":\"$K8S_KEY\",\"gateway_url\":\"http://apisix-cluster-gateway.$SVC\",\"control_api_url\":\"http://apisix-cluster-control.$SVC:9090\",\"type\":\"standard\",\"node_source\":\"dns\",\"node_dns\":\"apisix-cluster-nodes.$SVC:9090\",\"node_dns_scheme\":\"http\",\"node_dns_gateway_port\":9080}"
+  add_instance k8s-decoupled "{\"name\":\"k8s-decoupled\",\"description\":\"Decoupled cluster on Kubernetes, data planes found by DNS\",\"admin_api_url\":\"$CP\",\"admin_key\":\"$K8S_KEY\",\"gateway_url\":\"http://apisix-dp-gateway.$SVC\",\"type\":\"decoupled\",\"node_source\":\"dns\",\"node_dns\":\"apisix-dp-nodes.$SVC:9090\",\"node_dns_scheme\":\"http\",\"node_dns_gateway_port\":9080}"
+  # The /demo route, written by the dashboard: the host reaches no Service.
+  for name in k8s-standard k8s-decoupled; do
+    curl -sf -o /dev/null -w "$name route /demo: [%{http_code}]\n" -X PUT "$API/apisix/admin/routes/demo" -H "$AUTH" -H "$JSON" \
+      -H "X-Instance-ID: $(id_of "$API/instances" "$name")" \
+      -d '{"name":"demo","uri":"/demo","plugins":{"serverless-pre-function":{"phase":"access","functions":["return function() ngx.say(\"demo ok\") ngx.exit(200) end"]}}}'
+  done
 fi
 
 curl -sf "$API/instances/health" -H "$AUTH" | python3 -c 'import sys,json;[print(h["name"],h["status"],h.get("cluster_health","")) for h in json.load(sys.stdin)]'
