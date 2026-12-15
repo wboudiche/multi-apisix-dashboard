@@ -159,7 +159,7 @@
     "nodeDnsScheme": "Control API protocol",
     "nodeDnsSchemeHint": "With https, the certificate must be for this DNS name.",
     "nodeDnsGatewayPort": "Traffic port",
-    "nodeDnsGatewayPortHint": "Recommended. Where each node serves traffic. Without it, traffic is not checked and no route can be tested on a node.",
+    "nodeDnsGatewayPortHint": "Recommended. Where each node serves traffic, called over http. Without it, traffic is not checked and no route can be tested on a node.",
     "resolve": "Resolve",
     "resolveFailed": "The DNS name could not be tried.",
     "resolvedAnswers": "Answers",

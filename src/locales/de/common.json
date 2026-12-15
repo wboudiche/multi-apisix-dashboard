@@ -214,7 +214,7 @@
     "nodeDnsScheme": "Protokoll der Control API",
     "nodeDnsSchemeHint": "Bei https muss das Zertifikat für diesen DNS-Namen gelten.",
     "nodeDnsGatewayPort": "Port für den Datenverkehr",
-    "nodeDnsGatewayPortHint": "Empfohlen. Wo jeder Knoten Datenverkehr bedient. Ohne ihn wird der Datenverkehr nicht geprüft und keine Route kann auf einem Knoten getestet werden.",
+    "nodeDnsGatewayPortHint": "Empfohlen. Wo jeder Knoten Datenverkehr bedient, per http aufgerufen. Ohne ihn wird der Datenverkehr nicht geprüft und keine Route kann auf einem Knoten getestet werden.",
     "resolve": "Auflösen",
     "resolveFailed": "Der DNS-Name konnte nicht ausprobiert werden.",
     "resolvedAnswers": "Antwortet",

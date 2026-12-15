@@ -997,6 +997,10 @@ const (
 type ConfigDiff struct {
 	IDs   []string `json:"ids"`
 	Total int      `json:"total"`
+	// Held is how many of the first IDs the reference still holds: those can
+	// be opened. The others are left over on the node, deleted at the
+	// reference.
+	Held int `json:"held"`
 }
 
 // NodeStatusCache represents the cached status of a single node

@@ -357,7 +357,7 @@ Divergence is detected by status code only, not response body content.
 
 ### Test propagation from the NodeDrawer
 
-When a node's `config.state === 'drift'`, the NodeDrawer offers **Test propagation**. The button sets `routeTestPresetAtom` (`src/stores/route-test.ts`) to all nodes for the node's instance, switches to that instance and opens the first differing route (`config.diff.routes.ids[0]`), or the route list when only a service or an upstream differs. The next route test drawer opened on that instance starts on all nodes, and drops the preset when it closes.
+When a node's `config.state === 'drift'`, the NodeDrawer offers **Test propagation**. The button sets `routeTestPresetAtom` (`src/stores/route-test.ts`) to all nodes for the node's instance, switches to that instance and opens the first differing route the reference still holds (`config.diff.routes.ids[0]` when `held` is above 0), or the route list when none is held: a route deleted at the reference and left on the node has no page, and only a service or an upstream may differ. The next route test drawer opened on that instance starts on all nodes, and drops the preset when it closes.
 
 ### API Shape
 
