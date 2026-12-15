@@ -113,6 +113,8 @@ export type InstanceDependencies = {
   stream_routes: number;
   user_assignments: number;
   ownership_records: number;
+  /** The nodes entered by hand, deleted with the instance. */
+  nodes: number;
   reachable: boolean;
   /** Why the gateway could not be counted; present only when reachable is false. */
   error?: string;

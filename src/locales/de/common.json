@@ -184,6 +184,7 @@
     "resourceUpstreams": "Upstreams",
     "resourceConsumers": "Konsumenten",
     "resourceStreamRoutes": "Stream Routen",
+    "resourceNodes": "Knoten des Clusters",
     "resourceUserAssignments": "Rollenzuweisungen von Benutzern",
     "resourceOwnershipRecords": "Einträge zur Team-Zugehörigkeit",
     "healthReason": {

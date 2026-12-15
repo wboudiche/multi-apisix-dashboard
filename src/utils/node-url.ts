@@ -22,7 +22,7 @@ import type { TFunction } from 'i18next';
  * empty one is for the caller to judge.
  */
 export const nodeUrlError = (t: TFunction, value: string | undefined): string | null => {
-  if (!value) return null;
+  if (!value?.trim()) return null;
   try {
     const url = new URL(value);
     if (!['http:', 'https:'].includes(url.protocol)) return t('form.error.invalidUrl');

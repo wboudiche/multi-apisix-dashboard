@@ -51,6 +51,7 @@ import { nodeRefusal } from '@/config/node-refusal';
 import { describeError } from '@/utils/api-error';
 import { NODE_DNS_EXAMPLES, nodeDnsError } from '@/utils/node-dns';
 import { nodeUrlError } from '@/utils/node-url';
+import { trimStrings } from '@/utils/trim-strings';
 import IconInfo from '~icons/material-symbols/info-outline';
 import IconWarning from '~icons/material-symbols/warning-outline';
 
@@ -223,11 +224,10 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   const addServer = async (to: Instance, adminApiUrl: string): Promise<boolean> => {
     setServerRefusal(null);
     try {
-      const saved = await nodeApi.create(to.id, {
-        ...server,
-        name: server.name.trim(),
-        admin_api_url: adminApiUrl,
-      });
+      const saved = await nodeApi.create(
+        to.id,
+        trimStrings({ ...server, admin_api_url: adminApiUrl })
+      );
       notifySaved(t('nodes.createSuccess'), saved.connection_warning);
       return true;
     } catch (error) {
@@ -295,9 +295,14 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     const { force, dropNodes } = confirmed;
     const data = {
       ...formData,
+      ...trimStrings({
+        admin_api_url: formData.admin_api_url,
+        gateway_url: formData.gateway_url,
+        // A new cluster's is its first server's.
+        control_api_url: founding ? server.control_api_url : formData.control_api_url,
+      }),
       ...deploymentFields(deployment, byDNS),
       ...(findsNodes && { ...nodeDns, node_dns: nodeDns.node_dns.trim() }),
-      ...(founding && { control_api_url: server.control_api_url }),
       // Not asked of a control plane, so not sent: the address held is kept,
       // for when the instance becomes a gateway again.
       ...(deployment === 'decoupled' && { control_api_url: undefined }),

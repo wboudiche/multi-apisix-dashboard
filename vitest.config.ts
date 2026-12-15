@@ -23,6 +23,9 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, 'src'),
       '~icons/material-symbols/add': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/delete-forever-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/edit-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/network-check': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
       '~icons/material-symbols/info-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
       '~icons/material-symbols/check-circle-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
       '~icons/material-symbols/error-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),

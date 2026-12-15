@@ -84,7 +84,7 @@ const GATEWAY_RESOURCES = [
 ] as const;
 
 /** Dashboard-owned records that the deletion discards. */
-const DASHBOARD_RECORDS = ['user_assignments', 'ownership_records'] as const;
+const DASHBOARD_RECORDS = ['nodes', 'user_assignments', 'ownership_records'] as const;
 
 /**
  * The countable fields of InstanceDependencies — everything but `reachable` and
@@ -109,6 +109,7 @@ const DEPENDENCY_LABELS = {
   upstreams: 'instances.resourceUpstreams',
   consumers: 'instances.resourceConsumers',
   stream_routes: 'instances.resourceStreamRoutes',
+  nodes: 'instances.resourceNodes',
   user_assignments: 'instances.resourceUserAssignments',
   ownership_records: 'instances.resourceOwnershipRecords',
 } as const satisfies Record<CountableDependency, string>;
