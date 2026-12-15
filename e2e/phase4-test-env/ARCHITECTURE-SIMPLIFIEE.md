@@ -46,7 +46,8 @@ Environnement de test **simplifié** pour valider Phase 4 sans surcharger les te
 ### Script Automatique
 
 ```bash
-cd /home/usertn5/github_repo/kiro_ws/apisix/apisix-dashboard/multi-apisix-dashboard/e2e/phase4-test-env
+# depuis la racine du dépôt
+cd e2e/phase4-test-env
 ./start-docker.sh
 ```
 

@@ -38,7 +38,8 @@ e2e/phase4-test-env/
 ### Terminal 1 : Infrastructure Docker
 
 ```bash
-cd /home/usertn5/github_repo/kiro_ws/apisix/apisix-dashboard/multi-apisix-dashboard/e2e/phase4-test-env
+# depuis la racine du dépôt
+cd e2e/phase4-test-env
 ./setup.sh
 ```
 
@@ -56,7 +57,8 @@ cd /home/usertn5/github_repo/kiro_ws/apisix/apisix-dashboard/multi-apisix-dashbo
 ### Terminal 2 : Dashboard Backend
 
 ```bash
-cd /home/usertn5/github_repo/kiro_ws/apisix/apisix-dashboard/multi-apisix-dashboard/api
+# depuis la racine du dépôt
+cd api
 go run cmd/main.go
 ```
 
@@ -70,7 +72,7 @@ Server listening on :9000
 ### Terminal 3 : Dashboard Frontend
 
 ```bash
-cd /home/usertn5/github_repo/kiro_ws/apisix/apisix-dashboard/multi-apisix-dashboard/web
+# depuis la racine du dépôt (le frontend y est)
 DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev
 ```
 
@@ -85,7 +87,8 @@ Local: http://localhost:3000
 ### Terminal 4 : Tests Playwright
 
 ```bash
-cd /home/usertn5/github_repo/kiro_ws/apisix/apisix-dashboard/multi-apisix-dashboard/e2e/phase4-test-env/tests
+# depuis la racine du dépôt
+cd e2e/phase4-test-env/tests
 
 # Installer les dépendances (première fois seulement)
 npm install
