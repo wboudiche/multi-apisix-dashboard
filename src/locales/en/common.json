@@ -56,6 +56,7 @@
     "resourceUpstreams": "Upstreams",
     "resourceConsumers": "Consumers",
     "resourceStreamRoutes": "Stream routes",
+    "resourceNodes": "Nodes of the cluster",
     "resourceUserAssignments": "User role assignments",
     "resourceOwnershipRecords": "Team ownership records",
     "subtitle": "Manage connections to your Apache APISIX gateways",

@@ -184,6 +184,7 @@
     "resourceUpstreams": "上游",
     "resourceConsumers": "消费者",
     "resourceStreamRoutes": "流路由",
+    "resourceNodes": "集群的节点",
     "resourceUserAssignments": "用户角色分配",
     "resourceOwnershipRecords": "团队归属记录",
     "healthReason": {

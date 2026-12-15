@@ -317,6 +317,35 @@ describe('InstanceFormModal', () => {
     );
   });
 
+  it('sends the addresses without the spaces pasted around them', async () => {
+    foundCluster({
+      name: ' gw1 ',
+      adminApiUrl: ' http://gw1:9180',
+      controlApiUrl: 'http://gw1:9090 ',
+      gatewayUrl: ' http://gw1:9080 ',
+    });
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const addresses = { admin_api_url: 'http://gw1:9180', control_api_url: 'http://gw1:9090' };
+    expect(createInstance).toHaveBeenCalledWith(expect.objectContaining(addresses), false);
+    expect(createNode).toHaveBeenCalledWith('c1', {
+      ...addresses,
+      name: 'gw1',
+      gateway_url: 'http://gw1:9080',
+    });
+  });
+
+  it('offers no way past an Admin API another instance has, to a new cluster', async () => {
+    createInstance.mockRejectedValue(
+      conflict({ code: 'admin_api_in_use', conflicting_instance: 'other' })
+    );
+    foundCluster();
+
+    await screen.findByText('nodes.conflicts.adminApiInUse');
+    expect(screen.queryByText('instances.saveAnyway')).toBeNull();
+    expect(createNode).not.toHaveBeenCalled();
+  });
+
   it('does not create the cluster twice when its first server is refused', async () => {
     createNode.mockRejectedValueOnce(
       conflict({ code: 'duplicate_node_url', conflicting_node: 'x' })

@@ -184,6 +184,7 @@
     "resourceUpstreams": "Upstream'ler",
     "resourceConsumers": "Consumer'lar",
     "resourceStreamRoutes": "Stream Route'lar",
+    "resourceNodes": "Kümenin düğümleri",
     "resourceUserAssignments": "Kullanıcı rol atamaları",
     "resourceOwnershipRecords": "Ekip sahiplik kayıtları",
     "healthReason": {

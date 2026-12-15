@@ -60,6 +60,7 @@ import { useClusterQuery } from '@/hooks/useClusterQuery';
 import { usePermission } from '@/hooks/usePermission';
 import { describeError } from '@/utils/api-error';
 import { nodeUrlError, sameAddress } from '@/utils/node-url';
+import { trimStrings } from '@/utils/trim-strings';
 import { useOverflowX } from '@/utils/useOverflowX';
 import IconPlus from '~icons/material-symbols/add';
 import IconDelete from '~icons/material-symbols/delete-forever-outline';
@@ -127,7 +128,7 @@ function NodesPage() {
   });
 
   // Fetch nodes list
-  const { data: nodes = [], isLoading } = useQuery({
+  const { data: nodes = [], isLoading, isLoadingError } = useQuery({
     queryKey: ['nodes', instanceId],
     queryFn: () => nodeApi.list(instanceId),
     enabled: !!instanceId,
@@ -150,15 +151,16 @@ function NodesPage() {
       admin_api_url: '',
       enabled: true,
     },
+    transformValues: trimStrings,
     validate: {
-      name: (value) => (!value ? t('form.error.required') : null),
+      name: (value) => (value.trim() ? null : t('form.error.required')),
       control_api_url: (value) =>
-        value ? nodeUrlError(t, value) : t('form.error.required'),
+        value.trim() ? nodeUrlError(t, value) : t('form.error.required'),
       gateway_url: (value) => nodeUrlError(t, value),
       // The dashboard goes on configuring the cluster through it when another
       // server is down. Required by the form only, not by the API.
       admin_api_url: (value) =>
-        hasAdminApis && !value ? t('form.error.required') : nodeUrlError(t, value),
+        hasAdminApis && !value?.trim() ? t('form.error.required') : nodeUrlError(t, value),
     },
   });
 
@@ -337,7 +339,10 @@ function NodesPage() {
           </Alert>
         )}
 
-        {nodes.length === 0 && !isLoading ? (
+        {/* Not read is not the same as none: none invites to add them again. */}
+        {isLoadingError ? (
+          <Alert color="red">{t('nodes.cluster.loadFailed')}</Alert>
+        ) : nodes.length === 0 && !isLoading ? (
           <Paper p="xl" withBorder>
             <Stack align="center" gap="sm">
               <Text c="dimmed" size="lg">
