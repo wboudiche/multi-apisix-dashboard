@@ -29,6 +29,7 @@ import { NodeStatusBadge } from '@/components/NodeStatusBadge';
 import { usePermission } from '@/hooks/usePermission';
 import { currentInstanceIdAtom } from '@/stores/instance';
 import { routeTestPresetAtom } from '@/stores/route-test';
+import { disabledForText } from '@/utils/disabled-reminder';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
 import IconError from '~icons/material-symbols/error-outline';
 import IconWarning from '~icons/material-symbols/warning-outline';
@@ -446,11 +447,7 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
                     <Group gap="xs">
                       <IconWarning style={{ width: 16, height: 16 }} color="orange" />
                       <Text size="sm" c="orange">
-                        {t('nodes.drawer.disabledReminder', {
-                          days: node.disabled_at
-                            ? dayjs().diff(dayjs(node.disabled_at), 'day')
-                            : 0,
-                        })}
+                        {disabledForText(t, node.disabled_at)}
                       </Text>
                     </Group>
                   )}

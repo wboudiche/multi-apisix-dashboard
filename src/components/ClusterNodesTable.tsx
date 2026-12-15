@@ -15,12 +15,12 @@
  * limitations under the License.
  */
 import { Table, Text } from '@mantine/core';
-import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 
 import type { InstanceNodeHealth } from '@/apis/instances';
 import type { NodeState } from '@/apis/nodes';
 import { NodeStatusBadge } from '@/components/NodeStatusBadge';
+import { disabledForText } from '@/utils/disabled-reminder';
 
 // State labels with every key written out, so the bundles are checked against
 // them. A state a newer backend sends that this build does not know reads as
@@ -96,9 +96,7 @@ export const ClusterNodesTable = ({ nodes }: { nodes: InstanceNodeHealth[] }) =>
               )}
               {node.disabled_reminder && (
                 <Text size="xs" c="orange">
-                  ⚠ {t('nodes.drawer.disabledReminder', {
-                    days: node.disabled_at ? dayjs().diff(dayjs(node.disabled_at), 'day') : 0,
-                  })}
+                  ⚠ {disabledForText(t, node.disabled_at)}
                 </Text>
               )}
             </Table.Td>
