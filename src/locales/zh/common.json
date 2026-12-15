@@ -1757,7 +1757,7 @@
       "behind": "落后",
       "ahead": "领先",
       "lastError": "最后错误",
-      "disabledReminder": "已禁用 {{days}} 天",
+      "disabledReminder_other": "已禁用 {{count}} 天",
       "testPropagation": "测试传播",
       "testPropagationHint": "打开第一条不一致的路由；若没有，则打开该实例的路由：下一次测试将在所有节点上进行。",
       "overallState": "Overall State",

@@ -383,5 +383,8 @@ Rien ne change pour l'utilisateur, sauf les corrections 4 et 5.
 | Instance standard sur la page `/nodes` | « No nodes » | L'instance elle-même, avec sa connexion |
 | Santé des upstreams par nœud | Prévue | Retirée (spec v3.0, §3.6) |
 | État d'un nœud désactivé | Effacé | Dernier état connu gardé, en grisé (spec v3.0, §3.1) |
+| Gestion des nœuds | Un onglet Nodes dans le tiroir de l'instance | Une page à part, `/instances/:id/nodes` (lien « Manage nodes » de la liste des instances), super admin seulement |
+| Unicité du nom et de l'adresse | Transaction etcd comparant la révision du préfixe | Une clé d'index par nom et par adresse, posée seulement si elle n'existe pas (`PutJSONIfAbsent`) ; testé en concurrence |
+| Avertissement « Service headless » | Toujours affiché sous le champ DNS | Une aide sous le champ, et l'avertissement quand **Resolve** ne trouve qu'une adresse (§5.1) |
 | Taille maximale d'une liste lue | 8 MiB | 64 MiB, lue au fil de l'eau (spec v3.0, §5.5) |
 | Adresses `100.64.0.0/10` | Non précisé | Autorisées, ou bloquées par `NODE_BLOCK_CGNAT` |

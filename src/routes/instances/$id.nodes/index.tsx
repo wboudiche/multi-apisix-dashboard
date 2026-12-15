@@ -59,6 +59,7 @@ import { nodeRefusal } from '@/config/node-refusal';
 import { useClusterQuery } from '@/hooks/useClusterQuery';
 import { usePermission } from '@/hooks/usePermission';
 import { describeError } from '@/utils/api-error';
+import { disabledForText } from '@/utils/disabled-reminder';
 import { nodeUrlError, sameAddress } from '@/utils/node-url';
 import { trimStrings } from '@/utils/trim-strings';
 import { useOverflowX } from '@/utils/useOverflowX';
@@ -100,9 +101,6 @@ const ColumnTitle = ({ title, help }: { title: string; help: string }) => {
 };
 
 // Whole days since a node was disabled, 0 when it carries no date.
-const daysSince = (date: string | null): number =>
-  date ? dayjs().diff(dayjs(date), 'day') : 0;
-
 export const Route = createFileRoute('/instances/$id/nodes/')({
   component: NodesPage,
 });
@@ -385,7 +383,6 @@ function NodesPage() {
                 <Table.Tbody>
                   {nodes.map((node) => {
                     const isDisabled = !node.enabled;
-                    const disabledDays = daysSince(node.disabled_at);
                     const showReminder = node.status?.disabled_reminder;
 
                     return (
@@ -449,7 +446,7 @@ function NodesPage() {
                               <Group gap="xs">
                                 <IconWarning style={{ width: 14, height: 14 }} />
                                 <Text size="xs" c="orange">
-                                  {t('nodes.drawer.disabledReminder', { days: disabledDays })}
+                                  {disabledForText(t, node.disabled_at)}
                                 </Text>
                               </Group>
                             )}
