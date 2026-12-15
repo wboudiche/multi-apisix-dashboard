@@ -111,6 +111,12 @@ export type CreateNodeRequest = {
   control_api_url: string;
   gateway_url?: string;
   admin_api_url?: string;
+  /**
+   * The key of that Admin API, which is this server's alone. Never answered;
+   * empty on an update, the one stored is kept, unless the address changes: it is
+   * then refused.
+   */
+  admin_key?: string;
   enabled?: boolean;
 };
 

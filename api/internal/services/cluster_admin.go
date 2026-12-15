@@ -96,8 +96,8 @@ func (a *ClusterAdmin) targets(ctx context.Context, client *http.Client, instanc
 		switch {
 		case sameAdminAPI(node.AdminAPIURL, instance.AdminAPIURL):
 			ownIsDisabled = ownIsDisabled || !node.Enabled
-		case node.Enabled && node.AdminAPIVerified():
-			targets = append(targets, adminTarget{url: node.AdminAPIURL, client: a.serverClient(client.Timeout)})
+		case node.Enabled && node.AdminAPIVerified() && node.AdminKey != "":
+			targets = append(targets, adminTarget{url: node.AdminAPIURL, key: node.AdminKey, client: a.serverClient(client.Timeout)})
 		}
 	}
 	if ownIsDisabled {
@@ -151,21 +151,27 @@ func (a *ClusterAdmin) forget(instanceID string) {
 	delete(a.failing, instanceID)
 }
 
-// target is one address of a cluster, its own or a server's, as it is checked
-// rather than used.
-func (a *ClusterAdmin) target(instance *models.Instance, adminURL string) adminTarget {
-	if sameAdminAPI(adminURL, instance.AdminAPIURL) {
-		return ownAdminAPI(instance, &http.Client{Timeout: a.checkTimeout, CheckRedirect: noRedirect})
+// target is the Admin API of a server of a cluster as it is checked rather
+// than used: the cluster's own when server is nil, or has that one.
+func (a *ClusterAdmin) target(instance *models.Instance, server *models.Node) adminTarget {
+	if server == nil || sameAdminAPI(server.AdminAPIURL, instance.AdminAPIURL) {
+		own := ownAdminAPI(instance, &http.Client{Timeout: a.checkTimeout, CheckRedirect: noRedirect})
+		if server != nil && server.AdminKey != "" {
+			// The server's, which the instance is given once it is stored.
+			own.key = server.AdminKey
+		}
+		return own
 	}
-	return adminTarget{url: adminURL, client: a.serverClient(a.checkTimeout)}
+	return adminTarget{url: server.AdminAPIURL, key: server.AdminKey, client: a.serverClient(a.checkTimeout)}
 }
 
-// check says whether the Admin API at an address of a cluster answers: up,
-// down or key_refused.
-func (a *ClusterAdmin) check(ctx context.Context, instance *models.Instance, adminURL string) models.AdminAPIState {
-	resp, _, err := sendAdminCall(ctx, a.target(instance, adminURL), instance.AdminKey, AdminCall{Path: adminProbePath}, 0)
+// check says whether the Admin API of a server of a cluster, or the cluster's
+// own when server is nil, answers: up, down or key_refused.
+func (a *ClusterAdmin) check(ctx context.Context, instance *models.Instance, server *models.Node) models.AdminAPIState {
+	target := a.target(instance, server)
+	resp, _, err := sendAdminCall(ctx, target, AdminCall{Path: adminProbePath}, 0)
 	if ctx.Err() == nil {
-		a.setFailing(instance.ID, adminURL, err != nil || gatewayFailure(resp.StatusCode))
+		a.setFailing(instance.ID, target.url, err != nil || gatewayFailure(resp.StatusCode))
 	}
 	if err != nil {
 		return models.AdminAPIStateDown
@@ -174,7 +180,7 @@ func (a *ClusterAdmin) check(ctx context.Context, instance *models.Instance, adm
 	if resp.StatusCode == http.StatusUnauthorized {
 		return models.AdminAPIStateKeyRefused
 	}
-	if readAdminProbe(resp, adminURL) != nil {
+	if readAdminProbe(resp, target.url) != nil {
 		return models.AdminAPIStateDown
 	}
 	return models.AdminAPIStateUp
@@ -246,28 +252,28 @@ func matchConfig(before, server, after configLists) ConfigMatch {
 	return ConfigSame
 }
 
-// Compare says whether the Admin API at a server's address gives the
-// cluster's configuration: the same ids at the same revisions, which only
-// gateways on one etcd do. It only reads.
-func (a *ClusterAdmin) Compare(ctx context.Context, instance *models.Instance, adminURL string) ConfigMatch {
-	match := a.compareOnce(ctx, instance, adminURL, nil)
+// Compare says whether a server's Admin API, asked with that server's key,
+// gives the cluster's configuration: the same ids at the same revisions, which
+// only gateways on one etcd do. It only reads.
+func (a *ClusterAdmin) Compare(ctx context.Context, instance *models.Instance, server *models.Node) ConfigMatch {
+	match := a.compareOnce(ctx, instance, server, nil)
 	if match == ConfigDifferent {
 		// Read again before it is said, as a refusal hangs on it.
-		match = a.compareOnce(ctx, instance, adminURL, nil)
+		match = a.compareOnce(ctx, instance, server, nil)
 	}
 	return match
 }
 
 // compareOnce is Compare without the second reading. own is the cluster's
 // lists when the caller has just read them.
-func (a *ClusterAdmin) compareOnce(ctx context.Context, instance *models.Instance, adminURL string, own configLists) ConfigMatch {
+func (a *ClusterAdmin) compareOnce(ctx context.Context, instance *models.Instance, node *models.Node, own configLists) ConfigMatch {
 	var err error
 	if own == nil {
-		if own, err = a.readLists(ctx, instance, instance.AdminAPIURL); err != nil {
+		if own, err = a.readLists(ctx, instance, nil); err != nil {
 			return ConfigUnknown
 		}
 	}
-	server, err := a.readLists(ctx, instance, adminURL)
+	server, err := a.readLists(ctx, instance, node)
 	if err != nil {
 		return ConfigUnknown
 	}
@@ -277,19 +283,19 @@ func (a *ClusterAdmin) compareOnce(ctx context.Context, instance *models.Instanc
 		}
 		return ConfigSame
 	}
-	after, err := a.readLists(ctx, instance, instance.AdminAPIURL)
+	after, err := a.readLists(ctx, instance, nil)
 	if err != nil {
 		return ConfigUnknown
 	}
 	return matchConfig(own, server, after)
 }
 
-// readLists reads the routes, services and upstreams at an address of a
-// cluster.
-func (a *ClusterAdmin) readLists(ctx context.Context, instance *models.Instance, adminURL string) (configLists, error) {
+// readLists reads the routes, services and upstreams a server of a cluster
+// gives, or the cluster's own Admin API when server is nil.
+func (a *ClusterAdmin) readLists(ctx context.Context, instance *models.Instance, server *models.Node) (configLists, error) {
 	lists := make(configLists, len(syncedTypes))
 	for _, resourceType := range syncedTypes {
-		resp, _, err := sendAdminCall(ctx, a.target(instance, adminURL), instance.AdminKey, AdminCall{Path: "/" + resourceType}, 0)
+		resp, _, err := sendAdminCall(ctx, a.target(instance, server), AdminCall{Path: "/" + resourceType}, 0)
 		if err != nil {
 			return nil, err
 		}

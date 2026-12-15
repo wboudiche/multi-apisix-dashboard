@@ -29,7 +29,7 @@ Il n'y a pas de case « Kubernetes » : la seule différence est de saisir les s
 |---|---|---|
 | 1 | Le libellé « Multi-Node » devient « Decoupled cluster » | Un cluster standard a lui aussi plusieurs nœuds : « Multi-Node » ne les distingue plus |
 | 2 | Le cadre est réservé aux clusters standard ; un cluster découplé reste sur une ligne | Le ticket demande que seul le CP apparaisse dans cette liste |
-| 3 | Tous les serveurs d'un cluster standard ont la même clé d'administration | Une seule clé à saisir et à protéger. Elle doit être la même dans le `config.yaml` de chaque serveur du cluster ; deux clusters gardent chacun la leur |
+| 3 | Chaque serveur d'un cluster standard saisi à la main a sa propre clé d'administration ; le cluster n'en a pas (amendé 2026-12-15, remplace la clé commune) | Dans APISIX, la clé est dans le `config.yaml` de chaque serveur : une clé va avec une adresse. Avec le DNS, il reste une seule clé, celle du Service de l'Admin API |
 | 4 | Le dashboard vérifie un serveur avant de configurer par lui (§4.2) | Sinon, un serveur branché sur un autre etcd recevrait les routes du cluster. Conséquence : la bascule ne marche pas tant que le cluster n'a ni route, ni service, ni upstream |
 | 5 | Une Admin API ne peut pas être à la fois une instance et un serveur d'un cluster | Deux instances sur la même configuration auraient des droits séparés : un lecteur de l'une pourrait modifier l'autre |
 
@@ -85,7 +85,7 @@ L'aide des champs Gateway URL et Control API URL suit le mode choisi : ce que l'
 
 Pour un cluster, le champ Gateway URL s'appelle **Cluster gateway URL** : c'est la seule adresse par laquelle les clients joignent le cluster (son load balancer, ou le Service de sa gateway sur Kubernetes), alors que la Gateway URL d'un nœud est celle de ce serveur seul. Le champ enregistré reste `gateway_url`.
 
-L'Admin API URL d'un nouveau cluster standard saisi à la main se trouve dans le cadre de son premier serveur, puisque c'est la sienne. L'Admin Key reste au niveau du cluster : l'aide du champ dit qu'elle est la même pour tous les nœuds du cluster.
+L'Admin API URL et l'Admin Key d'un nouveau cluster standard saisi à la main se trouvent dans le cadre de son premier serveur, puisque ce sont les siennes. En modifiant un tel cluster, le formulaire ne demande pas de clé : elles se changent sur les nœuds (§4.1). Avec le DNS, la clé est demandée au niveau du cluster, et l'aide du champ dit qu'elle est la même dans tous les pods.
 
 Aucune adresse de trafic n'est obligatoire, comme dans la spec du ticket #476 : ni la Gateway URL d'une instance standard, facultative avant les clusters, ni celle d'un nœud, ni le port du trafic avec le DNS, ni la Cluster gateway URL. L'aide du champ dit ce qu'on perd sans elle : le contrôle du trafic et le test de route. On peut effacer celle d'une instance : un test de route d'un cluster passe alors par défaut par le premier nœud testable, et « Instance Gateway » n'est pas proposé.
 
@@ -96,11 +96,11 @@ Pour un cluster découplé, le champ Control API URL n'est pas montré : l'insta
 | Choix | Ce qu'il faut saisir | Résultat |
 |---|---|---|
 | Instance standard | Comme aujourd'hui | Une instance |
-| **Nouveau** cluster standard, à la main | Nom, Admin Key, Cluster gateway URL (facultative), et le premier serveur : nom, Admin API, Control API, adresse du trafic (facultative) | Le cluster et son premier serveur |
+| **Nouveau** cluster standard, à la main | Nom, Cluster gateway URL (facultative), et le premier serveur : nom, Admin API et sa clé, Control API, adresse du trafic (facultative) | Le cluster et son premier serveur |
 | Cluster découplé, à la main | Comme aujourd'hui, sans Control API URL | Une instance ; ses DP s'ajoutent dans « Manage nodes » |
 | Cluster standard ou découplé, par DNS | Comme aujourd'hui, plus le nom DNS (§5.1) | Une instance, dont les serveurs apparaissent seuls |
 
-Rien n'est saisi deux fois : l'Admin API du cluster sert aussi à son premier serveur, et la Control API du premier serveur sert aussi au cluster.
+Rien n'est saisi deux fois : l'Admin API du cluster et sa clé servent aussi à son premier serveur, et la Control API du premier serveur sert aussi au cluster.
 
 Si le cluster est créé mais pas son premier serveur (nom refusé, par exemple), le formulaire reste ouvert sur le serveur avec l'erreur, et ne recrée pas le cluster.
 
@@ -127,13 +127,26 @@ Si le cluster est créé mais pas son premier serveur (nom refusé, par exemple)
 
 Chaque serveur a la sienne. Elle est **obligatoire dans les formulaires** pour chaque nœud d'un cluster standard saisi à la main, pas seulement le premier : sans elle, le dashboard ne pourrait pas configurer le cluster par ce serveur quand un autre tombe. L'API accepte toujours un serveur sans Admin API : il est surveillé, mais ne sert pas à configurer. Les DP d'un cluster découplé n'en ont pas.
 
+**Une Admin API, une clé.** Chaque serveur a sa clé, saisie à côté de son Admin API et obligatoire avec elle, dans les formulaires comme dans l'API (400 `admin_key_required`). Une clé n'est envoyée qu'à l'adresse de son serveur.
+
+| Cas | Règle |
+|---|---|
+| Modifier un nœud sans saisir de clé | La clé enregistrée est gardée, si son Admin API ne change pas d'adresse. Si elle en change, la clé est redemandée (400 `admin_key_required`) : sinon l'ancienne partirait vers la nouvelle adresse |
+| Lire un nœud | La clé n'est dans aucune réponse, même pour le super admin |
+| L'Admin API du cluster | C'est celle d'un de ses serveurs, et sa clé est celle de ce serveur : changer l'une change l'autre |
+| Donner au cluster l'Admin API d'un autre de ses serveurs | Il prend la clé de ce serveur |
+| Lui donner une adresse qui n'est celle d'aucun serveur | Refusé (409 `admin_api_not_a_node`) : ajouter d'abord le serveur. L'API l'accepte si la clé est donnée avec |
+| Donner au cluster une autre clé que celle du serveur | Refusé (409 `admin_key_of_node`) : elle se change sur le nœud |
+| Supprimer le serveur dont l'Admin API est celle du cluster | Le cluster garde l'adresse et sa clé, jusqu'à ce qu'on lui en donne une autre (§3.3) |
+| Serveur enregistré avant cette règle, sans clé | Affiché « Key refused » et pas utilisé, sauf celui de l'Admin API du cluster. Le modifier demande sa clé |
+
 Le dashboard vérifie toutes les 30 secondes qu'elle répond, par la même requête que « Test connection ».
 
 | Affiché | Sens |
 |---|---|
 | **Up** | Elle répond ; le dashboard peut configurer par elle |
 | **Down** | Elle ne répond pas |
-| **Key refused** | Elle refuse la clé du cluster |
+| **Key refused** | Elle refuse la clé de ce serveur |
 | **Not verified** | Elle répond, mais le dashboard n'a pas encore pu vérifier sa configuration |
 | **Different configuration** | Elle n'a pas la même configuration que le cluster |
 | — | Pas d'Admin API |
@@ -195,7 +208,7 @@ Le bouton **Resolve** essaie le nom avant d'enregistrer : il montre les adresses
 - On ne peut ni ajouter, ni modifier, ni désactiver un de ces serveurs à la main.
 - Au-delà de 50 adresses (`NODE_MAX_PER_INSTANCE`), les 50 premières sont surveillées et la page dit combien sont laissées de côté.
 - Chaque adresse passe par la garde réseau des nœuds. En `https`, le certificat est vérifié avec le nom DNS.
-- **La clé d'administration n'est jamais envoyée à une adresse trouvée par DNS.** Ces serveurs n'ont donc pas d'Admin API à eux, et la bascule (§4.3) ne les concerne pas : sur Kubernetes, l'Admin API est un Service, qui choisit lui-même un pod disponible.
+- **La clé d'administration n'est jamais envoyée à une adresse trouvée par DNS.** Ces serveurs n'ont donc pas d'Admin API à eux, et la bascule (§4.3) ne les concerne pas : sur Kubernetes, l'Admin API est un Service, qui choisit lui-même un pod disponible. La clé est donc celle du Service, la même dans tous les pods.
 
 ### 5.3 Les alertes
 

@@ -100,11 +100,13 @@
     "fieldAdminUrl": "Admin-API-URL",
     "fieldAdminUrlHint": "Die URL, unter der die APISIX-Admin-API erreichbar ist",
     "fieldAdminUrlHintDecoupled": "Die Admin API der Control Plane: Darüber konfiguriert das Dashboard den Cluster.",
+    "fieldAdminUrlHintCluster": "Die Admin-API-URL eines der Knoten des Clusters. Das Dashboard verwendet den Admin-Schlüssel dieses Knotens.",
+    "adminApiNotANode": "Kein Knoten dieses Clusters hat diese Admin-API-URL. Fügen Sie zuerst den Knoten mit seinem Admin-Schlüssel hinzu.",
     "fieldAdminKey": "Admin-Schlüssel",
     "fieldAdminKeyHintEdit": "Leer lassen, um den vorhandenen Schlüssel zu behalten",
-    "fieldAdminKeyHintEditCluster": "Leer lassen, um den vorhandenen Schlüssel zu behalten. Er ist für alle Knoten des Clusters gleich.",
+    "fieldAdminKeyHintEditDns": "Leer lassen, um den vorhandenen Schlüssel zu behalten. Er muss in allen Pods gleich sein: Jeder von ihnen kann auf dieser Adresse antworten.",
     "fieldAdminKeyHintNew": "Der für die Authentifizierung erforderliche X-API-Key",
-    "fieldAdminKeyHintNewCluster": "Der für die Authentifizierung erforderliche X-API-Key. Er ist für alle Knoten des Clusters gleich.",
+    "fieldAdminKeyHintNewDns": "Der für die Authentifizierung erforderliche X-API-Key. Er muss in allen Pods gleich sein: Jeder von ihnen kann auf dieser Adresse antworten.",
     "fieldAdminKeyPlaceholder": "Admin-Schlüssel eingeben",
     "fieldGatewayUrl": "Gateway-URL",
     "fieldClusterGatewayUrl": "Gateway-URL des Clusters",
@@ -1740,7 +1742,8 @@
       "enableWarning": "Dieser Knoten wird in die Überwachung und Gesundheitsprüfungen einbezogen.",
       "noCredentialsInUrl": "URLs mit Anmeldedaten (user:pass@) sind nicht erlaubt",
       "adminApiUrl": "Admin-API-URL",
-      "adminApiUrlHint": "Damit kann das Dashboard den Cluster über diesen Server konfigurieren, wenn ein anderer ausfällt. Er muss den Admin-Schlüssel des Clusters akzeptieren."
+      "adminApiUrlHint": "Damit kann das Dashboard den Cluster über diesen Server konfigurieren, wenn ein anderer ausfällt.",
+      "adminKeyHint": "Der X-API-Key der Admin API dieses Servers. Jeder Knoten hat seinen eigenen."
     },
     "drawer": {
       "general": "Allgemein",
@@ -1860,7 +1863,7 @@
       "different": "Andere Konfiguration",
       "upHint": "Sie antwortet, und das Dashboard kann den Cluster über sie konfigurieren.",
       "downHint": "Sie antwortet nicht.",
-      "keyRefusedHint": "Sie lehnt den Admin-Schlüssel des Clusters ab.",
+      "keyRefusedHint": "Sie lehnt den Admin-Schlüssel dieses Knotens ab.",
       "notVerifiedHint": "Sie antwortet, aber das Dashboard konnte noch nicht prüfen, ob sie die Konfiguration des Clusters hat. Sie wird nicht verwendet.",
       "differentHint": "Sie hat nicht die Konfiguration des Clusters. Sie wird nicht verwendet: Prüfen Sie, ob dieser Server dasselbe etcd nutzt."
     },

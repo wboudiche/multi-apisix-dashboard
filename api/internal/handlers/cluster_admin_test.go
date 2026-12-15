@@ -32,7 +32,7 @@ import (
 
 type fakeComparer services.ConfigMatch
 
-func (f fakeComparer) Compare(context.Context, *models.Instance, string) services.ConfigMatch {
+func (f fakeComparer) Compare(context.Context, *models.Instance, *models.Node) services.ConfigMatch {
 	return services.ConfigMatch(f)
 }
 
@@ -58,7 +58,11 @@ func TestNodeHandler_AdminAPI(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newNodeTestHandler(t, 50).WithClusterAdmin(fakeComparer(tt.match))
-			body := `{"name":"gw1b","control_api_url":"http://127.0.0.1:1","admin_api_url":"` + tt.url + `"}`
+			body := `{"name":"gw1b","control_api_url":"http://127.0.0.1:1","admin_api_url":"` + tt.url + `"`
+			if tt.url != "" {
+				body += `,"admin_key":"k"`
+			}
+			body += "}"
 			rec := callNode(t, h, http.MethodPost, tt.path, models.RoleSuperAdmin, body)
 			var got struct {
 				Code string      `json:"code"`
@@ -80,7 +84,7 @@ func TestNodeHandler_UpdateAdminAPI(t *testing.T) {
 	ctx := context.Background()
 	h := newNodeTestHandler(t, 50).WithClusterAdmin(fakeComparer(services.ConfigSame))
 	node := &models.Node{Name: "gw1b", ControlAPIURL: "http://127.0.0.1:1", Enabled: true,
-		AdminAPIURL: "http://gw1b:9180", VerifiedAdminAPIURL: "http://gw1b:9180"}
+		AdminAPIURL: "http://gw1b:9180", VerifiedAdminAPIURL: "http://gw1b:9180", AdminKey: "k"}
 	if err := h.nodeService.CreateNode(ctx, "inst-std", node); err != nil {
 		t.Fatal(err)
 	}
@@ -93,9 +97,9 @@ func TestNodeHandler_UpdateAdminAPI(t *testing.T) {
 	}{
 		{"left out", ``, services.ConfigDifferent, 200, "http://gw1b:9180", true},
 		{"the same again", `,"admin_api_url":"http://gw1b:9180"`, services.ConfigDifferent, 200, "http://gw1b:9180", true},
-		{"a different configuration", `,"admin_api_url":"http://new:9180"`, services.ConfigDifferent, 409, "http://gw1b:9180", true},
-		{"one that cannot be read", `,"admin_api_url":"http://new:9180"`, services.ConfigUnknown, 200, "http://new:9180", false},
-		{"the same configuration", `,"admin_api_url":"http://newer:9180"`, services.ConfigSame, 200, "http://newer:9180", true},
+		{"a different configuration", `,"admin_api_url":"http://new:9180","admin_key":"k2"`, services.ConfigDifferent, 409, "http://gw1b:9180", true},
+		{"one that cannot be read", `,"admin_api_url":"http://new:9180","admin_key":"k2"`, services.ConfigUnknown, 200, "http://new:9180", false},
+		{"the same configuration", `,"admin_api_url":"http://newer:9180","admin_key":"k2"`, services.ConfigSame, 200, "http://newer:9180", true},
 		{"removed", `,"admin_api_url":""`, services.ConfigSame, 200, "", false},
 	} {
 		h.admin = fakeComparer(tt.match)
@@ -264,4 +268,90 @@ func TestResolveDeployment(t *testing.T) {
 	resolves(models.Instance{ID: "i", Type: models.InstanceTypeDecoupled}, models.InstanceTypeDecoupled, models.NodeSourceStatic)
 	store.PutJSON(ctx, models.KeyPrefixNodes+"i/n", models.Node{ID: "n", InstanceID: "i", Name: "n"})
 	resolves(models.Instance{ID: "i"}, models.InstanceTypeStandard, models.NodeSourceStatic)
+}
+
+// TestNodeHandler_AdminKey: the key goes with the Admin API, is kept when an
+// update gives none, and is in no answer (clusters spec §4.1).
+func TestNodeHandler_AdminKey(t *testing.T) {
+	ctx := context.Background()
+	const nodes = "/instances/inst-std/nodes"
+	h := newNodeTestHandler(t, 50).WithClusterAdmin(fakeComparer(services.ConfigSame))
+	call := func(method, path, body string, status int, code string) string {
+		t.Helper()
+		rec := callNode(t, h, method, path, models.RoleSuperAdmin, body)
+		if rec.Code != status || (code != "" && !strings.Contains(rec.Body.String(), `"`+code+`"`)) {
+			t.Errorf("%s %s: %d %s, want %d %s", method, body, rec.Code, rec.Body, status, code)
+		}
+		if strings.Contains(rec.Body.String(), "secret-") {
+			t.Errorf("%s %s answers the key: %s", method, path, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	const gw1b = `{"name":"gw1b","control_api_url":"http://127.0.0.1:1"`
+
+	call(http.MethodPost, nodes, gw1b+`,"admin_api_url":"http://gw1b:9180"}`, 400, adminKeyRequiredCode)
+	call(http.MethodPost, nodes, gw1b+`,"admin_api_url":"http://gw1b:9180","admin_key":"  "}`, 400, adminKeyRequiredCode)
+	call(http.MethodPost, nodes, gw1b+`,"admin_key":"secret-1"}`, 400, "")
+
+	var created struct{ Node models.Node }
+	json.Unmarshal([]byte(call(http.MethodPost, nodes, gw1b+`,"admin_api_url":"http://gw1b:9180","admin_key":" secret-1 "}`, 201, "")), &created)
+	node := nodes + "/" + created.Node.ID
+	holds := func(step, want string) {
+		t.Helper()
+		if got, _ := h.nodeService.GetNode(ctx, "inst-std", created.Node.ID); got == nil || got.AdminKey != want {
+			t.Errorf("%s: got %+v, want the key %q", step, got, want)
+		}
+	}
+	holds("created", "secret-1")
+	call(http.MethodGet, nodes, "", 200, "")
+	call(http.MethodGet, node, "", 200, "")
+	call(http.MethodPut, node, gw1b+`,"admin_api_url":"http://gw1b:9180","admin_key":""}`, 200, "")
+	holds("given none", "secret-1")
+	call(http.MethodPut, node, gw1b+`,"admin_key":"secret-2"}`, 200, "")
+	holds("given another", "secret-2")
+	call(http.MethodPut, node, gw1b+`,"admin_api_url":"http://gw9:9180"}`, 400, adminKeyRequiredCode)
+	holds("moved without its key", "secret-2")
+	call(http.MethodPut, node, gw1b+`,"admin_api_url":"http://GW1B:9180/"}`, 200, "")
+	holds("the same address, written otherwise", "secret-2")
+	call(http.MethodPut, node, gw1b+`,"admin_api_url":"http://gw9:9180","admin_key":"secret-3"}`, 200, "")
+	holds("moved with its key", "secret-3")
+	call(http.MethodPut, node, gw1b+`,"admin_api_url":""}`, 200, "")
+	holds("its Admin API removed", "")
+}
+
+// TestRefusesClusterKey: a cluster has no key but the one of the server whose
+// Admin API is its own.
+func TestRefusesClusterKey(t *testing.T) {
+	store := newFakeInstanceStore()
+	store.PutJSON(context.Background(), models.KeyPrefixNodes+"i/gw2",
+		models.Node{ID: "gw2", InstanceID: "i", Name: "gw2", AdminAPIURL: "http://gw2:9180", AdminKey: "key-2"})
+	h := &InstanceHandler{nodeService: services.NewNodeServiceWithStore(store, &config.Config{})}
+	for _, tt := range []struct {
+		name, url, given string
+		changed          bool
+		code, key        string
+	}{
+		{"moved to a server", "http://GW2:9180/", "", true, "", "key-2"},
+		{"moved to a server, with its key", "http://gw2:9180", "key-2", true, "", "key-2"},
+		{"another key for a server", "http://gw2:9180", "other", false, adminKeyOfNodeCode, ""},
+		{"moved to no server", "http://gw9:9180", "", true, adminAPINotANodeCode, ""},
+		{"moved to no server, with a key", "http://gw9:9180", "key-9", true, "", "key-9"},
+		// Its servers are not added yet, or the one it had was deleted.
+		{"left on no server", "http://gw1:9180", "", false, "", "key-1"},
+	} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPut, "/", nil)
+		instance := &models.Instance{ID: "i", AdminAPIURL: tt.url, AdminKey: "key-1", NodeSource: models.NodeSourceStatic}
+		if tt.given != "" {
+			instance.AdminKey = tt.given
+		}
+		refused := h.refusesClusterKey(c, instance, tt.given, tt.changed)
+		if refused != (tt.code != "") || (refused && (rec.Code != 409 || !strings.Contains(rec.Body.String(), tt.code))) {
+			t.Errorf("%s: refused %v, %d %s", tt.name, refused, rec.Code, rec.Body)
+		}
+		if !refused && instance.AdminKey != tt.key {
+			t.Errorf("%s: got the key %s, want %s", tt.name, instance.AdminKey, tt.key)
+		}
+	}
 }

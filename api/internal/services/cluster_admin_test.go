@@ -86,12 +86,15 @@ func newTestClusterAdmin(store NodeStore, allowLoopback bool) *ClusterAdmin {
 	}})
 }
 
+// serverKey is the admin key of each server of testCluster: its own.
+func serverKey(i int) string { return fmt.Sprintf("key-%d", i+1) }
+
 // testCluster is a standard cluster of these servers, verified, added in this
 // order; the first one's Admin API is the cluster's.
 func testCluster(t *testing.T, urls ...string) (*models.Instance, *ClusterAdmin, *memStore) {
 	t.Helper()
 	store := newMemStore()
-	instance := &models.Instance{ID: "inst-1", Name: "cluster", Type: models.InstanceTypeStandard, AdminAPIURL: urls[0], AdminKey: "k"}
+	instance := &models.Instance{ID: "inst-1", Name: "cluster", Type: models.InstanceTypeStandard, AdminAPIURL: urls[0], AdminKey: serverKey(0)}
 	ctx := context.Background()
 	if err := store.PutJSON(ctx, models.KeyPrefixInstances+instance.ID, instance); err != nil {
 		t.Fatal(err)
@@ -101,7 +104,7 @@ func testCluster(t *testing.T, urls ...string) (*models.Instance, *ClusterAdmin,
 		id := fmt.Sprintf("gw%d", i+1)
 		if err := store.PutJSON(ctx, nodeKey(instance.ID, id), models.Node{
 			ID: id, InstanceID: instance.ID, Name: id, Enabled: true, ControlAPIURL: u,
-			AdminAPIURL: u, VerifiedAdminAPIURL: u,
+			AdminAPIURL: u, VerifiedAdminAPIURL: u, AdminKey: serverKey(i),
 			CreatedAt: models.NullTime(added.Add(time.Duration(i) * time.Hour)),
 		}); err != nil {
 			t.Fatal(err)
@@ -145,6 +148,9 @@ func TestClusterAdmin_TargetOrder(t *testing.T) {
 		}, []string{gw1, gw3}},
 		{"not a server's that has none", func(_ *models.Instance, _ *ClusterAdmin, s *memStore) {
 			editNode(t, s, "gw2", func(n *models.Node) { n.AdminAPIURL, n.VerifiedAdminAPIURL = "", "" })
+		}, []string{gw1, gw3}},
+		{"not a server's whose key is not known", func(_ *models.Instance, _ *ClusterAdmin, s *memStore) {
+			editNode(t, s, "gw2", func(n *models.Node) { n.AdminKey = "" })
 		}, []string{gw1, gw3}},
 		{"the cluster's last when it is a disabled server's", func(_ *models.Instance, _ *ClusterAdmin, s *memStore) {
 			editNode(t, s, "gw1", func(n *models.Node) { n.Enabled = false })
@@ -290,7 +296,7 @@ func TestCallAdminAPI_RemembersFailures(t *testing.T) {
 		t.Errorf("gw1 got %d calls, gw2 %d, want 1 and 2", gw1.calls.Load(), gw2.calls.Load())
 	}
 	gw1.answer = answers(200, `{"total":0}`)
-	if state := admin.check(context.Background(), instance, gw1.URL); state != models.AdminAPIStateUp {
+	if state := admin.check(context.Background(), instance, nil); state != models.AdminAPIStateUp {
 		t.Errorf("gw1 reads as %s", state)
 	}
 	read()
@@ -380,8 +386,8 @@ func TestClusterAdmin_Check(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			gw1, gw2 := newAdminServer(t, tt.answer), newAdminServer(t, tt.answer)
 			instance, admin, _ := testCluster(t, gw1.URL, gw2.URL)
-			for _, u := range []string{gw1.URL, gw2.URL} {
-				if got := admin.check(context.Background(), instance, u); got != tt.want {
+			for _, server := range []*models.Node{nil, {AdminAPIURL: gw1.URL}, {AdminAPIURL: gw2.URL, AdminKey: "k"}} {
+				if got := admin.check(context.Background(), instance, server); got != tt.want {
 					t.Errorf("got %s, want %s", got, tt.want)
 				}
 			}
@@ -410,7 +416,7 @@ func TestClusterAdmin_Compare(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			own, server := newAdminServer(t, lists(tt.own)), newAdminServer(t, tt.server)
 			instance, admin, _ := testCluster(t, own.URL)
-			if got := admin.Compare(context.Background(), instance, server.URL); got != tt.want {
+			if got := admin.Compare(context.Background(), instance, &models.Node{AdminAPIURL: server.URL, AdminKey: "k"}); got != tt.want {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
@@ -419,7 +425,7 @@ func TestClusterAdmin_Compare(t *testing.T) {
 	t.Run("a stopped cluster", func(t *testing.T) {
 		server := newAdminServer(t, lists(route("r1", 7)))
 		instance, admin, _ := testCluster(t, "http://127.0.0.1:1")
-		if got := admin.Compare(context.Background(), instance, server.URL); got != ConfigUnknown {
+		if got := admin.Compare(context.Background(), instance, &models.Node{AdminAPIURL: server.URL, AdminKey: "k"}); got != ConfigUnknown {
 			t.Errorf("got %v", got)
 		}
 	})
@@ -432,7 +438,7 @@ func TestClusterAdmin_Compare(t *testing.T) {
 		}
 		own, server := newAdminServer(t, write), newAdminServer(t, write)
 		instance, admin, _ := testCluster(t, own.URL)
-		if got := admin.Compare(context.Background(), instance, server.URL); got != ConfigSame {
+		if got := admin.Compare(context.Background(), instance, &models.Node{AdminAPIURL: server.URL, AdminKey: "k"}); got != ConfigSame {
 			t.Errorf("got %v", got)
 		}
 	})
@@ -490,7 +496,7 @@ func TestPoller_VerifiesServers(t *testing.T) {
 	sync()
 	expect("a second difference", false, models.AdminAPIStateDifferent)
 
-	editNode(t, store, "gw2", func(n *models.Node) { n.AdminAPIURL = "" })
+	editNode(t, store, "gw2", func(n *models.Node) { n.AdminAPIURL, n.AdminKey = "", "" })
 	expect("no Admin API", false, models.AdminAPIStateNotConfigured)
 }
 
@@ -563,7 +569,7 @@ func TestNodeService_UpdateKeepsVerification(t *testing.T) {
 	if err := svc.ForgetVerifiedAdminAPIs(ctx, "inst-1", true); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := svc.GetNode(ctx, "inst-1", "gw2"); got.AdminAPIURL != "" {
+	if got, _ := svc.GetNode(ctx, "inst-1", "gw2"); got.AdminAPIURL != "" || got.AdminKey != "" {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -712,4 +718,97 @@ func TestNodeService_EnabledAgainIsVerifiedAgain(t *testing.T) {
 			}
 		})
 	}
+}
+
+// keyed answers as next does to the admin key it expects, and refuses any other,
+// as a gateway with a key of its own.
+func keyed(key string, next func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-Key") != key {
+			answers(401, `{"error_msg":"wrong key"}`)(w, r)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// TestServersHaveTheirOwnKey: each Admin API is sent its own server's key, to be
+// used, checked and compared, and never another's (clusters spec §4.1).
+func TestServersHaveTheirOwnKey(t *testing.T) {
+	ctx := context.Background()
+	gw1 := newAdminServer(t, keyed("key-1", lists(route("r1", 7))))
+	gw2 := newAdminServer(t, keyed("key-2", lists(route("r1", 7))))
+	instance, admin, store := testCluster(t, gw1.URL, gw2.URL)
+	nodes, err := listStoredNodes(ctx, store, instance.ID)
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("%d nodes, %v", len(nodes), err)
+	}
+	for _, node := range nodes {
+		if got := admin.check(ctx, instance, node); got != models.AdminAPIStateUp {
+			t.Errorf("%s reads as %s", node.Name, got)
+		}
+		if got := admin.Compare(ctx, instance, node); got != ConfigSame {
+			t.Errorf("%s compares as %v", node.Name, got)
+		}
+	}
+	wrong := &models.Node{AdminAPIURL: gw2.URL, AdminKey: "key-1"}
+	if got := admin.check(ctx, instance, wrong); got != models.AdminAPIStateKeyRefused {
+		t.Errorf("another server's key reads as %s", got)
+	}
+
+	// The first one down, the second is configured with its own key.
+	gw1.Close()
+	for _, method := range []string{"GET", "PUT"} {
+		resp, err := CallAdminAPI(ctx, http.DefaultClient, instance, AdminCall{Method: method, Path: "/routes"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: got %d from the second server", method, resp.StatusCode)
+		}
+	}
+}
+
+// TestNodeService_GivesItsKey: the cluster's own Admin API is one of its servers',
+// and has the key of that server.
+func TestNodeService_GivesItsKey(t *testing.T) {
+	ctx := context.Background()
+	_, _, store := testCluster(t, "http://gw1:9180", "http://gw2:9180")
+	svc := NewNodeServiceWithStore(store, &config.Config{Node: config.NodeConfig{MaxPerInstance: 50}})
+	expect := func(step, want string) {
+		t.Helper()
+		var instance models.Instance
+		store.GetJSON(ctx, models.KeyPrefixInstances+"inst-1", &instance)
+		if instance.AdminKey != want || instance.AdminAPIURL != "http://gw1:9180" || instance.Name != "cluster" {
+			t.Errorf("%s: got %+v, want the key %s", step, instance, want)
+		}
+	}
+	setKey := func(id, key string) {
+		t.Helper()
+		node, err := svc.GetNode(ctx, "inst-1", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node.AdminKey = key
+		if err := svc.UpdateNode(ctx, "inst-1", node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setKey("gw2", "new-2")
+	expect("another server's changed", "key-1")
+	setKey("gw1", "new-1")
+	expect("its server's changed", "new-1")
+
+	// Deleted, the cluster goes on with the key it left.
+	if err := svc.DeleteNode(ctx, "inst-1", "gw1"); err != nil {
+		t.Fatal(err)
+	}
+	expect("its server deleted", "new-1")
+	node := nodeCreateInput("gw1", "http://gw1:9090")
+	node.AdminAPIURL, node.AdminKey = "http://GW1:9180/", "newer-1"
+	if err := svc.CreateNode(ctx, "inst-1", node); err != nil {
+		t.Fatal(err)
+	}
+	expect("its server added again", "newer-1")
 }

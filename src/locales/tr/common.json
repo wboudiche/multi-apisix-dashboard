@@ -100,11 +100,13 @@
     "fieldAdminUrl": "Yönetim API'si URL'si",
     "fieldAdminUrlHint": "APISIX Yönetim API'sinin erişilebilir olduğu URL",
     "fieldAdminUrlHintDecoupled": "Kontrol Düzleminin Yönetim API'si: panel kümeyi bunun üzerinden yapılandırır.",
+    "fieldAdminUrlHintCluster": "Kümenin düğümlerinden birinin Admin API URL'si. Panel o düğümün yönetim anahtarını kullanır.",
+    "adminApiNotANode": "Bu kümenin hiçbir düğümü bu Admin API URL'sine sahip değil. Önce düğümü yönetim anahtarıyla ekleyin.",
     "fieldAdminKey": "Yönetim anahtarı",
     "fieldAdminKeyHintEdit": "Mevcut anahtarı korumak için boş bırakın",
-    "fieldAdminKeyHintEditCluster": "Mevcut anahtarı korumak için boş bırakın. Kümenin tüm düğümleri için aynıdır.",
+    "fieldAdminKeyHintEditDns": "Mevcut anahtarı korumak için boş bırakın. Tüm podlarda aynı olmalıdır: bu adreste herhangi biri yanıt verebilir.",
     "fieldAdminKeyHintNew": "Kimlik doğrulama için gereken X-API-Key",
-    "fieldAdminKeyHintNewCluster": "Kimlik doğrulama için gereken X-API-Key. Kümenin tüm düğümleri için aynıdır.",
+    "fieldAdminKeyHintNewDns": "Kimlik doğrulama için gereken X-API-Key. Tüm podlarda aynı olmalıdır: bu adreste herhangi biri yanıt verebilir.",
     "fieldAdminKeyPlaceholder": "Yönetim anahtarını girin",
     "fieldGatewayUrl": "Ağ geçidi URL'si",
     "fieldClusterGatewayUrl": "Küme ağ geçidi URL'si",
@@ -1740,7 +1742,8 @@
       "enableWarning": "Bu düğüm izleme ve sağlık kontrollerine dahil edilecek.",
       "noCredentialsInUrl": "Kimlik bilgileri (user:pass@) içeren URL'ler izin verilmemektedir",
       "adminApiUrl": "Yönetim API'si URL'si",
-      "adminApiUrlHint": "Başka bir sunucu çalışmadığında panelin kümeyi bu sunucu üzerinden yapılandırmasını sağlar. Kümenin yönetim anahtarını kabul etmelidir."
+      "adminApiUrlHint": "Başka bir sunucu çalışmadığında panelin kümeyi bu sunucu üzerinden yapılandırmasını sağlar.",
+      "adminKeyHint": "Bu sunucunun Admin API'sinin X-API-Key değeri. Her düğümün kendi anahtarı vardır."
     },
     "drawer": {
       "general": "Genel",
@@ -1860,7 +1863,7 @@
       "different": "Farklı yapılandırma",
       "upHint": "Yanıt veriyor ve panel kümeyi onun üzerinden yapılandırabilir.",
       "downHint": "Yanıt vermiyor.",
-      "keyRefusedHint": "Kümenin yönetim anahtarını reddediyor.",
+      "keyRefusedHint": "Bu düğümün yönetim anahtarını reddediyor.",
       "notVerifiedHint": "Yanıt veriyor, ancak panel kümenin yapılandırmasına sahip olduğunu henüz doğrulayamadı. Kullanılmıyor.",
       "differentHint": "Kümenin yapılandırmasına sahip değil. Kullanılmıyor: bu sunucunun aynı etcd'yi kullandığını kontrol edin."
     },

@@ -45,6 +45,8 @@ const (
 	// differentConfigurationCode: the Admin API given to a server does not
 	// hold its cluster's configuration.
 	differentConfigurationCode = "different_configuration"
+	// adminKeyRequiredCode: an Admin API was given to a server without its key.
+	adminKeyRequiredCode = "admin_key_required"
 	// adminAPINotAllowedCode: a data plane has no Admin API.
 	adminAPINotAllowedCode = "admin_api_not_allowed"
 	// nodesFromDNSCode: the nodes of the instance are found by DNS, and are
@@ -68,10 +70,10 @@ type NodeHandler struct {
 	concurrency int
 }
 
-// adminComparer says whether an Admin API holds a cluster's configuration
-// (*services.ClusterAdmin).
+// adminComparer says whether a server's Admin API holds its cluster's
+// configuration (*services.ClusterAdmin).
 type adminComparer interface {
-	Compare(ctx context.Context, instance *models.Instance, adminURL string) services.ConfigMatch
+	Compare(ctx context.Context, instance *models.Instance, server *models.Node) services.ConfigMatch
 }
 
 // WithClusterAdmin has the Admin API given to a server compared with its
@@ -97,7 +99,7 @@ type nodeWithStatus struct {
 // withStatus attaches the cached poller status to a node, omitting it when
 // no cycle has run yet.
 func (h *NodeHandler) withStatus(instanceID string, node *models.Node) nodeWithStatus {
-	out := nodeWithStatus{Node: *node}
+	out := nodeWithStatus{Node: node.WithoutSecrets()}
 	if h.statusCache != nil {
 		if status, ok := services.NodeStatusOf(node, h.statusCache, instanceID); ok {
 			out.Status = &status
@@ -135,9 +137,13 @@ type upsertNodeRequest struct {
 	ControlAPIURL string `json:"control_api_url"`
 	// AdminAPIURL is a pointer so that an update that leaves it out, from a
 	// client older than it, keeps the one stored.
-	AdminAPIURL *string  `json:"admin_api_url"`
-	Tags        []string `json:"tags"`
-	Enabled     *bool    `json:"enabled"`
+	AdminAPIURL *string `json:"admin_api_url"`
+	// AdminKey is the key of that Admin API. Empty on an update that leaves
+	// the address as it is, the key stored is kept: it is never shown, so it
+	// cannot be sent back.
+	AdminKey string   `json:"admin_key"`
+	Tags     []string `json:"tags"`
+	Enabled  *bool    `json:"enabled"`
 }
 
 // trim takes away the spaces around what was typed or pasted: an address with
@@ -147,6 +153,7 @@ func (r *upsertNodeRequest) trim() {
 	r.Description = strings.TrimSpace(r.Description)
 	r.GatewayURL = strings.TrimSpace(r.GatewayURL)
 	r.ControlAPIURL = strings.TrimSpace(r.ControlAPIURL)
+	r.AdminKey = strings.TrimSpace(r.AdminKey)
 }
 
 // refusesFields refuses a request with no name, or whose addresses a node may
@@ -192,6 +199,32 @@ func (r *upsertNodeRequest) adminAPIURL() string {
 	return strings.TrimSpace(*r.AdminAPIURL)
 }
 
+// refusesAdminKey gives a server the admin key of a request, the one it has when
+// the request gives none, and refuses an Admin API with no key or a key with no
+// Admin API (clusters spec §4.1). The key it has is its present address's: one
+// that moves needs its key again, or the old one would be sent to the new
+// address. It reports whether it did. node still has its present address.
+func (h *NodeHandler) refusesAdminKey(c *gin.Context, instance *models.Instance, node *models.Node, adminURL, key string) bool {
+	if key != "" || services.NormalizeAdminAPIURL(adminURL) != services.NormalizeAdminAPIURL(node.AdminAPIURL) {
+		node.AdminKey = key
+	}
+	switch {
+	case adminURL != "" && instance.IsControlPlaneOnly():
+		// Refused for its address, by refusesAdminAPI.
+		return false
+	case adminURL != "" && node.AdminKey == "":
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "admin_key is required: it is the key of this node's Admin API",
+			"code":  adminKeyRequiredCode,
+		})
+		return true
+	case adminURL == "" && key != "":
+		c.JSON(http.StatusBadRequest, gin.H{"error": "admin_key is the key of an Admin API: give admin_api_url too"})
+		return true
+	}
+	return false
+}
+
 // refusesAdminAPI gives a server the Admin API of a request, if the cluster may be
 // configured through it (clusters spec §4.2, §4.4). It answers the refusal,
 // and reports whether there was one.
@@ -215,7 +248,7 @@ func (h *NodeHandler) refusesAdminAPI(c *gin.Context, instance *models.Instance,
 	if h.admin == nil || services.NormalizeAdminAPIURL(adminURL) == services.NormalizeAdminAPIURL(instance.AdminAPIURL) {
 		return false
 	}
-	switch h.admin.Compare(ctx, instance, adminURL) {
+	switch h.admin.Compare(ctx, instance, node) {
 	case services.ConfigDifferent:
 		c.JSON(http.StatusConflict, gin.H{
 			"error": "this Admin API does not have the same configuration as the cluster",
@@ -335,7 +368,7 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		Enabled: enabled,
 	}
 
-	if h.refusesAdminAPI(c, instance, &node, req.adminAPIURL()) {
+	if h.refusesAdminKey(c, instance, &node, req.adminAPIURL(), req.AdminKey) || h.refusesAdminAPI(c, instance, &node, req.adminAPIURL()) {
 		return
 	}
 
@@ -351,7 +384,7 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		go h.poller.ProbeNodeNow(context.WithoutCancel(c.Request.Context()), instance.ID, &node)
 	}
 
-	response := gin.H{"node": node}
+	response := gin.H{"node": node.WithoutSecrets()}
 	if warning := h.connectionWarning(c.Request.Context(), &node); warning != "" {
 		response["connection_warning"] = warning
 	}
@@ -427,8 +460,15 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 		node.Enabled = *req.Enabled
 	}
 	node.ID = nodeID
-	adminURLChanged := req.AdminAPIURL != nil && req.adminAPIURL() != stored.AdminAPIURL
-	if adminURLChanged && h.refusesAdminAPI(c, instance, &node, req.adminAPIURL()) {
+	adminURL := stored.AdminAPIURL
+	if req.AdminAPIURL != nil {
+		adminURL = req.adminAPIURL()
+	}
+	if h.refusesAdminKey(c, instance, &node, adminURL, req.AdminKey) {
+		return
+	}
+	adminURLChanged := adminURL != stored.AdminAPIURL
+	if adminURLChanged && h.refusesAdminAPI(c, instance, &node, adminURL) {
 		return
 	}
 
@@ -443,7 +483,7 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 		return
 	}
 
-	if h.poller != nil && (urlsChanged || reEnabled) {
+	if h.poller != nil && (urlsChanged || reEnabled || node.AdminKey != stored.AdminKey) {
 		// The probe outlives the request, whose context ends with the response.
 		go h.poller.ProbeNodeNow(context.WithoutCancel(c.Request.Context()), instance.ID, &node)
 	}

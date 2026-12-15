@@ -380,11 +380,11 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 	}
 
 	// 7. A gateway that was on its own is a cluster from its first node on,
-	// and stays one without any (clusters spec §3.3). Only that is changed,
-	// on the record as it is now: the whole record read above, written back,
-	// undid an edit of the instance made meanwhile, a new admin key put back
-	// to the old one.
-	if !instance.IsCluster(false) {
+	// and stays one without any (clusters spec §3.3). Its own Admin API takes
+	// the key of the server that has it. Only that is changed, on the record
+	// as it is now: the whole record read above, written back, undid an edit
+	// of the instance made meanwhile.
+	if !instance.IsCluster(false) || givesKey(instance, node) {
 		err := s.store.UpdateJSON(ctx, models.KeyPrefixInstances+instanceID, func(current []byte) (interface{}, error) {
 			var fresh models.Instance
 			if json.Unmarshal(current, &fresh) != nil || fresh.ID == "" {
@@ -393,10 +393,15 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 			if fresh.NodesFromDNS() {
 				return nil, ErrNodesFromDNS
 			}
-			if fresh.IsCluster(false) {
+			if fresh.IsCluster(false) && !givesKey(&fresh, node) {
 				return nil, nil
 			}
-			fresh.NodeSource = models.NodeSourceStatic
+			if !fresh.IsCluster(false) {
+				fresh.NodeSource = models.NodeSourceStatic
+			}
+			if givesKey(&fresh, node) {
+				fresh.AdminKey = node.AdminKey
+			}
 			return &fresh, nil
 		})
 		if err != nil {
@@ -409,6 +414,44 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 	}
 
 	return nil
+}
+
+// givesKey says a server has the instance's own Admin API, with another key than
+// the instance holds for it: the server's is the one to use.
+func givesKey(instance *models.Instance, server *models.Node) bool {
+	return server.AdminKey != "" && server.AdminKey != instance.AdminKey &&
+		!instance.IsControlPlaneOnly() && !instance.NodesFromDNS() &&
+		sameAdminAPI(server.AdminAPIURL, instance.AdminAPIURL)
+}
+
+// giveKey has an instance hold the key of the server whose Admin API is its own.
+func (s *NodeService) giveKey(ctx context.Context, instanceID string, server *models.Node) error {
+	return s.store.UpdateJSON(ctx, models.KeyPrefixInstances+instanceID, func(current []byte) (interface{}, error) {
+		var instance models.Instance
+		if json.Unmarshal(current, &instance) != nil || instance.ID == "" {
+			return nil, fmt.Errorf("instance %s not found", instanceID)
+		}
+		if !givesKey(&instance, server) {
+			return nil, nil
+		}
+		instance.AdminKey = server.AdminKey
+		return &instance, nil
+	})
+}
+
+// ServerWithAdminAPI is the server of an instance that has this Admin API, nil
+// if none does.
+func (s *NodeService) ServerWithAdminAPI(ctx context.Context, instanceID, adminURL string) (*models.Node, error) {
+	nodes, err := s.StoredNodes(ctx, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	for _, node := range nodes {
+		if node.AdminAPIURL != "" && sameAdminAPI(node.AdminAPIURL, adminURL) {
+			return node, nil
+		}
+	}
+	return nil, nil
 }
 
 // nodeConflict reads the node holding a claimed slot to name it in the
@@ -520,6 +563,12 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	for _, i := range claimed {
 		_ = s.releaseIndex(ctx, instanceID, slots[i].kind, slots[i].old, node.ID)
 	}
+	if node.AdminKey != "" {
+		// Saving the same edit again makes up for a failure here.
+		if err := s.giveKey(ctx, instanceID, node); err != nil {
+			return fmt.Errorf("node saved, but the cluster does not have its admin key: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -555,7 +604,7 @@ func (s *NodeService) SetAdminAPIVerified(ctx context.Context, instanceID, nodeI
 // ForgetVerifiedAdminAPIs has an instance's servers verified again before the
 // dashboard configures it through one: what they were compared to, its own
 // Admin API, changed. With dropAdminAPIs they lose their address too, as the
-// data planes of an instance made decoupled, which have none.
+// data planes of an instance made decoupled, which have none, and the key of it.
 func (s *NodeService) ForgetVerifiedAdminAPIs(ctx context.Context, instanceID string, dropAdminAPIs bool) error {
 	s.records.Lock()
 	defer s.records.Unlock()
@@ -570,7 +619,7 @@ func (s *NodeService) ForgetVerifiedAdminAPIs(ctx context.Context, instanceID st
 		}
 		node.VerifiedAdminAPIURL = ""
 		if dropAdminAPIs {
-			node.AdminAPIURL = ""
+			node.AdminAPIURL, node.AdminKey = "", ""
 		}
 		if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
 			return err

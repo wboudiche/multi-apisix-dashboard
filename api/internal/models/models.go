@@ -43,8 +43,11 @@ type Instance struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	AdminAPIURL string `json:"admin_api_url"` // e.g., http://localhost:9180
-	AdminKey    string `json:"admin_key"`
-	GatewayURL  string `json:"gateway_url"` // e.g., http://localhost:9080
+	// AdminKey is the key of the Admin API at AdminAPIURL, and of no other. In
+	// a standard cluster of servers entered by hand, that Admin API is one of
+	// theirs, and this its key (Node.AdminKey).
+	AdminKey   string `json:"admin_key"`
+	GatewayURL string `json:"gateway_url"` // e.g., http://localhost:9080
 	// Where this gateway serves APISIX's Control API, e.g.
 	// http://localhost:9090. Optional, and empty for most gateways: APISIX
 	// binds it to loopback inside the process by default, so exposing it is a
@@ -874,6 +877,9 @@ type Node struct {
 	// AdminAPIURL is where this server of a standard cluster can be
 	// configured, for when the cluster's own Admin API is down. Optional.
 	AdminAPIURL string `json:"admin_api_url,omitempty"`
+	// AdminKey is the key of this server's Admin API: each server has its own.
+	// It is stored, and never sent to a browser: see WithoutSecrets.
+	AdminKey string `json:"admin_key,omitempty"`
 	// VerifiedAdminAPIURL is the AdminAPIURL found to hold the cluster's
 	// configuration, written by the dashboard alone; see AdminAPIVerified.
 	VerifiedAdminAPIURL string    `json:"verified_admin_api_url,omitempty"`
@@ -885,6 +891,13 @@ type Node struct {
 	// TLSName is the name the certificate of a node found by DNS is for: its
 	// address has none. Never stored, like the node.
 	TLSName string `json:"-"`
+}
+
+// WithoutSecrets is a copy of the node as it is answered, without its admin
+// key.
+func (n Node) WithoutSecrets() Node {
+	n.AdminKey = ""
+	return n
 }
 
 // AdminAPIVerified says the cluster may be configured through this server: it

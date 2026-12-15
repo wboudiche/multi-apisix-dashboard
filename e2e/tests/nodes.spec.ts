@@ -202,8 +202,9 @@ test('registers a cluster with its first server, and adds another on its nodes p
   await field(i18n.t('instances.fieldType')).click();
   await page.getByRole('option', { name: i18n.t('instances.typeStandardCluster') }).click();
   await field(i18n.t('instances.fieldName')).fill(name);
-  await form.getByLabel(i18n.t('instances.fieldAdminKey')).fill('unused-by-this-spec');
   const founder = form.getByRole('group', { name: i18n.t('instances.firstNode') });
+  // Each server has its own key, asked beside its Admin API.
+  await founder.getByLabel(i18n.t('instances.fieldAdminKey')).fill('founder-key');
   await founder.getByRole('textbox', { name: i18n.t('instances.nodeName') }).fill(first);
   await founder
     .getByRole('textbox', { name: i18n.t('instances.fieldAdminUrl') })
@@ -231,6 +232,7 @@ test('registers a cluster with its first server, and adds another on its nodes p
     name: second,
     controlApiUrl: nodeUrl(second),
     adminApiUrl: `http://joiner.${NOWHERE}:9180`,
+    adminKey: 'joiner-key',
   });
   await expect(nodesPom.getNodeRow(page, second)).toBeVisible();
 
@@ -255,6 +257,7 @@ test('refuses a server the Admin API of another instance', async ({ page }) => {
     name: 'intruder',
     controlApiUrl: nodeUrl('intruder'),
     adminApiUrl: other.admin_api_url,
+    adminKey: 'intruder-key',
   });
 
   await uiHasToastMsg(page, {

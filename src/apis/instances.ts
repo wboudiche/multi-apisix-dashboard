@@ -127,6 +127,7 @@ export const INSTANCE_CONFLICT = {
   hasDependencies: 'instance_has_dependencies',
   hasNodes: 'instance_has_nodes',
   adminApiInUse: 'admin_api_in_use',
+  adminApiNotANode: 'admin_api_not_a_node',
 } as const;
 
 export type InstanceConflict = {

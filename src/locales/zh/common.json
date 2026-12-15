@@ -100,11 +100,13 @@
     "fieldAdminUrl": "Admin API 地址",
     "fieldAdminUrlHint": "APISIX Admin API 的访问地址",
     "fieldAdminUrlHintDecoupled": "控制平面的 Admin API：仪表板通过它配置集群。",
+    "fieldAdminUrlHintCluster": "集群中某个节点的 Admin API URL。仪表板使用该节点的 Admin 密钥。",
+    "adminApiNotANode": "此集群中没有节点使用该 Admin API URL。请先添加该节点及其 Admin 密钥。",
     "fieldAdminKey": "Admin 密钥",
     "fieldAdminKeyHintEdit": "留空则保留现有密钥",
-    "fieldAdminKeyHintEditCluster": "留空则保留现有密钥。集群的所有节点使用同一个密钥。",
+    "fieldAdminKeyHintEditDns": "留空则保留现有密钥。所有 Pod 中的密钥必须相同：任何一个 Pod 都可能在此地址上应答。",
     "fieldAdminKeyHintNew": "认证所需的 X-API-Key",
-    "fieldAdminKeyHintNewCluster": "认证所需的 X-API-Key。集群的所有节点使用同一个密钥。",
+    "fieldAdminKeyHintNewDns": "认证所需的 X-API-Key。所有 Pod 中的密钥必须相同：任何一个 Pod 都可能在此地址上应答。",
     "fieldAdminKeyPlaceholder": "输入 Admin 密钥",
     "fieldGatewayUrl": "网关地址",
     "fieldClusterGatewayUrl": "集群网关地址",
@@ -1734,7 +1736,8 @@
       "enableWarning": "此节点将纳入监控和健康检查。",
       "noCredentialsInUrl": "URLs with credentials (user:pass@) are not allowed",
       "adminApiUrl": "Admin API 地址",
-      "adminApiUrlHint": "当其他服务器宕机时，仪表板可通过此服务器配置集群。它必须接受集群的 Admin 密钥。"
+      "adminApiUrlHint": "当其他服务器宕机时，仪表板可通过此服务器配置集群。",
+      "adminKeyHint": "此服务器 Admin API 的 X-API-Key。每个节点都有自己的密钥。"
     },
     "drawer": {
       "general": "常规",
@@ -1853,7 +1856,7 @@
       "different": "配置不同",
       "upHint": "有响应，仪表板可以通过它配置集群。",
       "downHint": "无响应。",
-      "keyRefusedHint": "拒绝集群的 Admin 密钥。",
+      "keyRefusedHint": "拒绝此节点的 Admin 密钥。",
       "notVerifiedHint": "有响应，但仪表板尚未能确认它具有集群的配置，因此不使用它。",
       "differentHint": "它没有集群的配置，因此不使用它：请检查此服务器是否使用同一 etcd。"
     },
