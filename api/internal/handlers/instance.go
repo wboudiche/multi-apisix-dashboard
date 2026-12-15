@@ -322,30 +322,6 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 		return
 	}
 
-	// The Admin API of a server of a cluster is refused outright, unlike
-	// another instance's: the rights on one would not hold on the other.
-	if h.refusesServerAdminAPI(c, req.AdminAPIURL, "") {
-		return
-	}
-
-	// Two instances may legitimately address one gateway with different admin
-	// keys, so a shared Admin API URL is a warning the caller confirms, not an error.
-	if !isForced(c) {
-		conflict, err := h.instanceService.FindAdminAPIURLConflict(c.Request.Context(), req.AdminAPIURL, "")
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		if conflict != nil {
-			c.JSON(http.StatusConflict, gin.H{
-				"error":                "Another instance already uses this Admin API URL",
-				"code":                 duplicateAdminAPIURLCode,
-				"conflicting_instance": conflict.Name,
-			})
-			return
-		}
-	}
-
 	// Spec v3.0 §3.7: the deployment type is declared, never detected. An
 	// absent field means standard (retro-compatibility with existing rows).
 	instanceType := req.Type
@@ -378,6 +354,30 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 	if err := req.nodeDNSFields.applyTo(instance); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+
+	// Refused outright, so reported before the warning below: confirming past
+	// that one would not save it.
+	if h.refusesAdminAPI(c, instance) {
+		return
+	}
+
+	// Two instances may legitimately address one gateway with different admin
+	// keys, so a shared Admin API URL is a warning the caller confirms, not an error.
+	if !isForced(c) {
+		conflict, err := h.instanceService.FindAdminAPIURLConflict(c.Request.Context(), req.AdminAPIURL, "")
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if conflict != nil {
+			c.JSON(http.StatusConflict, gin.H{
+				"error":                "Another instance already uses this Admin API URL",
+				"code":                 duplicateAdminAPIURLCode,
+				"conflicting_instance": conflict.Name,
+			})
+			return
+		}
 	}
 
 	if err := h.instanceService.CreateInstance(c.Request.Context(), instance); err != nil {
@@ -420,7 +420,7 @@ func (h *InstanceHandler) ListInstances(c *gin.Context) {
 	if role == models.RoleSuperAdmin {
 		// Super admin sees all
 		for _, i := range instances {
-			h.resolveNodeSource(c.Request.Context(), i)
+			h.resolveDeployment(c.Request.Context(), i)
 			trimInstance(i, role)
 		}
 		c.JSON(http.StatusOK, instances)
@@ -442,7 +442,7 @@ func (h *InstanceHandler) ListInstances(c *gin.Context) {
 	filtered := make([]*models.Instance, 0)
 	for _, i := range instances {
 		if allowedIDs[i.ID] {
-			h.resolveNodeSource(c.Request.Context(), i)
+			h.resolveDeployment(c.Request.Context(), i)
 			trimInstance(i, role)
 			filtered = append(filtered, i)
 		}
@@ -471,7 +471,7 @@ func (h *InstanceHandler) GetInstance(c *gin.Context) {
 		return
 	}
 
-	h.resolveNodeSource(c.Request.Context(), instance)
+	h.resolveDeployment(c.Request.Context(), instance)
 	trimInstance(instance, middleware.GetRole(c))
 	c.JSON(http.StatusOK, instance)
 }
@@ -540,24 +540,7 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 	urlChanged := req.AdminAPIURL != "" &&
 		services.NormalizeAdminAPIURL(req.AdminAPIURL) != services.NormalizeAdminAPIURL(instance.AdminAPIURL)
 
-	if urlChanged && h.refusesServerAdminAPI(c, req.AdminAPIURL, instanceID) {
-		return
-	}
-	if urlChanged && !isForced(c) {
-		conflict, err := h.instanceService.FindAdminAPIURLConflict(c.Request.Context(), req.AdminAPIURL, instanceID)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		if conflict != nil {
-			c.JSON(http.StatusConflict, gin.H{
-				"error":                "Another instance already uses this Admin API URL",
-				"code":                 duplicateAdminAPIURLCode,
-				"conflicting_instance": conflict.Name,
-			})
-			return
-		}
-	}
+	hadServers := instance.HasDeclaredServers()
 
 	if req.Name != "" {
 		instance.Name = req.Name
@@ -581,6 +564,27 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		return
 	}
 
+	// Read on the instance as it is to be saved: what it may not share depends
+	// on its deployment.
+	if (urlChanged || (instance.HasDeclaredServers() && !hadServers)) && h.refusesAdminAPI(c, instance) {
+		return
+	}
+	if urlChanged && !isForced(c) {
+		conflict, err := h.instanceService.FindAdminAPIURLConflict(c.Request.Context(), req.AdminAPIURL, instanceID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if conflict != nil {
+			c.JSON(http.StatusConflict, gin.H{
+				"error":                "Another instance already uses this Admin API URL",
+				"code":                 duplicateAdminAPIURLCode,
+				"conflicting_instance": conflict.Name,
+			})
+			return
+		}
+	}
+
 	if err := h.instanceService.UpdateInstance(c.Request.Context(), instance); err != nil {
 		if errors.Is(err, services.ErrDuplicateInstanceName) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": duplicateInstanceNameCode})
@@ -597,15 +601,15 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 
 	warning := h.connectionWarning(c, instance)
 
-	h.resolveNodeSource(c.Request.Context(), instance)
+	h.resolveDeployment(c.Request.Context(), instance)
 	instance.AdminKey = ""
 	c.JSON(http.StatusOK, InstanceResponse{Instance: instance, ConnectionWarning: warning})
 }
 
-// refusesServerAdminAPI refuses an instance the Admin API of a server of
-// another instance's cluster, and reports whether it answered.
-func (h *InstanceHandler) refusesServerAdminAPI(c *gin.Context, adminURL, instanceID string) bool {
-	err := h.nodeService.CheckInstanceAdminAPIFree(c.Request.Context(), adminURL, instanceID)
+// refusesAdminAPI refuses an instance an Admin API it may not share with
+// another (clusters spec §4.4), and reports whether it answered.
+func (h *InstanceHandler) refusesAdminAPI(c *gin.Context, instance *models.Instance) bool {
+	err := h.nodeService.CheckInstanceAdminAPIFree(c.Request.Context(), instance)
 	switch {
 	case err == nil:
 		return false
@@ -626,7 +630,7 @@ func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Insta
 		return false, false, true
 	}
 	wasDecoupled := instance.IsControlPlaneOnly()
-	instanceType := instanceTypeOf(instance)
+	instanceType := instance.DeploymentType()
 	if req.Type != nil {
 		instanceType = *req.Type
 	}
@@ -646,7 +650,7 @@ func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Insta
 	asked := ""
 	if req.NodeSource != nil {
 		asked = *req.NodeSource
-	} else if instanceType == instanceTypeOf(instance) || instance.NodesFromDNS() {
+	} else if instanceType == instance.DeploymentType() || instance.NodesFromDNS() {
 		asked = instance.Source(hasNodes)
 	}
 	source, err := nodeSourceFor(instanceType, asked)
@@ -686,9 +690,10 @@ func (h *InstanceHandler) settleNodes(ctx context.Context, instanceID string, dr
 	return nil
 }
 
-// resolveNodeSource has an instance say where its nodes come from when its
-// record does not: one written before records did.
-func (h *InstanceHandler) resolveNodeSource(ctx context.Context, instance *models.Instance) {
+// resolveDeployment has an instance say its type, and where its nodes come
+// from, when its record does not: one written before records did.
+func (h *InstanceHandler) resolveDeployment(ctx context.Context, instance *models.Instance) {
+	instance.Type = instance.DeploymentType()
 	if instance.NodeSource != "" {
 		return
 	}
@@ -1119,7 +1124,7 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 		health := models.InstanceHealth{
 			InstanceID: inst.ID,
 			Name:       inst.Name,
-			Type:       inst.Type,
+			Type:       inst.DeploymentType(),
 			LastCheck:  time.Now(),
 		}
 

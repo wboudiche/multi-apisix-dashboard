@@ -65,8 +65,8 @@ func main() {
 
 	// Initialize services
 	authService := services.NewAuthService(etcdClient, *cfg)
-	instanceService := services.NewInstanceService(etcdClient)
 	nodeService := services.NewNodeService(etcdClient, cfg)
+	instanceService := services.NewInstanceService(etcdClient, nodeService)
 	teamService := services.NewTeamService(etcdClient)
 	ownershipService := services.NewOwnershipService(etcdClient)
 	// Once per etcd, before anything is served: plugin configs, SSLs and protos

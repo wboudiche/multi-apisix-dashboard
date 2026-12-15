@@ -147,6 +147,8 @@ Le dashboard compare les routes, services et upstreams que donnent les deux Admi
 | Différentes | **Ajout refusé** | Après deux écarts de suite, il ne sert plus à configurer |
 | Impossible à dire : cluster encore vide, ou serveur arrêté | Ajouté, « Not verified » | Vérifié dès que la comparaison est possible |
 
+Un serveur désactivé puis réactivé est vérifié de nouveau avant de servir : il a pu changer d'etcd entre-temps.
+
 Le résultat est enregistré, pour que la bascule marche aussi après un redémarrage du dashboard. Le serveur dont l'Admin API est celle du cluster n'a pas besoin d'être vérifié : c'est à elle que les autres sont comparés.
 
 ### 4.3 La bascule
@@ -169,7 +171,7 @@ Le dashboard essaie l'Admin API du cluster, puis celles des serveurs activés et
 
 ### 4.4 Ce qui est refusé
 
-- Un serveur dont l'Admin API est déjà celle d'une autre instance ou d'un autre cluster, et l'inverse. « Save anyway » n'est pas proposé.
+- Un serveur dont l'Admin API est déjà celle d'une autre instance ou d'un autre cluster, et l'inverse. « Save anyway » n'est pas proposé. Un cluster de serveurs ajoutés à la main est donc refusé lui-même si son Admin API est celle d'une autre instance : elle est celle de son premier serveur, et il resterait vide.
 - Une Admin API sur un nœud de cluster découplé : un DP n'en a pas.
 - Une adresse interdite aux nœuds (spec v3.0, §5.4) : la même garde réseau s'applique.
 

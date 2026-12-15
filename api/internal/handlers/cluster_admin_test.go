@@ -216,3 +216,52 @@ func TestAdminAPIsStaySuperAdmins(t *testing.T) {
 		t.Errorf("got %+v", healths)
 	}
 }
+
+// TestRefusesAdminAPI: a cluster whose first server would be refused is
+// refused itself, outright, rather than created with none.
+func TestRefusesAdminAPI(t *testing.T) {
+	store := newFakeInstanceStore()
+	store.PutJSON(context.Background(), models.KeyPrefixInstances+"i", models.Instance{ID: "i", Name: "other", AdminAPIURL: "http://gw1:9180"})
+	h := &InstanceHandler{nodeService: services.NewNodeServiceWithStore(store, &config.Config{})}
+	for _, tt := range []struct {
+		source  string
+		refused bool
+	}{
+		// Confirmed or not, which is for the caller.
+		{models.NodeSourceNone, false},
+		{models.NodeSourceDNS, false},
+		{models.NodeSourceStatic, true},
+	} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/?force=true", nil)
+		refused := h.refusesAdminAPI(c, &models.Instance{AdminAPIURL: "http://gw1:9180/", Type: models.InstanceTypeStandard, NodeSource: tt.source})
+		if refused != tt.refused {
+			t.Errorf("%s: refused %v", tt.source, refused)
+		}
+		if body := rec.Body.String(); refused && (rec.Code != http.StatusConflict ||
+			!strings.Contains(body, adminAPIInUseCode) || !strings.Contains(body, `"conflicting_instance":"other"`)) {
+			t.Errorf("answered %d %s", rec.Code, body)
+		}
+	}
+}
+
+// TestResolveDeployment: an instance registered before there were types, or
+// node sources, says both, as a gateway on its own or as a cluster.
+func TestResolveDeployment(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeInstanceStore()
+	h := &InstanceHandler{nodeService: services.NewNodeServiceWithStore(store, &config.Config{})}
+	resolves := func(instance models.Instance, typ, source string) {
+		t.Helper()
+		h.resolveDeployment(ctx, &instance)
+		if instance.Type != typ || instance.NodeSource != source {
+			t.Errorf("got %q, %q, want %q, %q", instance.Type, instance.NodeSource, typ, source)
+		}
+	}
+	resolves(models.Instance{ID: "i"}, models.InstanceTypeStandard, models.NodeSourceNone)
+	resolves(models.Instance{ID: "i", NodeSource: models.NodeSourceDNS}, models.InstanceTypeStandard, models.NodeSourceDNS)
+	resolves(models.Instance{ID: "i", Type: models.InstanceTypeDecoupled}, models.InstanceTypeDecoupled, models.NodeSourceStatic)
+	store.PutJSON(ctx, models.KeyPrefixNodes+"i/n", models.Node{ID: "n", InstanceID: "i", Name: "n"})
+	resolves(models.Instance{ID: "i"}, models.InstanceTypeStandard, models.NodeSourceStatic)
+}

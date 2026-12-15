@@ -140,6 +140,26 @@ type upsertNodeRequest struct {
 	Enabled     *bool    `json:"enabled"`
 }
 
+// trim takes away the spaces around what was typed or pasted: an address with
+// one is not valid, and a name with one is not found by it.
+func (r *upsertNodeRequest) trim() {
+	r.Name = strings.TrimSpace(r.Name)
+	r.Description = strings.TrimSpace(r.Description)
+	r.GatewayURL = strings.TrimSpace(r.GatewayURL)
+	r.ControlAPIURL = strings.TrimSpace(r.ControlAPIURL)
+}
+
+// refusesFields refuses a request with no name, or whose addresses a node may
+// not have.
+func (h *NodeHandler) refusesFields(c *gin.Context, req *upsertNodeRequest) bool {
+	req.trim()
+	if req.Name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+		return true
+	}
+	return h.refusesURLs(c, req)
+}
+
 // refusesURLs refuses a request whose addresses a node may not have, and reports
 // whether it did. Spec v3.0 §4: control_api_url is required, gateway_url is
 // optional, as is admin_api_url.
@@ -206,15 +226,6 @@ func (h *NodeHandler) refusesAdminAPI(c *gin.Context, instance *models.Instance,
 		node.VerifiedAdminAPIURL = adminURL
 	}
 	return false
-}
-
-// instanceTypeOf returns the instance type, defaulting to standard when the
-// field is absent (retro-compatibility, spec v3.0 §3.7).
-func instanceTypeOf(instance *models.Instance) string {
-	if instance.Type == "" {
-		return models.InstanceTypeStandard
-	}
-	return instance.Type
 }
 
 // NewNodeHandler creates a new node handler. instanceService is taken as the
@@ -305,7 +316,7 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		return
 	}
 
-	if h.refusesURLs(c, &req) {
+	if h.refusesFields(c, &req) {
 		return
 	}
 
@@ -398,7 +409,7 @@ func (h *NodeHandler) UpdateNode(c *gin.Context) {
 		return
 	}
 
-	if h.refusesURLs(c, &req) {
+	if h.refusesFields(c, &req) {
 		return
 	}
 

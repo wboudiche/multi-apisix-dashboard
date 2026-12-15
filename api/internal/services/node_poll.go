@@ -472,7 +472,10 @@ func (p *NodePoller) probeNode(ctx context.Context, instanceID string, node *mod
 	var gwHTTPStatus int
 	var gwLatency int64
 	if node.GatewayURL != "" {
-		gwState, gwHTTPStatus, gwLatency = p.probeTraffic(ctx, node)
+		var gwErr error
+		gwState, gwHTTPStatus, gwLatency, gwErr = p.probeTraffic(ctx, node)
+		// Each names the address that failed.
+		err = errors.Join(err, gwErr)
 	}
 
 	// Compute overall node state, and why it is degraded when it is
@@ -539,14 +542,18 @@ func (p *NodePoller) probeReachability(ctx context.Context, node *models.Node) (
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
 
 	// Spec v3.0 §3.3: reachable means the Control API answers 2xx.
-	reachable = resp.StatusCode >= 200 && resp.StatusCode < 300
-	return reachable, latencyMs, nil
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// Something answers there that is not a Control API, usually the
+		// gateway port given in its place.
+		return false, latencyMs, fmt.Errorf("%s answered HTTP %d", url, resp.StatusCode)
+	}
+	return true, latencyMs, nil
 }
 
 // probeTraffic checks if the gateway port is serving traffic
-func (p *NodePoller) probeTraffic(ctx context.Context, node *models.Node) (state models.GatewayState, httpStatus int, latencyMs int64) {
+func (p *NodePoller) probeTraffic(ctx context.Context, node *models.Node) (state models.GatewayState, httpStatus int, latencyMs int64, err error) {
 	if node.GatewayURL == "" {
-		return models.GatewayStateNotConfigured, 0, 0
+		return models.GatewayStateNotConfigured, 0, 0, nil
 	}
 
 	start := time.Now()
@@ -554,7 +561,7 @@ func (p *NodePoller) probeTraffic(ctx context.Context, node *models.Node) (state
 
 	base, err := NodeBaseURL(node.GatewayURL)
 	if err != nil {
-		return models.GatewayStateDown, 0, 0
+		return models.GatewayStateDown, 0, 0, err
 	}
 	req, _ := http.NewRequestWithContext(ctx, "GET", base, nil)
 	resp, err := client.Do(req)
@@ -564,14 +571,14 @@ func (p *NodePoller) probeTraffic(ctx context.Context, node *models.Node) (state
 		// Check for TLS error
 		errStr := err.Error()
 		if strings.Contains(errStr, "certificate") || strings.Contains(errStr, "tls") {
-			return models.GatewayStateTLSError, 0, latencyMs
+			return models.GatewayStateTLSError, 0, latencyMs, err
 		}
-		return models.GatewayStateDown, 0, latencyMs
+		return models.GatewayStateDown, 0, latencyMs, err
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
 
-	return models.GatewayStateUp, resp.StatusCode, latencyMs
+	return models.GatewayStateUp, resp.StatusCode, latencyMs, nil
 }
 
 // runSyncCycle is a scheduled sync of an instance's configuration: the only
