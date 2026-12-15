@@ -101,6 +101,16 @@ func NewNodeServiceWithStore(store NodeStore, cfg *config.Config) *NodeService {
 	}
 }
 
+// nodeWriteTimeout bounds the writes of one change to a node.
+const nodeWriteTimeout = 10 * time.Second
+
+// writeContext is the context of the writes of one change to a node, which go
+// on to the last when the caller leaves. Stopped halfway, they left a name and
+// an address taken with no node holding them, for nobody to use again.
+func writeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), nodeWriteTimeout)
+}
+
 // nodeKey returns the etcd key for a node
 func nodeKey(instanceID, nodeID string) string {
 	return models.KeyPrefixNodes + instanceID + "/" + nodeID
@@ -298,6 +308,9 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 		return errors.New("node control API URL is required")
 	}
 
+	ctx, cancel := writeContext(ctx)
+	defer cancel()
+
 	// 3. Reserve the uniqueness slots in etcd transactions (spec v3.0 §4:
 	// uniqueness must hold under concurrency). Name first, then URL; the URL
 	// reservation is rolled back when the name one fails.
@@ -339,18 +352,19 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 		node.DisabledAt = &disabledAt
 	}
 
-	// 5. Store in etcd; on failure, free the reservations made above.
-	releaseSlots := func() {
+	// 5. Store in etcd; on failure, free the reservations made above. The
+	// record goes too: a write that was not answered may have been made.
+	undo := func() {
+		// Not the writes' own deadline, which may be what they failed on.
+		ctx, cancel := writeContext(ctx)
+		defer cancel()
+		_ = s.store.Delete(ctx, nodeKey(instanceID, node.ID))
 		_ = s.releaseIndex(ctx, instanceID, "name", nameValue, nodeID)
 		_ = s.releaseIndex(ctx, instanceID, "url", urlValue, nodeID)
 	}
 	if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
-		releaseSlots()
+		undo()
 		return fmt.Errorf("failed to create node: %w", err)
-	}
-	undo := func() {
-		_ = s.store.Delete(ctx, nodeKey(instanceID, node.ID))
-		releaseSlots()
 	}
 
 	// 6. Counted again once written: the lock above is this dashboard's, and
@@ -426,6 +440,9 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 		return errors.New("node control API URL is required")
 	}
 
+	ctx, cancel := writeContext(ctx)
+	defer cancel()
+
 	// The new name and address are claimed first, and the old ones given up
 	// only once the record is written: a refusal or a failed write leaves the
 	// node holding what its record says. Given up before, a rename refused
@@ -440,6 +457,9 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	}
 	var claimed []int
 	giveBack := func() {
+		// Not the writes' own deadline, which may be what they failed on.
+		ctx, cancel := writeContext(ctx)
+		defer cancel()
 		for _, i := range claimed {
 			_ = s.releaseIndex(ctx, instanceID, slots[i].kind, slots[i].new, node.ID)
 		}
@@ -470,6 +490,9 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	// the caller found it.
 	if node.AdminAPIURL == stored.AdminAPIURL {
 		node.VerifiedAdminAPIURL = stored.VerifiedAdminAPIURL
+		if node.Enabled && !stored.Enabled {
+			forgetVerification(node)
+		}
 	}
 
 	// Handle enabled transitions (spec v3.0 §3.1: disabled_at is set when
@@ -499,6 +522,11 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	}
 	return nil
 }
+
+// forgetVerification has the Admin API of a server enabled again compared with
+// its cluster's before it is used: disabled, it was not read, and it may have
+// been given another etcd since. The next sync does (clusters spec §4.2).
+func forgetVerification(node *models.Node) { node.VerifiedAdminAPIURL = "" }
 
 // SetAdminAPIVerified records whether a server's Admin API was found to hold
 // its cluster's configuration. It does nothing when the server was deleted, or
@@ -570,13 +598,18 @@ func (s *NodeService) CheckAdminAPIFree(ctx context.Context, adminURL, instanceI
 }
 
 // CheckInstanceAdminAPIFree refuses an instance the Admin API of a server of
-// another one. instanceID is empty for a new instance.
-func (s *NodeService) CheckInstanceAdminAPIFree(ctx context.Context, adminURL, instanceID string) error {
+// another one. A standard cluster of servers entered by hand is refused another
+// instance's too: its own is its first server's, which CheckAdminAPIFree would
+// refuse, and the cluster would be left with none.
+func (s *NodeService) CheckInstanceAdminAPIFree(ctx context.Context, instance *models.Instance) error {
 	instances, nodes, err := s.listAll(ctx)
 	if err != nil {
 		return err
 	}
-	holder := serverHolding(instances, nodes, adminURL, func(n *models.Node) bool { return n.InstanceID == instanceID })
+	holder := serverHolding(instances, nodes, instance.AdminAPIURL, func(n *models.Node) bool { return n.InstanceID == instance.ID })
+	if holder == nil && instance.HasDeclaredServers() {
+		holder = FindInstanceByAdminAPIURL(instances, instance.AdminAPIURL, instance.ID)
+	}
 	if holder != nil {
 		return &AdminAPIInUseError{InstanceName: holder.Name}
 	}
@@ -628,6 +661,9 @@ func (s *NodeService) EnableNode(ctx context.Context, instanceID, nodeID string)
 		return err
 	}
 
+	if !node.Enabled {
+		forgetVerification(node)
+	}
 	node.Enabled = true
 	node.DisabledAt = nil
 	node.UpdatedAt = models.NullTime(time.Now())
@@ -646,6 +682,8 @@ func (s *NodeService) DeleteNode(ctx context.Context, instanceID, nodeID string)
 		return err
 	}
 
+	ctx, cancel := writeContext(ctx)
+	defer cancel()
 	if err := s.store.Delete(ctx, nodeKey(instanceID, nodeID)); err != nil {
 		return err
 	}
@@ -660,6 +698,9 @@ func (s *NodeService) DeleteNode(ctx context.Context, instanceID, nodeID string)
 // CascadeDeleteNodes deletes all nodes for an instance — the uniqueness index
 // keys live under the same prefix, so one prefix delete takes both.
 func (s *NodeService) CascadeDeleteNodes(ctx context.Context, instanceID string) error {
+	// Not while a node's record is read to be written again: it would be back.
+	s.records.Lock()
+	defer s.records.Unlock()
 	return s.store.DeletePrefix(ctx, models.KeyPrefixNodes+instanceID+"/")
 }
 

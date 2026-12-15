@@ -591,15 +591,20 @@ func TestNodeService_AdminAPIInUse(t *testing.T) {
 			checkInUse(t, err, tt.want)
 		})
 	}
-	for _, tt := range []struct{ name, url, instance, want string }{
-		{"a new instance on a server", "http://gw2:9180", "", "cluster"},
-		{"another instance on a server", "http://gw2:9180", "inst-2", "cluster"},
-		{"the cluster on its own server", "http://gw2:9180", "inst-1", ""},
+	const none, static, dns = models.NodeSourceNone, models.NodeSourceStatic, models.NodeSourceDNS
+	for _, tt := range []struct{ name, url, instance, source, want string }{
+		{"a new instance on a server", "http://gw2:9180", "", none, "cluster"},
+		{"another instance on a server", "http://gw2:9180", "inst-2", none, "cluster"},
+		{"the cluster on its own server", "http://gw2:9180", "inst-1", static, ""},
 		// Which can be confirmed, and is another check's.
-		{"a new instance on another", "http://other:9180", "", ""},
+		{"a new instance on another", "http://other:9180", "", none, ""},
+		{"a new cluster by DNS on another", "http://other:9180", "", dns, ""},
+		// Its first server would be refused it.
+		{"a new cluster on another", "http://other:9180/", "", static, "other"},
+		{"an instance made a cluster", "http://other:9180", "inst-2", static, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			checkInUse(t, svc.CheckInstanceAdminAPIFree(ctx, tt.url, tt.instance), tt.want)
+			checkInUse(t, svc.CheckInstanceAdminAPIFree(ctx, &models.Instance{ID: tt.instance, AdminAPIURL: tt.url, NodeSource: tt.source}), tt.want)
 		})
 	}
 }
@@ -656,5 +661,55 @@ func TestInstanceSource(t *testing.T) {
 		if got := tt.instance.Source(tt.hasNodes); got != tt.want {
 			t.Errorf("%+v, nodes %v: got %s, want %s", tt.instance, tt.hasNodes, got, tt.want)
 		}
+	}
+}
+
+// TestNodeService_EnabledAgainIsVerifiedAgain: a server may have been given
+// another etcd while it was disabled, when nothing read it. The cluster's
+// routes are not to be written through it before it is compared again.
+func TestNodeService_EnabledAgainIsVerifiedAgain(t *testing.T) {
+	ctx := context.Background()
+	for name, enable := range map[string]func(*NodeService) error{
+		"by an edit": func(svc *NodeService) error {
+			node, err := svc.GetNode(ctx, "inst-1", "gw2")
+			if err != nil {
+				return err
+			}
+			node.Enabled = true
+			return svc.UpdateNode(ctx, "inst-1", node)
+		},
+		"on its own": func(svc *NodeService) error { return svc.EnableNode(ctx, "inst-1", "gw2") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			gw1 := newAdminServer(t, lists(route("r1", 5)))
+			elsewhere := 0
+			gw2 := newAdminServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					elsewhere++
+				}
+				lists(route("other", 99))(w, r)
+			})
+			instance, _, store := testCluster(t, gw1.URL, gw2.URL)
+			svc := NewNodeServiceWithStore(store, &config.Config{})
+			if err := svc.DisableNode(ctx, instance.ID, "gw2"); err != nil {
+				t.Fatal(err)
+			}
+			if err := enable(svc); err != nil {
+				t.Fatal(err)
+			}
+			if node, _ := svc.GetNode(ctx, instance.ID, "gw2"); !node.Enabled || node.AdminAPIVerified() {
+				t.Errorf("got %+v", node)
+			}
+
+			gw1.Close()
+			resp, err := CallAdminAPI(ctx, &http.Client{Timeout: 2 * time.Second}, instance, AdminCall{Method: http.MethodPut, Path: "/routes/new", Body: []byte("{}")})
+			if err == nil {
+				resp.Body.Close()
+				t.Errorf("the write was answered %d", resp.StatusCode)
+			}
+			if elsewhere != 0 {
+				t.Error("the cluster's route was written to another etcd")
+			}
+		})
 	}
 }

@@ -367,11 +367,10 @@ func TestProbeReachability_NotReachable_5xx(t *testing.T) {
 
 	reachable, _, err := poller.probeReachability(ctx, node)
 
-	if err != nil {
-		t.Errorf("expected no error for 500, got %v", err)
+	// The reason the page shows: without it the node was down for nothing.
+	if err == nil || !strings.Contains(err.Error(), "answered HTTP 500") {
+		t.Errorf("expected the status to be the reason, got %v", err)
 	}
-	// StatusCode >= 200 && StatusCode < 500
-	// 500 is NOT < 500, so reachable should be false
 	if reachable {
 		t.Error("expected reachable=false for status 500")
 	}
@@ -418,7 +417,7 @@ func TestProbeTraffic_Up(t *testing.T) {
 		GatewayURL: server.URL,
 	}
 
-	state, httpStatus, latencyMs := poller.probeTraffic(ctx, node)
+	state, httpStatus, latencyMs, _ := poller.probeTraffic(ctx, node)
 
 	if state != models.GatewayStateUp {
 		t.Errorf("expected GatewayStateUp, got %s", state)
@@ -439,7 +438,7 @@ func TestProbeTraffic_NoURL(t *testing.T) {
 		GatewayURL: "",
 	}
 
-	state, httpStatus, latencyMs := poller.probeTraffic(ctx, node)
+	state, httpStatus, latencyMs, _ := poller.probeTraffic(ctx, node)
 
 	if state != models.GatewayStateNotConfigured {
 		t.Errorf("expected GatewayStateNotConfigured, got %s", state)
@@ -467,10 +466,13 @@ func TestProbeTraffic_Down(t *testing.T) {
 		GatewayURL: serverURL,
 	}
 
-	state, _, _ := poller.probeTraffic(ctx, node)
+	state, _, _, err := poller.probeTraffic(ctx, node)
 
 	if state != models.GatewayStateDown {
 		t.Errorf("expected GatewayStateDown, got %s", state)
+	}
+	if err == nil {
+		t.Error("expected the reason it is down")
 	}
 }
 
@@ -488,7 +490,7 @@ func TestProbeTraffic_404(t *testing.T) {
 		GatewayURL: server.URL,
 	}
 
-	state, httpStatus, _ := poller.probeTraffic(ctx, node)
+	state, httpStatus, _, _ := poller.probeTraffic(ctx, node)
 
 	// Any HTTP response = up traffic channel
 	if state != models.GatewayStateUp {

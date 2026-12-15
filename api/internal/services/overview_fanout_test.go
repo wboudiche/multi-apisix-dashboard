@@ -207,6 +207,8 @@ func TestOverview_DecoupledClusterFields(t *testing.T) {
 	instances := []*models.Instance{
 		{ID: "inst-cp", Name: "CP", AdminAPIURL: gateway.URL, Type: models.InstanceTypeDecoupled},
 		{ID: "inst-std", Name: "Standard", AdminAPIURL: gateway.URL, Type: models.InstanceTypeStandard},
+		// Registered before there were types.
+		{ID: "inst-old", Name: "Old", AdminAPIURL: gateway.URL},
 	}
 
 	statusCache := cacheLib.NewNodeStatusCache()
@@ -246,6 +248,9 @@ func TestOverview_DecoupledClusterFields(t *testing.T) {
 		t.Errorf("CP per-node snapshot expected DP1 healthy, got %+v", cp.Nodes)
 	}
 
+	if old := byID["inst-old"]; old.Type != models.InstanceTypeStandard {
+		t.Errorf("an instance that does not say its type is a standard one, got %q", old.Type)
+	}
 	std := byID["inst-std"]
 	if std.ClusterHealth != "" || len(std.Nodes) != 0 {
 		t.Errorf("a standard instance must carry no cluster fields, got health=%q nodes=%d", std.ClusterHealth, len(std.Nodes))

@@ -40,10 +40,12 @@ var ErrDuplicateInstanceName = errors.New("an instance with this name already ex
 
 type InstanceService struct {
 	etcd *EtcdClient
+	// nodes holds the nodes of the instances, which go with them.
+	nodes *NodeService
 }
 
-func NewInstanceService(etcd *EtcdClient) *InstanceService {
-	return &InstanceService{etcd: etcd}
+func NewInstanceService(etcd *EtcdClient, nodes *NodeService) *InstanceService {
+	return &InstanceService{etcd: etcd, nodes: nodes}
 }
 
 // NormalizeInstanceName returns the form used to compare instance names.
@@ -320,6 +322,12 @@ func (s *InstanceService) GetInstanceDependencies(ctx context.Context, instance 
 	}
 	deps.OwnershipRecords = len(ownership)
 
+	nodes, err := s.nodes.StoredNodes(ctx, instance.ID)
+	if err != nil {
+		return nil, err
+	}
+	deps.Nodes = len(nodes)
+
 	return deps, nil
 }
 
@@ -392,7 +400,7 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, id string) error {
 	}
 
 	// Cascade delete nodes
-	if err := s.CascadeDeleteNodes(ctx, id); err != nil {
+	if err := s.nodes.CascadeDeleteNodes(ctx, id); err != nil {
 		return fmt.Errorf("instance %s deleted, but its nodes remain: %w", id, err)
 	}
 
@@ -413,11 +421,6 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, id string) error {
 	}
 
 	return nil
-}
-
-// CascadeDeleteNodes deletes all nodes for an instance
-func (s *InstanceService) CascadeDeleteNodes(ctx context.Context, instanceID string) error {
-	return s.etcd.DeletePrefix(ctx, models.KeyPrefixNodes+instanceID+"/")
 }
 
 // maxProbeResponseBytes caps what the connection test reads. The address is

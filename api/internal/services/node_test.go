@@ -942,3 +942,139 @@ func TestListNodes_NewestFirst(t *testing.T) {
 		}
 	}
 }
+
+// hookedStore honours its context, as etcd's client does, and calls a hook
+// once: before a node's record is written, or after it is read.
+type hookedStore struct {
+	*memStore
+	beforePut, afterGet func()
+}
+
+func isNodeRecord(key string) bool {
+	return strings.HasPrefix(key, models.KeyPrefixNodes) && !strings.Contains(key, "/__idx_")
+}
+
+func once(hook *func()) {
+	if call := *hook; call != nil {
+		*hook = nil
+		call()
+	}
+}
+
+func (h *hookedStore) GetJSON(ctx context.Context, key string, dest interface{}) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	err := h.memStore.GetJSON(ctx, key, dest)
+	if isNodeRecord(key) {
+		once(&h.afterGet)
+	}
+	return err
+}
+
+func (h *hookedStore) PutJSON(ctx context.Context, key string, value interface{}) error {
+	if isNodeRecord(key) {
+		once(&h.beforePut)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return h.memStore.PutJSON(ctx, key, value)
+}
+
+func (h *hookedStore) Delete(ctx context.Context, key string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return h.memStore.Delete(ctx, key)
+}
+
+// TestNodeWrites_OutliveTheCaller: a browser closed while a node is created,
+// edited or deleted leaves no name or address taken by nobody.
+func TestNodeWrites_OutliveTheCaller(t *testing.T) {
+	svc, mem, instanceID := newNodeTestService(t, models.InstanceTypeStandard, 50)
+	store := &hookedStore{memStore: mem}
+	svc.store = store
+
+	ctx, leave := context.WithCancel(context.Background())
+	store.beforePut = leave
+	node := nodeCreateInput("gw2", "http://gw2:9090")
+	if err := svc.CreateNode(ctx, instanceID, node); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	ctx, leave = context.WithCancel(context.Background())
+	store.beforePut = leave
+	edit := *node
+	edit.Name, edit.ControlAPIURL = "gw3", "http://gw3:9090"
+	if err := svc.UpdateNode(ctx, instanceID, &edit); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+
+	ctx, leave = context.WithCancel(context.Background())
+	store.afterGet = leave
+	if err := svc.DeleteNode(ctx, instanceID, node.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	for key := range mem.data {
+		if strings.HasPrefix(key, models.KeyPrefixNodes) {
+			t.Errorf("%s was left behind", key)
+		}
+	}
+}
+
+// unansweredPut writes a node's record, and says it did not.
+type unansweredPut struct{ *memStore }
+
+func (u *unansweredPut) PutJSON(ctx context.Context, key string, value interface{}) error {
+	if err := u.memStore.PutJSON(ctx, key, value); err != nil || !isNodeRecord(key) {
+		return err
+	}
+	return errors.New("no answer")
+}
+
+// TestCreateNode_FailedWriteLeavesNothing: a node whose creation is reported
+// as failed is not there, and can be created again.
+func TestCreateNode_FailedWriteLeavesNothing(t *testing.T) {
+	svc, mem, instanceID := newNodeTestService(t, models.InstanceTypeStandard, 50)
+	svc.store = &unansweredPut{mem}
+	if err := svc.CreateNode(context.Background(), instanceID, nodeCreateInput("gw2", "http://gw2:9090")); err == nil {
+		t.Fatal("expected the failure of the write")
+	}
+	for key := range mem.data {
+		if strings.HasPrefix(key, models.KeyPrefixNodes) {
+			t.Errorf("%s was left behind", key)
+		}
+	}
+}
+
+// TestCascadeDeleteNodes_WaitsForAWrite: a node the poller is recording
+// something on is not written back once the nodes are deleted.
+func TestCascadeDeleteNodes_WaitsForAWrite(t *testing.T) {
+	ctx := context.Background()
+	svc, mem, instanceID := newNodeTestService(t, models.InstanceTypeStandard, 50)
+	node := nodeCreateInput("gw2", "http://gw2:9090")
+	node.AdminAPIURL = "http://gw2:9180"
+	if err := svc.CreateNode(ctx, instanceID, node); err != nil {
+		t.Fatal(err)
+	}
+
+	store := &hookedStore{memStore: mem}
+	svc.store = store
+	deleted := make(chan error, 1)
+	store.afterGet = func() {
+		go func() { deleted <- svc.CascadeDeleteNodes(ctx, instanceID) }()
+		// Time for it to go through, if nothing held it.
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := svc.SetAdminAPIVerified(ctx, instanceID, node.ID, node.AdminAPIURL, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-deleted; err != nil {
+		t.Fatal(err)
+	}
+	if nodes, err := svc.StoredNodes(ctx, instanceID); err != nil || len(nodes) != 0 {
+		t.Errorf("%d nodes are back, %v", len(nodes), err)
+	}
+}

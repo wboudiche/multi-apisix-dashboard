@@ -107,6 +107,21 @@ func (i *Instance) IsControlPlaneOnly() bool {
 	return i != nil && i.Type == InstanceTypeDecoupled
 }
 
+// DeploymentType is the instance's type. A record that does not say, one
+// written before types existed, is a standard one (spec v3.0 §3.7).
+func (i *Instance) DeploymentType() string {
+	if i.Type == "" {
+		return InstanceTypeStandard
+	}
+	return i.Type
+}
+
+// HasDeclaredServers says the instance is a standard cluster whose servers are
+// entered by hand. Each has an Admin API, the instance's own being one's.
+func (i *Instance) HasDeclaredServers() bool {
+	return !i.IsControlPlaneOnly() && i.NodeSource == NodeSourceStatic
+}
+
 // NullTime is a timestamp a record may not have.
 //
 // The zero time is no date: it is what a record written before the dates existed
@@ -758,6 +773,8 @@ type InstanceDependencies struct {
 	// OwnershipRecords counts /ownership/<instanceID>/... records that would be
 	// orphaned by the deletion.
 	OwnershipRecords int `json:"ownership_records"`
+	// Nodes counts the nodes entered by hand, deleted with the instance.
+	Nodes int `json:"nodes"`
 
 	// Reachable reports whether every gateway count could be established. When
 	// false the counts above are unknown, not zero.
@@ -786,7 +803,7 @@ func (d InstanceDependencies) RequiresConfirmation() bool {
 	if !d.Reachable {
 		return true
 	}
-	return d.TotalGatewayResources() > 0 || d.UserAssignments > 0 || d.OwnershipRecords > 0
+	return d.TotalGatewayResources() > 0 || d.UserAssignments > 0 || d.OwnershipRecords > 0 || d.Nodes > 0
 }
 
 // ResourceStats contains counts for APISIX resources

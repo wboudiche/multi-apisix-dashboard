@@ -165,7 +165,7 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 			health := models.InstanceHealth{
 				InstanceID: instance.ID,
 				Name:       instance.Name,
-				Type:       instance.Type,
+				Type:       instance.DeploymentType(),
 				NodeSource: instance.Source(false),
 				CreatedAt:  instance.CreatedAt,
 				Status:     "Connected",

@@ -596,3 +596,28 @@ func TestNewNodeHandler_TestsWithinProbeCeiling(t *testing.T) {
 		t.Error("the node tests must hold probe slots")
 	}
 }
+
+// TestNodeHandler_TrimsWhatWasTyped: the spaces around a name and an address
+// are not part of them, and a name made of spaces is no name.
+func TestNodeHandler_TrimsWhatWasTyped(t *testing.T) {
+	h := newNodeTestHandler(t, 50)
+	created := callNode(t, h, http.MethodPost, "/instances/inst-std/nodes", models.RoleSuperAdmin,
+		`{"name":" gw1 ","control_api_url":" http://127.0.0.1:1 ","gateway_url":"http://127.0.0.1:2 ","admin_api_url":" http://gw1:9180 "}`)
+	var answer struct{ Node models.Node }
+	if err := json.Unmarshal(created.Body.Bytes(), &answer); err != nil || created.Code != http.StatusCreated {
+		t.Fatalf("answered %d %s: %v", created.Code, created.Body, err)
+	}
+	if n := answer.Node; n.Name != "gw1" || n.ControlAPIURL != "http://127.0.0.1:1" || n.GatewayURL != "http://127.0.0.1:2" || n.AdminAPIURL != "http://gw1:9180" {
+		t.Errorf("stored %+v", n)
+	}
+
+	for _, name := range []string{"", "   "} {
+		body := `{"name":"` + name + `","control_api_url":"http://127.0.0.1:3"}`
+		if rec := callNode(t, h, http.MethodPost, "/instances/inst-std/nodes", models.RoleSuperAdmin, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("created with the name %q: %d %s", name, rec.Code, rec.Body)
+		}
+		if rec := callNode(t, h, http.MethodPut, "/instances/inst-std/nodes/"+answer.Node.ID, models.RoleSuperAdmin, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("saved with the name %q: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+}

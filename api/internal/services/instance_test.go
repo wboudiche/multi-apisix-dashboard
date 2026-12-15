@@ -148,6 +148,7 @@ func TestInstanceDependenciesRequiresConfirmation(t *testing.T) {
 		{"stream routes attached", models.InstanceDependencies{Reachable: true, StreamRoutes: 1}, true},
 		{"user assignments only", models.InstanceDependencies{Reachable: true, UserAssignments: 1}, true},
 		{"ownership records only", models.InstanceDependencies{Reachable: true, OwnershipRecords: 1}, true},
+		{"nodes only", models.InstanceDependencies{Reachable: true, Nodes: 1}, true},
 		// When the gateway cannot be reached its resource counts are unknown, so
 		// deleting is never safe to do silently.
 		{"unreachable and otherwise empty", models.InstanceDependencies{Reachable: false}, true},
@@ -173,6 +174,7 @@ func TestInstanceDependenciesTotalGatewayResources(t *testing.T) {
 		// Not gateway resources - must not be counted.
 		UserAssignments:  7,
 		OwnershipRecords: 8,
+		Nodes:            9,
 	}
 	if got, want := deps.TotalGatewayResources(), 20; got != want {
 		t.Errorf("TotalGatewayResources() = %d, want %d", got, want)
