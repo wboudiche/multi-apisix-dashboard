@@ -715,7 +715,10 @@ func (h *RouteTestHandler) executeRouteTest(ctx context.Context, gatewayURL stri
 		}
 	}
 
-	fullURL, err := url.Parse(baseURL + parsedPath.Path)
+	// The path as it was typed, escapes included. Decoded here, it was decoded
+	// once more by the gateway: "%252e%252e" passed the checks above as a name
+	// and left as "..", which reaches a route that is not the caller's (#311).
+	fullURL, err := url.Parse(baseURL + parsedPath.EscapedPath())
 	if err != nil || fullURL.Scheme != base.Scheme || fullURL.Host != base.Host || fullURL.User != nil {
 		return models.RouteTestResult{
 			Error: "failed to construct target URL",
@@ -723,7 +726,7 @@ func (h *RouteTestHandler) executeRouteTest(ctx context.Context, gatewayURL stri
 	}
 
 	// Merge query parameters
-	fullURL.RawQuery = queryFor(fullURL.Query(), req.Query)
+	fullURL.RawQuery = queryFor(parsedPath.Query(), req.Query)
 	targetURL := fullURL.String()
 
 	// Build request body
