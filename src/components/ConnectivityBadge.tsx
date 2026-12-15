@@ -61,13 +61,16 @@ export const ConnectivityBadge = ({
   const connected = health.status === 'Connected';
   const reason = healthReason(t, health);
 
-  // For decoupled instances: incorporate cluster_health and node counts
+  // A cluster, of either type: its nodes say how the traffic goes, its Admin
+  // API whether it can be configured. Both are shown, as on the overview: a
+  // cluster whose nodes serve but whose Admin API does not answer is not one
+  // to read as all green.
   if (health.cluster_health && health.cluster_health !== 'absent') {
     const { cluster_health, nodes_active_count, nodes_healthy, node_disabled_count } = health;
     const activeCount = nodes_active_count ?? 0;
     const healthyCount = nodes_healthy ?? 0;
-    
-    const why = [reason, clusterReasonLabel(t, health.cluster_reason)].filter(Boolean);
+
+    const why = clusterReasonLabel(t, health.cluster_reason);
 
     const clusterColor =
       cluster_health === 'critical' ? 'red' :
@@ -89,7 +92,15 @@ export const ConnectivityBadge = ({
       : '';
     return (
       <Group gap={6} wrap="nowrap">
-        <Tooltip label={why.join(' · ')} disabled={why.length === 0} multiline maw={320}>
+        {/* Disconnected only: Unknown is a gateway the refresh did not get to. */}
+        {health.status === 'Disconnected' && (
+          <Tooltip label={reason} disabled={!reason} multiline maw={320}>
+            <Badge color="red" variant="light" data-testid="admin-api-unreachable">
+              {t('instances.adminApiUnreachable')}
+            </Badge>
+          </Tooltip>
+        )}
+        <Tooltip label={why} disabled={!why} multiline maw={320}>
           <Badge color={clusterColor} variant="light">
             <Group gap="xs" wrap="nowrap">
               <Text size="xs" fw={500} span>{clusterLabel}</Text>

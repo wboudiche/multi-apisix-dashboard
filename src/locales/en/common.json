@@ -35,6 +35,7 @@
     "disabled": "Disabled",
     "connected": "Connected",
     "unreachable": "Unreachable",
+    "adminApiUnreachable": "Admin API unreachable",
     "checking": "Checking…",
     "columnEnabled": "Enabled",
     "columnConnectivity": "Connectivity",

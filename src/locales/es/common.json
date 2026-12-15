@@ -152,6 +152,7 @@
     "disabled": "Deshabilitado",
     "connected": "Conectado",
     "unreachable": "No accesible",
+    "adminApiUnreachable": "Admin API no accesible",
     "checking": "Comprobando…",
     "connectivityHint": "Resultado en vivo de contactar con la API de administración",
     "connectivityUnknown": "Desconocido",

@@ -71,6 +71,7 @@ Il n'y a pas de case « Kubernetes » : la seule différence est de saisir les s
 - Dessous, une ligne par serveur : son nom, son Admin API et si elle répond, son état, sa synchronisation. Un serveur désactivé est grisé.
 - Le cadre n'a pas de bouton d'ajout : on ajoute, modifie ou supprime un serveur sur la page des nœuds du cluster, ouverte par l'icône « Manage nodes » de sa ligne. Cette page demande aussi l'Admin API du serveur.
 - Un cluster sans serveur garde son cadre : le type est déclaré, il ne dépend plus du nombre de nœuds.
+- La colonne Connectivity d'un cluster, standard ou découplé, montre deux états, comme l'Overview : celui de ses nœuds, et un badge rouge « Admin API unreachable » devant quand son Admin API ne répond pas (aucune, pour un cluster standard). Sans lui, un cluster dont les nœuds servent mais qu'on ne peut plus configurer restait tout vert.
 - La liste se met à jour toutes les 30 secondes.
 
 ### 3.2 Ajouter une instance
