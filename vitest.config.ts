@@ -34,6 +34,11 @@ export default defineConfig({
       '~icons/material-symbols/pause-circle-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
       '~icons/material-symbols/remove': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
       '~icons/material-symbols/hourglass-empty': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/dns-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/keyboard-arrow-down': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/lan-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/refresh': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      '~icons/material-symbols/wifi-tethering': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
     },
   },
   test: {

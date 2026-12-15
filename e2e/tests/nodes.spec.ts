@@ -222,6 +222,11 @@ test('registers a cluster with its first server, and adds another on its nodes p
   // cluster's Admin API: a name that does not resolve can take the resolver
   // a few seconds to say so.
   const health = { timeout: 15_000 };
+  // The cluster is closed until its arrow is pressed.
+  const arrow = row.getByRole('button', { name: i18n.t('instances.nodesOf', { name }) });
+  await expect(arrow).toHaveAttribute('aria-expanded', 'false', health);
+  await expect(server(first)).toHaveCount(0);
+  await arrow.click();
   await expect(server(first)).toContainText(adminApiUrl, health);
 
   // The frame adds nothing: the cluster's servers are managed on its nodes
@@ -237,6 +242,7 @@ test('registers a cluster with its first server, and adds another on its nodes p
   await expect(nodesPom.getNodeRow(page, second)).toBeVisible();
 
   await adminPom.toInstances(page);
+  await arrow.click(health);
   await expect(server(second)).toBeVisible(health);
   await expect(server(first)).toBeVisible(health);
 });

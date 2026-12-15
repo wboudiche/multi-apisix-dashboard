@@ -196,6 +196,7 @@
       "unreadable": "无法读取 Admin API"
     },
     "activeManagerFor": "当前管理：{{name}}",
+    "nodesOf": "{{name}} 的节点",
     "typeStandardCluster": "标准集群",
     "firstNode": "第一个节点",
     "firstNodeHint": "集群中的一台服务器。它的 Admin API 和控制 API 也是集群的。",

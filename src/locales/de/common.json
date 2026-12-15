@@ -196,6 +196,7 @@
       "unreadable": "Die Admin-API konnte nicht gelesen werden"
     },
     "activeManagerFor": "Aktiver Manager: {{name}}",
+    "nodesOf": "Knoten von {{name}}",
     "typeStandardCluster": "Standard-Cluster",
     "firstNode": "Erster Knoten",
     "firstNodeHint": "Ein Server des Clusters. Seine Admin API und seine Control API sind auch die des Clusters.",

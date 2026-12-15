@@ -196,6 +196,7 @@
       "unreadable": "Admin API'si okunamadı"
     },
     "activeManagerFor": "Etkin yönetici: {{name}}",
+    "nodesOf": "{{name}} düğümleri",
     "typeStandardCluster": "Standart küme",
     "firstNode": "İlk düğüm",
     "firstNodeHint": "Kümenin bir sunucusu. Yönetim API'si ve Kontrol API'si kümenin de API'leridir.",

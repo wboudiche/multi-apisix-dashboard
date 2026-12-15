@@ -59,7 +59,7 @@ Il n'y a pas de case « Kubernetes » : la seule différence est de saisir les s
 ```
   Name               Instance Type       Admin API URL             Connectivity           Active
 ┌───────────────────────────────────────────────────────────────────────────────────────────────┐
-│ cluster-standard   Standard cluster    http://gw1:9180           Healthy · 2/2 nodes     (●)  │
+│ ⌃ cluster-standard Standard cluster    http://gw1:9180           Healthy · 2/2 nodes     (●)  │
 │    gw1                                 http://gw1:9180    Up     Healthy · In sync            │
 │    gw1b                                http://gw1b:9180   Up     Healthy · In sync            │
 └───────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -68,6 +68,8 @@ Il n'y a pas de case « Kubernetes » : la seule différence est de saisir les s
 ```
 
 - La première ligne du cadre est le cluster, avec ses boutons d'aujourd'hui. Il n'a qu'un bouton « Active Manager » : modifier un serveur, c'est modifier tout le cluster.
+- Chaque instance ou cluster est une carte, séparée de la suivante par un espace. Le cadre d'un cluster standard est plus marqué que celui des autres.
+- Un cluster standard est fermé par défaut : seule sa ligne se voit, dans son cadre. La flèche à gauche de son nom montre ou cache ses serveurs ; le schéma ci-dessus le montre ouvert.
 - Dessous, une ligne par serveur : son nom, son Admin API et si elle répond, son état, sa synchronisation. Un serveur désactivé est grisé.
 - Le cadre n'a pas de bouton d'ajout : on ajoute, modifie ou supprime un serveur sur la page des nœuds du cluster, ouverte par l'icône « Manage nodes » de sa ligne. Cette page demande aussi l'Admin API du serveur.
 - Un cluster sans serveur garde son cadre : le type est déclaré, il ne dépend plus du nombre de nœuds.
@@ -339,7 +341,7 @@ Rien ne change pour l'utilisateur, sauf les corrections 4 et 5.
 
 **Étape 4, cluster standard**
 
-4. La liste montre `gw1` et `gw1b` dans le cadre de `cluster-standard` ; `apisix-2` et `cluster-decoupled` restent sur une ligne.
+4. La liste montre `gw1` et `gw1b` dans le cadre de `cluster-standard`, une fois ouvert par sa flèche ; `apisix-2` et `cluster-decoupled` restent sur une ligne.
 5. On ajoute un serveur depuis la page des nœuds du cluster : aucune instance n'est créée.
 6. **`gw1` arrêté, on crée quand même une route, par `gw1b`.** Redémarré, `gw1` a la route.
 7. Un développeur voit les mêmes routes et garde les mêmes droits avant et après la bascule.
