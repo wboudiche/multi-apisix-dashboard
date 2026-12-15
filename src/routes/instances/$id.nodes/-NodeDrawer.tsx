@@ -140,9 +140,11 @@ export const NodeDrawer = ({ node, onClose }: NodeDrawerProps) => {
     setCurrentInstanceId(node.instance_id);
     onClose();
     // The first differing route the reference still holds comes first in the
-    // list: open it. With no route differing (a service or an upstream
-    // drifted), the route list lets the operator pick one.
-    const route = node.status?.config.diff?.routes?.ids[0];
+    // list: open it. With none (a service or an upstream drifted, or the
+    // route is one deleted at the reference and left on the node, which has
+    // no page), the route list lets the operator pick one.
+    const routes = node.status?.config.diff?.routes;
+    const route = routes?.held ? routes.ids[0] : undefined;
     if (route) {
       navigate({ to: '/routes/detail/$id', params: { id: route } });
     } else {

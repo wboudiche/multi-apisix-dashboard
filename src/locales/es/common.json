@@ -214,7 +214,7 @@
     "nodeDnsScheme": "Protocolo de la Control API",
     "nodeDnsSchemeHint": "Con https, el certificado debe ser de este nombre DNS.",
     "nodeDnsGatewayPort": "Puerto del tráfico",
-    "nodeDnsGatewayPortHint": "Recomendado. Donde cada nodo sirve tráfico. Sin él no se comprueba el tráfico ni se pueden probar rutas en un nodo.",
+    "nodeDnsGatewayPortHint": "Recomendado. Donde cada nodo sirve tráfico, llamado por http. Sin él no se comprueba el tráfico ni se pueden probar rutas en un nodo.",
     "resolve": "Resolver",
     "resolveFailed": "No se pudo probar el nombre DNS.",
     "resolvedAnswers": "Responde",

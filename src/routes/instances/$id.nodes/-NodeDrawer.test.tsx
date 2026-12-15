@@ -15,10 +15,12 @@
  * limitations under the License.
  */
 import { MantineProvider } from '@mantine/core';
-import { cleanup, render as rtlRender, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { TypeSync } from './-NodeDrawer';
+import type { NodeWithStatus } from '@/apis/nodes';
+
+import { NodeDrawer, TypeSync } from './-NodeDrawer';
 
 const render = (ui: React.ReactElement) => rtlRender(<MantineProvider>{ui}</MantineProvider>);
 
@@ -27,6 +29,10 @@ vi.mock('react-i18next', () => ({
     t: (key: string, opts?: Record<string, unknown>) => (opts ? `${key}:${JSON.stringify(opts)}` : key),
   }),
 }));
+
+const navigate = vi.fn();
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
+vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ isSuperAdmin: true }) }));
 
 vi.mock('@/components/ConfigSyncBadge', () => ({
   ConfigSyncBadge: ({ state }: { state: string }) => <span>{state}</span>,
@@ -58,5 +64,60 @@ describe('TypeSync', () => {
     render(<TypeSync state="drift_pending" maxIndex={3} diff={{ ids: ['u3'], total: 1 }} />);
 
     expect(screen.getByTestId('node-config-diff').textContent).not.toContain('differingMore');
+  });
+});
+
+describe('NodeDrawer, Test propagation', () => {
+  afterEach(() => {
+    cleanup();
+    navigate.mockReset();
+  });
+
+  const inDrift = (routes: { ids: string[]; total: number; held?: number }) =>
+    ({
+      id: 'dp1',
+      instance_id: 'c1',
+      name: 'dp1',
+      description: '',
+      control_api_url: 'http://dp1:9090',
+      gateway_url: '',
+      enabled: true,
+      disabled_at: null,
+      created_at: null,
+      updated_at: null,
+      status: {
+        state: 'healthy',
+        control_api: { reachable: true, latency_ms: 1 },
+        gateway: { state: 'not_configured', latency_ms: 0 },
+        config: {
+          state: 'drift',
+          routes_state: 'drift',
+          services_state: 'in_sync',
+          upstreams_state: 'in_sync',
+          drift_cycles: 2,
+          max_index_routes: 9,
+          max_index_services: 0,
+          max_index_upstreams: 0,
+          diff: { routes },
+        },
+        plugins: { state: 'same' },
+        disabled_reminder: false,
+      },
+    }) as NodeWithStatus;
+
+  const press = (routes: Parameters<typeof inDrift>[0]) => {
+    render(<NodeDrawer node={inDrift(routes)} onClose={() => {}} />);
+    fireEvent.click(screen.getByTestId('node-test-propagation'));
+  };
+
+  it('opens the differing route the control plane still holds', () => {
+    press({ ids: ['r1', 'r9'], total: 2, held: 1 });
+    expect(navigate).toHaveBeenCalledWith({ to: '/routes/detail/$id', params: { id: 'r1' } });
+  });
+
+  it('opens the route list for a route deleted at the control plane', () => {
+    // Left on the node, it has no page to open.
+    press({ ids: ['r9'], total: 1, held: 0 });
+    expect(navigate).toHaveBeenCalledWith({ to: '/routes' });
   });
 });

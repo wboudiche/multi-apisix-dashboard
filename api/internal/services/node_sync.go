@@ -185,6 +185,7 @@ func diffSummary(d keyDiff, ref revMap) models.ConfigDiff {
 			ids = append(ids, id)
 		}
 	}
+	held := len(ids)
 	for _, id := range d.differing {
 		if _, ok := ref[id]; !ok {
 			ids = append(ids, id)
@@ -193,5 +194,5 @@ func diffSummary(d keyDiff, ref revMap) models.ConfigDiff {
 	if len(ids) > maxDiffIDs {
 		ids = ids[:maxDiffIDs]
 	}
-	return models.ConfigDiff{IDs: ids, Total: len(d.differing)}
+	return models.ConfigDiff{IDs: ids, Total: len(d.differing), Held: min(held, len(ids))}
 }

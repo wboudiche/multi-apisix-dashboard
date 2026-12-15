@@ -115,8 +115,24 @@ func TestDiffSummary(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 	// The one the reference still holds comes first: it can be opened.
-	if got.IDs[0] != "r24" || got.IDs[1] != "r00" {
-		t.Errorf("ids the reference holds come first, got %v", got.IDs[:2])
+	if got.IDs[0] != "r24" || got.IDs[1] != "r00" || got.Held != 1 {
+		t.Errorf("ids the reference holds come first, got %v, held %d", got.IDs[:2], got.Held)
+	}
+
+	// Left over on the node, deleted at the reference: nothing to open.
+	if got := diffSummary(keyDiff{differing: []string{"r9"}}, revMap{"r1": 5}); got.Held != 0 || got.IDs[0] != "r9" {
+		t.Errorf("got %+v", got)
+	}
+	// Held past the ids listed: as many as are listed.
+	if got := diffSummary(keyDiff{differing: ids}, revMap(nil)); got.Held != 0 {
+		t.Errorf("got %+v", got)
+	}
+	all := revMap{}
+	for _, id := range ids {
+		all[id] = 1
+	}
+	if got := diffSummary(keyDiff{differing: ids}, all); got.Held != maxDiffIDs {
+		t.Errorf("got held %d", got.Held)
 	}
 }
 

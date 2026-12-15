@@ -214,7 +214,7 @@
     "nodeDnsScheme": "控制 API 协议",
     "nodeDnsSchemeHint": "使用 https 时，证书必须属于此 DNS 名称。",
     "nodeDnsGatewayPort": "流量端口",
-    "nodeDnsGatewayPortHint": "推荐。每个节点提供流量服务的端口。若为空，则不会检查流量，也无法在节点上测试路由。",
+    "nodeDnsGatewayPortHint": "推荐。每个节点提供流量服务的端口，通过 http 访问。若为空，则不会检查流量，也无法在节点上测试路由。",
     "resolve": "解析",
     "resolveFailed": "无法尝试该 DNS 名称。",
     "resolvedAnswers": "有响应",

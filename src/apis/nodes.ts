@@ -36,7 +36,12 @@ export type AdminApiState =
   | 'different'
   | 'not_configured';
 export type ConfigResourceType = 'routes' | 'services' | 'upstreams';
-export type ConfigDiff = { ids: string[]; total: number };
+/**
+ * The ids that differ, and how many in all. The first `held` are resources the
+ * reference still holds; the others are left over on the node, deleted at the
+ * reference. Absent from an older backend.
+ */
+export type ConfigDiff = { ids: string[]; total: number; held?: number };
 
 export type Node = {
   id: string;

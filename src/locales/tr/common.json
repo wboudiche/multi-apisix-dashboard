@@ -214,7 +214,7 @@
     "nodeDnsScheme": "Kontrol API'si protokolü",
     "nodeDnsSchemeHint": "https ile sertifika bu DNS adına ait olmalıdır.",
     "nodeDnsGatewayPort": "Trafik portu",
-    "nodeDnsGatewayPortHint": "Önerilir. Her düğümün trafiğe hizmet verdiği port. Olmadan trafik denetlenmez ve düğümlerde rota test edilemez.",
+    "nodeDnsGatewayPortHint": "Önerilir. Her düğümün trafiğe hizmet verdiği port, http ile çağrılır. Olmadan trafik denetlenmez ve düğümlerde rota test edilemez.",
     "resolve": "Çözümle",
     "resolveFailed": "DNS adı denenemedi.",
     "resolvedAnswers": "Yanıt veriyor",
