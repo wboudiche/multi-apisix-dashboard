@@ -79,14 +79,13 @@ describe('ClusterServerRows', () => {
     expect(off.style.opacity).toBe('0.6');
   });
 
-  it('offers no button: servers are added on the nodes page, and the last one ends the frame', () => {
+  it('offers no button: servers are added on the nodes page', () => {
     show([server('b'), server('a')]);
 
     expect(screen.queryByRole('button')).toBeNull();
     const [a, b] = screen.getAllByTestId('cluster-server');
     expect(within(a).getByText('a')).toBeInTheDocument();
-    expect(a).not.toHaveClass('cluster-frame-end');
-    expect(b).toHaveClass('cluster-frame-end');
+    expect(within(b).getByText('b')).toBeInTheDocument();
   });
 
   it('shows nothing for a cluster that has no server yet', () => {
@@ -101,7 +100,6 @@ describe('ClusterServerRows', () => {
 
     const [a, b] = screen.getAllByTestId('cluster-server');
     expect(within(a).getByText('a')).toBeInTheDocument();
-    expect(a).not.toHaveClass('cluster-frame-end');
-    expect(b).toHaveClass('cluster-frame-end');
+    expect(within(b).getByText('b')).toBeInTheDocument();
   });
 });

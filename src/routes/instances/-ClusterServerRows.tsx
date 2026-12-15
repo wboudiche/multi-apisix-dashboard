@@ -32,10 +32,10 @@ type Props = {
 };
 
 /**
- * The servers of a standard cluster, under its row in the instance list and in
- * one frame with it (clusters spec §3.1), in the order they were added. The
- * frame is drawn by the rows' classes, in global.css: the cluster's own row
- * opens it, the last one here closes it - and its own does when there is none.
+ * The servers of a standard cluster, under its row in the instance list once it
+ * is opened and in one frame with it (clusters spec §3.1), in the order they
+ * were added. The
+ * frame is drawn around the cluster's <tbody>, in global.css.
  * Servers are added and edited on the cluster's nodes page, which its row
  * opens.
  */
@@ -44,17 +44,14 @@ export const ClusterServerRows = ({ nodes, fromDNS = false }: Props) => {
   const servers = fromDNS ? nodes : [...nodes].reverse();
   return (
     <>
-      {servers.map((node, i) => (
+      {servers.map((node) => (
         <Table.Tr
           key={node.id}
-          className={
-            i === servers.length - 1 ? 'cluster-frame cluster-frame-end' : 'cluster-frame'
-          }
           data-testid="cluster-server"
           style={{ opacity: node.enabled ? undefined : 0.6 }}
         >
           <Table.Td colSpan={2}>
-            <Text size="sm" fw={500} pl={50}>
+            <Text size="sm" fw={500} pl={80}>
               {node.name}
             </Text>
           </Table.Td>

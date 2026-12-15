@@ -388,47 +388,100 @@ table tbody tr:last-child td {
   border-bottom: none !important;
 }
 
-/* A standard cluster and its servers, in one frame (clusters spec §3.1). Drawn
-   by the cells: a table row has no border of its own, and the last column is
+/* The instance list: a card for each instance, set apart from the next one on
+   the page's own background. A card is a <tbody>: one row, or a standard
+   cluster and its servers, in a stronger frame (clusters spec §3.1). Drawn by
+   the cells: a table row has no border of its own, and the last column is
    painted over what passes under it. */
-table tbody tr.cluster-frame td {
-  border-bottom: none !important;
+[class*="TableScrollContainer-scrollContainer"]:has(table.instance-cards) {
+  border: none;
+  border-radius: 0;
 }
 
-table tbody tr.cluster-frame td:first-child {
-  border-left: 2px solid var(--cluster-frame) !important;
+table.instance-cards {
+  background: transparent !important;
 }
 
-table tbody tr.cluster-frame td:last-child {
-  border-right: 2px solid var(--cluster-frame) !important;
+table.instance-cards thead th {
+  border-top: 1px solid var(--border-medium) !important;
 }
 
-table tbody tr.cluster-frame-start td {
-  border-top: 2px solid var(--cluster-frame) !important;
-}
-
-table tbody tr.cluster-frame-start td:first-child {
+table.instance-cards thead th:first-child {
+  border-left: 1px solid var(--border-medium) !important;
   border-top-left-radius: var(--radius-md);
 }
 
-table tbody tr.cluster-frame-start td:last-child {
+table.instance-cards thead th:last-child {
+  border-right: 1px solid var(--border-medium) !important;
   border-top-right-radius: var(--radius-md);
 }
 
-table tbody tr.cluster-frame-end td {
-  border-bottom: 2px solid var(--cluster-frame) !important;
+tbody.instance-card {
+  --card-border: 1px solid var(--border-medium);
+  --card-tint: transparent;
 }
 
-table tbody tr.cluster-frame-end td:first-child {
+tbody.instance-card.cluster-frame {
+  --card-border: 2px solid var(--cluster-frame);
+}
+
+/* The space above a card: a table has no margin between its bodies. */
+tbody.instance-card::before {
+  content: '';
+  display: block;
+  height: 14px;
+}
+
+/* The cells carry the colour, not the row, which would fill the corners. */
+table.instance-cards tbody.instance-card tr,
+table.instance-cards tbody.instance-card tr:hover {
+  background: transparent !important;
+}
+
+table.instance-cards tbody.instance-card tr td {
+  border-bottom: none !important;
+  background: linear-gradient(var(--card-tint), var(--card-tint)), var(--bg-card) !important;
+}
+
+tbody.instance-card tr:hover,
+tbody.instance-card tr[data-active] {
+  --card-tint: rgba(248, 66, 63, 0.04);
+}
+
+tbody.instance-card tr td:first-child {
+  border-left: var(--card-border) !important;
+}
+
+tbody.instance-card tr td:last-child {
+  border-right: var(--card-border) !important;
+}
+
+tbody.instance-card tr:first-child td {
+  border-top: var(--card-border) !important;
+}
+
+tbody.instance-card tr:first-child td:first-child {
+  border-top-left-radius: var(--radius-md);
+}
+
+tbody.instance-card tr:first-child td:last-child {
+  border-top-right-radius: var(--radius-md);
+}
+
+table.instance-cards tbody.instance-card tr:last-child td {
+  border-bottom: var(--card-border) !important;
+}
+
+tbody.instance-card tr:last-child td:first-child {
   border-bottom-left-radius: var(--radius-md);
 }
 
-table tbody tr.cluster-frame-end td:last-child {
+tbody.instance-card tr:last-child td:last-child {
   border-bottom-right-radius: var(--radius-md);
 }
 
 /* The rows of servers are lines of the cluster's, not rows of the list. */
-table tbody tr.cluster-frame:not(.cluster-frame-start) td {
+table tbody.instance-card tr:not(:first-child) td {
   padding-top: 6px !important;
   padding-bottom: 6px !important;
 }

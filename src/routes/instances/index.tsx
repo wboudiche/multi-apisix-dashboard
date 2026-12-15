@@ -39,7 +39,7 @@ import { notifications } from '@mantine/notifications';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useAtom, useAtomValue } from 'jotai';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -65,6 +65,7 @@ import IconCheck from '~icons/material-symbols/check-circle-outline';
 import IconDelete from '~icons/material-symbols/delete-forever-outline';
 import IconServer from '~icons/material-symbols/dns-outline';
 import IconEdit from '~icons/material-symbols/edit-outline';
+import IconChevronDown from '~icons/material-symbols/keyboard-arrow-down';
 import IconLan from '~icons/material-symbols/lan-outline';
 import IconRefresh from '~icons/material-symbols/refresh';
 import IconPlugConnected from '~icons/material-symbols/wifi-tethering';
@@ -216,6 +217,8 @@ const InstancesPage = () => {
   const [health, setHealth] = useState<Record<string, InstanceHealth>>({});
   const [healthLoaded, setHealthLoaded] = useState(false);
   const [healthError, setHealthError] = useState(false);
+  // The standard clusters whose servers are shown: none until one is opened.
+  const [openClusters, setOpenClusters] = useState<ReadonlySet<string>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   // Generation counter for dependency probes; see openDeleteModal.
@@ -262,6 +265,13 @@ const InstancesPage = () => {
       </Container>
     );
   }
+
+  const toggleCluster = (id: string) =>
+    setOpenClusters((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
   const openForm = (what: { editing?: Instance } = {}) =>
     setForm(({ key }) => ({ ...what, key: key + 1, opened: true }));
@@ -382,10 +392,11 @@ const InstancesPage = () => {
         </Group>
       </Box>
 
-      <Paper className="Card-root" p={0}>
-        {/* Scrolled rather than clipped by the card, as on the routes list. */}
+      <Box>
+        {/* Scrolled rather than clipped, as on the routes list. Not in a card:
+            each instance is one (instance-cards, in global.css). */}
         <Table.ScrollContainer ref={scrollRef} data-overflowing={overflowing} minWidth={0} type="native">
-        <Table horizontalSpacing="lg" verticalSpacing="md">
+        <Table className="instance-cards" horizontalSpacing="lg" verticalSpacing="md">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('instances.columnName')}</Table.Th>
@@ -407,27 +418,49 @@ const InstancesPage = () => {
               <Table.Th className="sticky-actions" style={{ textAlign: 'right' }}>{t('table.actions')}</Table.Th>
             </Table.Tr>
           </Table.Thead>
-          <Table.Tbody>
             {instances.map((instance, index) => {
               const isActive = currentInstanceId === instance.id;
               const deployment = deploymentOf(instance);
-              // Its servers follow it, in one frame with it.
+              // Its servers follow it once it is opened, in one frame with it.
               const framed = deployment === 'standardCluster';
               const servers = health[instance.id]?.nodes ?? [];
-              // Nothing follows it: it closes the frame as well.
-              const frameEnds = framed && servers.length === 0;
+              const open = framed && servers.length > 0 && openClusters.has(instance.id);
 
               return (
-                <Fragment key={instance.id}>
+                <Table.Tbody
+                  key={instance.id}
+                  className={`instance-card${framed ? ' cluster-frame' : ''}`}
+                >
                 <Table.Tr
-                  className={`stagger-${(index % 5) + 1}${framed ? ' cluster-frame cluster-frame-start' : ''}${frameEnds ? ' cluster-frame-end' : ''}`}
-                  style={{
-                    backgroundColor: isActive ? 'rgba(248, 66, 63, 0.04)' : undefined,
-                    transition: 'all 0.2s ease',
-                  }}
+                  className={`stagger-${(index % 5) + 1}`}
+                  data-active={isActive || undefined}
                 >
                   <Table.Td>
                     <Group gap="sm" wrap="nowrap">
+                      {framed && (
+                        <Tooltip label={t('instances.nodesOf', { name: instance.name })}>
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            size="sm"
+                            aria-label={t('instances.nodesOf', { name: instance.name })}
+                            aria-expanded={open}
+                            onClick={() => toggleCluster(instance.id)}
+                            // Its place is kept while there is nothing to open,
+                            // so that the row does not move once there is.
+                            style={{ visibility: servers.length > 0 ? undefined : 'hidden' }}
+                          >
+                            <IconChevronDown
+                              width="18"
+                              height="18"
+                              style={{
+                                transition: 'transform 150ms ease',
+                                transform: open ? 'rotate(180deg)' : 'none',
+                              }}
+                            />
+                          </ActionIcon>
+                        </Tooltip>
+                      )}
                       <ThemeIcon 
                         variant={isActive ? 'filled' : 'light'} 
                         color={isActive ? 'apisix-red' : 'gray'}
@@ -533,10 +566,10 @@ const InstancesPage = () => {
                     </Group>
                   </Table.Td>
                 </Table.Tr>
-                {framed && (
+                {open && (
                   <ClusterServerRows nodes={servers} fromDNS={nodesFromDNS(instance)} />
                 )}
-                </Fragment>
+                </Table.Tbody>
               );
             })}
             
@@ -544,6 +577,7 @@ const InstancesPage = () => {
                 button's spinner is the only sign the click did anything, and
                 blanking the row would take it away. */}
             {instances.length === 0 && (loadError || !loading) && (
+              <Table.Tbody className="instance-card">
               <Table.Tr>
                 <Table.Td colSpan={7}>
                   {loadError ? (
@@ -594,11 +628,11 @@ const InstancesPage = () => {
                   )}
                 </Table.Td>
               </Table.Tr>
+              </Table.Tbody>
             )}
-          </Table.Tbody>
         </Table>
         </Table.ScrollContainer>
-      </Paper>
+      </Box>
 
       <InstanceFormModal
         key={form.key}
