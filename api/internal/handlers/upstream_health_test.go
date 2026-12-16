@@ -15,7 +15,16 @@
 
 package handlers
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
+)
 
 // APISIX reports what its health checkers have seen through the Control API.
 // It lists only the resources that have `checks` configured, so an upstream
@@ -185,4 +194,33 @@ func TestUpstreamHealth(t *testing.T) {
 			t.Errorf("__health carried nodes for an upstream with no checker: %v", entry)
 		}
 	})
+}
+
+// TestFetchUpstreamHealth_NotReadForNodeSupervisingInstance — spec v3.1
+// §3.3: an instance that supervises its data planes is the control plane,
+// which serves no traffic; its control_api_url is not read at all, and the
+// same address on a standard instance still is.
+func TestFetchUpstreamHealth_NotReadForNodeSupervisingInstance(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Write([]byte(`[]`))
+	}))
+	defer server.Close()
+
+	cp := &models.Instance{ID: "cp", Type: models.InstanceTypeDecoupled, ControlAPIURL: server.URL}
+	if _, err := fetchUpstreamHealth(context.Background(), cp); !errors.Is(err, errNodesSupervised) {
+		t.Fatalf("want errNodesSupervised, got %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("the control plane's control API must not be asked, it was %d times", hits.Load())
+	}
+
+	std := &models.Instance{ID: "gw", Type: models.InstanceTypeStandard, ControlAPIURL: server.URL}
+	if _, err := fetchUpstreamHealth(context.Background(), std); err != nil {
+		t.Fatalf("a standard instance still reads it: %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("want one read for the standard instance, got %d", hits.Load())
+	}
 }

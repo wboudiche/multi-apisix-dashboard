@@ -18,6 +18,8 @@ package handlers
 import (
 	"net/http"
 
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -37,7 +39,7 @@ func NewOverviewHandler(overviewService *services.OverviewService) *OverviewHand
 func (h *OverviewHandler) GetOverview(c *gin.Context) {
 	forceRefresh := c.Query("refresh") == "true"
 
-	var data interface{}
+	var data *models.OverviewData
 	var err error
 
 	// The overview is the same for everyone who may see it, which is what lets
@@ -53,5 +55,17 @@ func (h *OverviewHandler) GetOverview(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, data)
+	c.JSON(http.StatusOK, overviewFor(middleware.GetRole(c), data))
+}
+
+// overviewFor trims the shared overview to what a role may read. Being the
+// same for every reader, it would otherwise show every instance's nodes and
+// cluster state to every user, whatever instance they have a role on. Those
+// read their own instance's through GET /instances/:id/cluster (spec v3.0
+// §5.3, amended 2026-12-02).
+func overviewFor(role string, data *models.OverviewData) *models.OverviewData {
+	if role == models.RoleSuperAdmin {
+		return data
+	}
+	return data.WithoutNodes()
 }

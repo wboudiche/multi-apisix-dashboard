@@ -77,8 +77,14 @@ test('adds a second plugin without dropping the one already configured', async (
   await expect(selectDrawer.getByText('basic-auth')).toBeVisible();
   await selectDrawer.getByRole('button', { name: 'Add' }).first().click();
 
-  // Confirm in the plugin editor drawer that opens on top.
-  await page.locator('[role="dialog"]').last().getByRole('button', { name: 'Add' }).click();
+  // Confirm in the plugin editor drawer that opens on top, found by its name.
+  // Until it has opened, the last dialog is the list: a click that found the
+  // list's own Add button there kept trying it under the editor, until the
+  // test timed out.
+  await page
+    .getByRole('dialog', { name: 'Add Plugin' })
+    .getByRole('button', { name: 'Add', exact: true })
+    .click();
 
   await page.getByRole('button', { name: 'Next' }).click();
   await page.getByRole('button', { name: 'Submit' }).click();

@@ -54,6 +54,7 @@ api/server_v[0-9]*
 api/test_etcd
 /apisix-dashboard-api
 /bin/
+api/bin/
 
 # Runtime/process logs
 nohup.out
@@ -66,3 +67,6 @@ api/nohup.out
 e2e/.fixtures.json
 
 deploy/.env
+
+# AI agent working notes (plans, reviews, test reports; contain local paths)
+.agents/

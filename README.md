@@ -59,6 +59,10 @@ docker compose up -d             # add --build to run this checkout instead of t
 
 Open <http://localhost:8080/ui>, log in with `admin` and the `ADMIN_PASSWORD` from `.env` (default `admin`), then add both gateways on the **Instances** page with the internal Admin URLs above and the demo key from [`deploy/apisix/apisix_conf.yml`](./deploy/apisix/apisix_conf.yml). Give each a **Gateway URL** too (`http://apisix:9080`, `http://apisix2:9080`, the gateways' traffic port inside the network): the route tester sends its request there, from the dashboard's container. Reset, rebuild and the rest are in [`deploy/README.md`](./deploy/README.md).
 
+### Or on Kubernetes
+
+[`deploy/kubernetes/`](./deploy/kubernetes/) installs the dashboard, and APISIX with its official Helm chart: a standard instance, a standard cluster or a decoupled cluster.
+
 ## Develop locally
 
 To work on the dashboard itself you need: Docker (for APISIX + etcd), Node 22 + pnpm 10, and Go 1.22+ (which downloads the toolchain `api/go.mod` declares on first build, unless `GOTOOLCHAIN=local`).

@@ -35,6 +35,10 @@ services:
       ETCD_ENDPOINTS: http://etcd:2379
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      # Data plane node guard: refuse CGNAT (100.64.0.0/10, allowed by
+      # default) and any extra ranges, comma-separated. Set them in .env.
+      NODE_BLOCK_CGNAT: ${NODE_BLOCK_CGNAT:-false}
+      NODE_BLOCKED_CIDRS: ${NODE_BLOCKED_CIDRS:-}
     # Movable for the same reason the e2e stack's ports are: a busy port stops
     # the container, not just that one service (#344). The README says these
     # three must be free; set the variable instead.

@@ -23,6 +23,7 @@ import {
   useNavigate,
   useParams,
 } from '@tanstack/react-router';
+import { useAtomValue } from 'jotai';
 import { useCallback, useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -60,6 +61,7 @@ import { RouteTestDrawer } from '@/components/page/RouteTestDrawer';
 import { API_ROUTES } from '@/config/constant';
 import { req } from '@/config/req';
 import { usePermission } from '@/hooks/usePermission';
+import { currentInstanceIdAtom } from '@/stores/instance';
 import { type APISIXType } from '@/types/schema/apisix';
 import { extractSoapAction } from '@/utils/soap-route';
 import { proxyFailureText } from '@/utils/team-refusal';
@@ -189,6 +191,7 @@ export const RouteDetail = (props: RouteDetailProps) => {
   const { t } = useTranslation();
   const [readOnly, setReadOnly] = useBoolean(true);
   const { isAdmin, canWriteResource, canWriteOwner } = usePermission();
+  const instanceId = useAtomValue(currentInstanceIdAtom);
   // The backend keeps the route test for those who can write routes on the
   const [jsonDrawerOpen, setJsonDrawerOpen] = useBoolean(false);
   const [testDrawerOpen, setTestDrawerOpen] = useBoolean(false);
@@ -298,6 +301,7 @@ export const RouteDetail = (props: RouteDetailProps) => {
         loading={jsonSaving}
       />
       <RouteTestDrawer
+        instanceId={instanceId}
         opened={testDrawerOpen}
         onClose={() => setTestDrawerOpen(false)}
         routeId={id}

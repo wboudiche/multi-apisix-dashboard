@@ -54,6 +54,9 @@ export const teamRefusal = (
     : i18n.t('error.teamRequired');
 };
 
+/** The code of a write that was sent to the gateway, which did not answer. */
+export const WRITE_OUTCOME_UNKNOWN = 'write_outcome_unknown';
+
 type ProxyFailure = {
   response?: { data?: { code?: string; error_msg?: string } };
   config?: { headers?: unknown };
@@ -82,6 +85,9 @@ const addressedTo = (failure: ProxyFailure | undefined): string => {
  */
 export const proxyFailureText = (error: unknown): string | undefined => {
   const failure = error as ProxyFailure | undefined;
+  if (failure?.response?.data?.code === WRITE_OUTCOME_UNKNOWN) {
+    return i18n.t('error.writeOutcomeUnknown');
+  }
   return (
     teamRefusal(failure?.response?.data?.code, addressedTo(failure)) ||
     failure?.response?.data?.error_msg ||

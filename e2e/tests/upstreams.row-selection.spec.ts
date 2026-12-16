@@ -88,7 +88,13 @@ test('batch delete removes exactly the rows that were checked', async ({ page })
   await rowFor(page, IDS[1]).getByRole('checkbox').check();
 
   await page.getByRole('button', { name: /Delete/ }).first().click();
-  await page.getByRole('button', { name: 'Delete', exact: true }).last().click();
+  // Confirm in the dialog, found by its title. Until it has opened, the last
+  // Delete button on the page is a row's: a click that found it there kept
+  // trying it under the dialog, until the test timed out.
+  await page
+    .getByRole('dialog', { name: 'Delete Upstream' })
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
 
   // The two checked rows go and the third stays. Before the fix the request
   // went to /upstreams/undefined and nothing was removed at all.

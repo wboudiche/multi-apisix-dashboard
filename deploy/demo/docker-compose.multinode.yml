@@ -1,0 +1,84 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+
+# Local demo of node supervision, next to the e2e stack and on its network and
+# etcd: a decoupled cluster (one control plane and two data planes, prefix
+# /apisix_cp, configurations of ../apisix) and a second standard gateway that
+# makes the first one a standard cluster. Host ports are bound to loopback only.
+#
+#   docker compose -f e2e/server/docker-compose.yml up -d
+#   docker compose -f deploy/demo/docker-compose.multinode.yml up -d
+#   deploy/demo/register-instances.sh   # once the backend runs
+#
+# The backend runs on the host and reaches the data planes on 127.0.0.1, so
+# start it with NODE_ALLOW_LOOPBACK=true.
+
+name: multinode
+
+x-apisix: &apisix
+  image: apache/apisix:3.16.0-debian
+  restart: unless-stopped
+  # One worker each: `auto` starts one per core, about 300 MB a gateway.
+  environment:
+    APISIX_WORKERS: '1'
+  mem_limit: 300m
+  entrypoint:
+    - /bin/sh
+    - -c
+    - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
+  networks: [e2e]
+
+services:
+  cp:
+    <<: *apisix
+    volumes:
+      - ../apisix/apisix_cp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    ports:
+      - '127.0.0.1:19181:9180'   # Admin API
+
+  dp1:
+    <<: *apisix
+    volumes:
+      - ../apisix/apisix_dp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    ports:
+      - '127.0.0.1:19082:9080'   # Traffic
+      - '127.0.0.1:19091:9090'   # Control API
+
+  dp2:
+    <<: *apisix
+    volumes:
+      - ../apisix/apisix_dp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    ports:
+      - '127.0.0.1:19083:9080'
+      - '127.0.0.1:19092:9090'
+
+  # A full gateway on the first e2e gateway's etcd prefix: together they are
+  # the instance cluster-standard.
+  gw1b:
+    <<: *apisix
+    volumes:
+      - ./apisix_standard_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    ports:
+      - '127.0.0.1:19084:9080'
+      - '127.0.0.1:19093:9090'
+      - '127.0.0.1:19180:9180'   # Admin API
+
+networks:
+  e2e:
+    external: true
+    name: server_apisix

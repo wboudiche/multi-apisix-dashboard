@@ -33,6 +33,7 @@
   --border-light: #DEE2E6;
   --border-medium: #CED4DA;
   --border-focus: #F8423F;
+  --cluster-frame: #7c8db5;
 
   /* Shadows for depth */
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -385,6 +386,104 @@ table tbody tr:hover {
 
 table tbody tr:last-child td {
   border-bottom: none !important;
+}
+
+/* The instance list: a card for each instance, set apart from the next one on
+   the page's own background. A card is a <tbody>: one row, or a standard
+   cluster and its servers, in a stronger frame (clusters spec §3.1). Drawn by
+   the cells: a table row has no border of its own, and the last column is
+   painted over what passes under it. */
+[class*="TableScrollContainer-scrollContainer"]:has(table.instance-cards) {
+  border: none;
+  border-radius: 0;
+}
+
+table.instance-cards {
+  background: transparent !important;
+}
+
+table.instance-cards thead th {
+  border-top: 1px solid var(--border-medium) !important;
+}
+
+table.instance-cards thead th:first-child {
+  border-left: 1px solid var(--border-medium) !important;
+  border-top-left-radius: var(--radius-md);
+}
+
+table.instance-cards thead th:last-child {
+  border-right: 1px solid var(--border-medium) !important;
+  border-top-right-radius: var(--radius-md);
+}
+
+tbody.instance-card {
+  --card-border: 1px solid var(--border-medium);
+  --card-tint: transparent;
+}
+
+tbody.instance-card.cluster-frame {
+  --card-border: 2px solid var(--cluster-frame);
+}
+
+/* The space above a card: a table has no margin between its bodies. */
+tbody.instance-card::before {
+  content: '';
+  display: block;
+  height: 14px;
+}
+
+/* The cells carry the colour, not the row, which would fill the corners. */
+table.instance-cards tbody.instance-card tr,
+table.instance-cards tbody.instance-card tr:hover {
+  background: transparent !important;
+}
+
+table.instance-cards tbody.instance-card tr td {
+  border-bottom: none !important;
+  background: linear-gradient(var(--card-tint), var(--card-tint)), var(--bg-card) !important;
+}
+
+tbody.instance-card tr:hover,
+tbody.instance-card tr[data-active] {
+  --card-tint: rgba(248, 66, 63, 0.04);
+}
+
+tbody.instance-card tr td:first-child {
+  border-left: var(--card-border) !important;
+}
+
+tbody.instance-card tr td:last-child {
+  border-right: var(--card-border) !important;
+}
+
+tbody.instance-card tr:first-child td {
+  border-top: var(--card-border) !important;
+}
+
+tbody.instance-card tr:first-child td:first-child {
+  border-top-left-radius: var(--radius-md);
+}
+
+tbody.instance-card tr:first-child td:last-child {
+  border-top-right-radius: var(--radius-md);
+}
+
+table.instance-cards tbody.instance-card tr:last-child td {
+  border-bottom: var(--card-border) !important;
+}
+
+tbody.instance-card tr:last-child td:first-child {
+  border-bottom-left-radius: var(--radius-md);
+}
+
+tbody.instance-card tr:last-child td:last-child {
+  border-bottom-right-radius: var(--radius-md);
+}
+
+/* The rows of servers are lines of the cluster's, not rows of the list. */
+table tbody.instance-card tr:not(:first-child) td {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
 }
 
 /* ===== Inputs ===== */

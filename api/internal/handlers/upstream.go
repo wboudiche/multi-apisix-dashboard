@@ -26,30 +26,24 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/netguard"
 )
 
-func mustCIDR(cidr string) *net.IPNet {
-	_, n, err := net.ParseCIDR(cidr)
-	if err != nil {
-		panic("handlers: bad CIDR " + cidr + ": " + err.Error())
-	}
-	return n
-}
+var mustCIDR = netguard.MustCIDR
 
-// The IPv6 forms that carry an IPv4 address inside them. NAT64, 6to4 and the
-// two deprecated v4-in-v6 formats have fixed prefixes, so they are refused as
-// ranges below; ISATAP has none - its prefix is whichever /64 the tunnel was
-// given - so the only way to see what it carries is to read it out.
-//
-// On a host with NAT64, 64:ff9b::a00:1 is 10.0.0.1, and the guard read it as an
-// ordinary public IPv6 address and dialed it (#308).
+// The v4-in-v6 forms and how their IPv4 address is read live in
+// internal/netguard, shared with the node supervision guard.
 var (
-	nat64WellKnown = mustCIDR("64:ff9b::/96")    // RFC 6052
-	nat64LocalUse  = mustCIDR("64:ff9b:1::/48")  // RFC 8215
-	sixToFour      = mustCIDR("2002::/16")       // RFC 3056
-	ipv4Compatible = mustCIDR("::/96")           // RFC 4291, deprecated
-	ipv4Translated = mustCIDR("::ffff:0:0:0/96") // RFC 2765, deprecated
+	nat64WellKnown = netguard.NAT64WellKnown
+	nat64LocalUse  = netguard.NAT64LocalUse
+	sixToFour      = netguard.SixToFour
+	ipv4Compatible = netguard.IPv4Compatible
+	ipv4Translated = netguard.IPv4Translated
 )
+
+// embeddedIPv4 is netguard.EmbeddedIPv4, under the name the guard below and
+// its tests use.
+var embeddedIPv4 = netguard.EmbeddedIPv4
 
 // blockedNets are the CIDRs we refuse to dial from /test-upstream and
 // /wsdl/fetch. Resolving a user-supplied host to any of these makes the
@@ -102,43 +96,6 @@ var blockedNets = []*net.IPNet{
 	sixToFour,
 	ipv4Compatible,
 	ipv4Translated,
-}
-
-// embeddedIPv4 returns the IPv4 address an IPv6 address carries, and nil for
-// every other address - including an IPv4 one, which is what stops the check
-// that calls this from recurring more than once.
-func embeddedIPv4(ip net.IP) net.IP {
-	if ip.To4() != nil {
-		return nil // already IPv4, including the IPv4-mapped form
-	}
-	v6 := ip.To16()
-	if v6 == nil {
-		return nil
-	}
-	switch {
-	// RFC 4291 excludes the unspecified and loopback addresses from the
-	// IPv4-compatible format: they carry no address, and answering 0.0.0.1 for
-	// ::1 would be an answer somebody could believe.
-	case ipv4Compatible.Contains(v6):
-		if ip.IsUnspecified() || ip.IsLoopback() {
-			return nil
-		}
-		return net.IPv4(v6[12], v6[13], v6[14], v6[15])
-	// RFC 6052 puts the address in the last four bytes of a /96 prefix. The
-	// local-use prefix is a /48, whose layout depends on the prefix length the
-	// network chose, so it is refused as a range rather than read.
-	case nat64WellKnown.Contains(v6), ipv4Translated.Contains(v6):
-		return net.IPv4(v6[12], v6[13], v6[14], v6[15])
-	// RFC 3056: 2002:V4ADDR::/48.
-	case sixToFour.Contains(v6):
-		return net.IPv4(v6[2], v6[3], v6[4], v6[5])
-	// RFC 5214: an interface identifier of [0200|0000]:5efe:V4ADDR, under any
-	// prefix at all - which is why this one has to be read rather than listed.
-	case v6[10] == 0x5e && v6[11] == 0xfe && v6[9] == 0x00 &&
-		(v6[8] == 0x00 || v6[8] == 0x02):
-		return net.IPv4(v6[12], v6[13], v6[14], v6[15])
-	}
-	return nil
 }
 
 func isBlockedAddr(ip net.IP) bool {

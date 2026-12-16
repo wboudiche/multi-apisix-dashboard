@@ -33,11 +33,23 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { useAtom } from 'jotai';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type RouteTestResponse, testRoute } from '@/apis/route-test';
+import {
+  type RouteTestMultiResponse,
+  type RouteTestResponse,
+  type RouteTestTarget,
+  testRoute,
+  testRouteMulti,
+} from '@/apis/route-test';
+import { RouteTestResults } from '@/components/RouteTestResults';
+import { RouteTestTargetSelector } from '@/components/RouteTestTargetSelector';
+import { useClusterQuery } from '@/hooks/useClusterQuery';
+import { presetTargetFor, routeTestPresetAtom } from '@/stores/route-test';
 import { probeLimitKey } from '@/utils/api-error';
+import { defaultTargetOf } from '@/utils/route-test-target';
 import IconAdd from '~icons/material-symbols/add';
 import IconDelete from '~icons/material-symbols/close';
 import IconSend from '~icons/material-symbols/send';
@@ -56,6 +68,11 @@ const ROUTE_TEST_REFUSALS = {
   route_test_no_such_route: 'form.routeTest.noSuchRoute',
   route_test_path_not_matched: 'form.routeTest.pathNotMatched',
   route_test_unverified: 'form.routeTest.unverified',
+  node_has_no_gateway: 'form.routeTest.nodeHasNoGateway',
+  node_disabled: 'form.routeTest.nodeDisabled',
+  node_not_found: 'form.routeTest.nodeNotFound',
+  unsafe_method_for_all_nodes: 'form.routeTest.unsafeMethodAllNodes',
+  all_nodes_requires_super_admin: 'form.routeTest.allNodesSuperAdminOnly',
 } as const;
 
 type HeaderRow = { key: string; value: string };
@@ -65,6 +82,8 @@ type RouteTestDrawerProps = {
   onClose: () => void;
   /** The route this drawer tests. The backend narrows the request to it. */
   routeId: string;
+  /** The instance ID to fetch nodes from */
+  instanceId: string;
   defaultPath?: string;
   defaultMethod?: string;
   defaultHost?: string;
@@ -93,6 +112,7 @@ export const RouteTestDrawer = ({
   opened,
   onClose,
   routeId,
+  instanceId,
   defaultPath = '/',
   defaultMethod = 'GET',
   defaultHost,
@@ -108,9 +128,20 @@ export const RouteTestDrawer = ({
   const [queryParams, setQueryParams] = useState<HeaderRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<RouteTestResponse | null>(null);
+  const [multiResponse, setMultiResponse] = useState<RouteTestMultiResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string | null>('headers');
   const [responseTab, setResponseTab] = useState<string | null>('body');
+  const [pickedTarget, setPickedTarget] = useState<RouteTestTarget | null>(null);
+  const { data: cluster } = useClusterQuery(opened ? instanceId : '');
+  const target = pickedTarget ?? defaultTargetOf(cluster);
+  // A target set from elsewhere for this test (the Nodes drawer's "Test
+  // propagation"): read when the drawer opens, dropped when it closes.
+  const [preset, setPreset] = useAtom(routeTestPresetAtom);
+  const handleClose = () => {
+    if (preset) setPreset(null);
+    onClose();
+  };
 
   // Reset for the route the drawer is (re)opened on, and again if that route's
   // defaults change while it is open: while rendering, compared with the
@@ -131,7 +162,9 @@ export const RouteTestDrawer = ({
       setPath(defaultPath);
       setMethod(defaultMethod);
       setResponse(null);
+      setMultiResponse(null);
       setError(null);
+      setPickedTarget(presetTargetFor(preset, instanceId));
       // The drawer stays mounted between opens, so headers are rebuilt for the
       // route it was (re)opened on — otherwise a previous route's Host/SOAPAction
       // (and a content type ratcheted to text/xml) would leak into the next test.
@@ -155,6 +188,7 @@ export const RouteTestDrawer = ({
     setLoading(true);
     setError(null);
     setResponse(null);
+    setMultiResponse(null);
     try {
       const headerMap: Record<string, string> = {};
       for (const h of headers) {
@@ -164,16 +198,28 @@ export const RouteTestDrawer = ({
       for (const q of queryParams) {
         if (q.key.trim()) queryMap[q.key.trim()] = q.value;
       }
-      const result = await testRoute({
+
+      const requestData = {
         route_id: routeId,
         method,
         path,
         headers: Object.keys(headerMap).length > 0 ? headerMap : undefined,
         body: body.trim() || undefined,
         query: Object.keys(queryMap).length > 0 ? queryMap : undefined,
-      });
-      setResponse(result);
-      setResponseTab('body');
+        target: target || undefined,
+      };
+
+      if (target) {
+        // Multi-node test
+        const result = await testRouteMulti(requestData);
+        setMultiResponse(result);
+        setResponseTab('body');
+      } else {
+        // Single test (instance gateway)
+        const result = await testRoute(requestData);
+        setResponse(result);
+        setResponseTab('body');
+      }
     } catch (err: unknown) {
       const e = err as {
         response?: { data?: { error?: string; code?: string } };
@@ -197,7 +243,7 @@ export const RouteTestDrawer = ({
     } finally {
       setLoading(false);
     }
-  }, [routeId, method, path, headers, body, queryParams, t]);
+  }, [routeId, method, path, headers, body, queryParams, target, t]);
 
   const addHeader = () => setHeaders((prev) => [...prev, { key: '', value: '' }]);
   const removeHeader = (i: number) => setHeaders((prev) => prev.filter((_, idx) => idx !== i));
@@ -214,7 +260,7 @@ export const RouteTestDrawer = ({
   return (
     <Drawer
       opened={opened}
-      onClose={onClose}
+      onClose={handleClose}
       title={<Text fw={600}>{t('form.routeTest.title')}</Text>}
       position="right"
       size="xl"
@@ -255,6 +301,14 @@ export const RouteTestDrawer = ({
               {t('form.routeTest.send')}
             </Button>
           </Group>
+
+          {/* Target Selector */}
+          <RouteTestTargetSelector
+            instanceId={instanceId}
+            method={method}
+            value={target}
+            onChange={setPickedTarget}
+          />
 
           {/* Request config tabs */}
           <Tabs value={activeTab} onChange={setActiveTab}>
@@ -377,7 +431,11 @@ export const RouteTestDrawer = ({
             </Paper>
           )}
 
-          {response && (
+          {multiResponse && (
+            <RouteTestResults results={multiResponse.results} instanceId={instanceId} />
+          )}
+
+          {response && !multiResponse && (
             <Stack gap="sm">
               {/* Status bar */}
               <Group gap="md">
@@ -448,7 +506,7 @@ export const RouteTestDrawer = ({
             </Stack>
           )}
 
-          {!response && !error && !loading && (
+          {!response && !multiResponse && !error && !loading && (
             <Paper p="xl" withBorder ta="center">
               <Text c="dimmed" size="sm">
                 {t('form.routeTest.emptyResponse')}

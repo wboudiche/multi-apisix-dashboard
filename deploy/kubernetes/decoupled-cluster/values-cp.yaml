@@ -1,0 +1,58 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# Helm values of the control plane of a decoupled cluster, release
+# "apisix-cp": the Admin API and the etcd, no traffic. It is installed in the
+# namespace of the dashboard, "apisix-dashboard"; the data planes are in
+# "apisix".
+
+replicaCount: 1
+
+apisix:
+  deployment:
+    mode: decoupled
+    role: control_plane
+  admin:
+    # APISIX's own interface bypasses the teams and roles of the dashboard.
+    enable_admin_ui: false
+    allow:
+      # The chart lets only the pod itself in. The dashboard's address changes
+      # with its pod, so cp-network-policy.yaml decides who may connect.
+      ipList:
+        - 0.0.0.0/0
+
+# The dashboard reads the Control API of the data planes, not this one.
+control:
+  enabled: false
+
+# The chart creates this Service even for a control plane, which serves no
+# traffic: keep it inside.
+service:
+  type: ClusterIP
+
+# The chart's etcd is for a trial. In production, run your own and name it in
+# externalEtcd, here and in values-dp.yaml, with etcd.enabled: false.
+etcd:
+  replicaCount: 1
+  # The chart lets in the pods of this namespace that carry the label
+  # "apisix-cp-etcd-client", and no other: a label alone selects pods of the
+  # etcd's own namespace. The data planes are in "apisix", let them in too.
+  networkPolicy:
+    ingressNSMatchLabels:
+      kubernetes.io/metadata.name: apisix
+    ingressNSPodMatchLabels:
+      apisix-cp-etcd-client: "true"

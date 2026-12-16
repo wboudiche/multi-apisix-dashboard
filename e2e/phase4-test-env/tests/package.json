@@ -1,0 +1,26 @@
+{
+  "name": "phase4-e2e-tests",
+  "version": "1.0.0",
+  "description": "Phase 4 E2E tests for APISIX Dashboard Data Plane Node Supervision",
+  "scripts": {
+    "test": "playwright test",
+    "test:debug": "playwright test --debug",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report",
+    "codegen": "playwright codegen http://localhost:3000"
+  },
+  "keywords": [
+    "playwright",
+    "e2e",
+    "apisix",
+    "dashboard",
+    "testing"
+  ],
+  "author": "APISIX Dashboard Team",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@playwright/test": "^1.40.0",
+    "@types/node": "^20.10.0"
+  }
+}

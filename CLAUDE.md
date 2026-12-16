@@ -11,19 +11,24 @@ Two moving parts in this repo:
 - **`api/`** — Gin-based Go backend. Persists users/teams/instances/roles/labels/ownership in etcd under the `/apisix-dashboard` prefix. Proxies `/api/v1/apisix/admin/*` to whichever APISIX instance the request targets, attaching that instance's admin key server-side.
 - **`src/`** — React SPA (TanStack Router + Mantine + Ant Design Pro). The browser never sees an APISIX admin key — only JWTs from the Go backend.
 
-Package manager is **pnpm@10.10.0** (pinned). Node 22, Go 1.22+ (the toolchain auto-fetches the version `api/go.mod` declares; the workflows and the image build with the newest Go - `go-version: stable`, `golang:alpine` - and treat that line as a floor, which the `backend` job also builds with; no version is written anywhere else).
+Package manager is **pnpm@10.10.0** (pinned). Node 22, Go as declared in `api/go.mod` (currently `go 1.26.0`; the toolchain auto-fetches the version `api/go.mod` declares; the workflows and the image build with the newest Go - `go-version: stable`, `golang:alpine` - and treat that line as a floor, which the `backend` job also builds with; no version is written anywhere else).
 
 ## Commands
 
 ### Frontend
 
 ```sh
-pnpm dev          # vite dev server :5173 (proxies /apisix/admin/* and /api/* to :8086)
+pnpm dev          # vite dev server :5173 (proxies /apisix/admin/* and /api/* to the backend, see port note below)
 pnpm build        # tsc -b && vite build
 pnpm lint         # eslint --max-warnings=0
 pnpm lint:fix     # eslint --fix
+pnpm test         # vitest run (unit tests, *.test.ts(x) next to the code; excluded from tsconfig.app.json)
 pnpm e2e          # playwright test
 ```
+
+Single unit test: `pnpm test src/apis/nodes.test.ts` (add `-t '<name>'` to filter by test name).
+
+Vitest runs every file under `happy-dom` (`vitest.config.ts`). A test that reads files with `node:fs` and `new URL(..., import.meta.url)` needs a `// @vitest-environment node` line at the top, because happy-dom's `URL` global is not one `node:fs` accepts (see `src/config/locale-keys.test.ts`).
 
 Single E2E spec: `pnpm e2e e2e/tests/multi-instance.spec.ts` (`--headed`, `--debug`, `--ui` as needed).
 
@@ -41,7 +46,7 @@ Run the backend:
 PORT=8086 ETCD_ENDPOINTS=http://localhost:2379 ADMIN_PASSWORD=admin ./bin/api
 ```
 
-**Note:** the default `PORT` in `api/internal/config/config.go` is `8080`, but `vite.config.ts` proxies to `:8086`. Always export `PORT=8086` when running the backend for local dev — there's a config drift here worth fixing one day.
+**Port note:** the default `PORT` in `api/internal/config/config.go` is `8080`, but the dev server proxies to `:8086`, where CI also runs the backend: export `PORT=8086`. For a backend elsewhere, start the dev server with `DEV_BACKEND_URL` (`DEV_BACKEND_URL=http://127.0.0.1:9000 pnpm dev`) rather than editing `vite.config.ts`. `api/start-backend.sh` (`go run` with `deploy/.env` loaded) does not set `PORT` unless `deploy/.env` does.
 
 ### Stack bring-up
 
@@ -96,11 +101,16 @@ api/
     │   ├── auth.go     ← login, JWT generate/validate, user CRUD, per-instance role
     │   ├── team.go
     │   ├── instance.go
+    │   ├── admin_api.go ← CallAdminAPI, the one function that calls an instance's Admin API (handlers: adminGet)
+    │   ├── cluster_admin.go ← the Admin APIs of a standard cluster's servers: failover order, verification
     │   ├── ownership.go ← per-resource team ownership on each instance
     │   ├── label.go    ← label key/value catalog (+ _test.go); offered by the filter, not enforced on writes
     │   ├── idp.go      ← Keycloak connections + the registry of clients created through them
     │   ├── keycloak.go ← Keycloak Admin REST client (service-account token, create/read/delete client)
+    │   ├── node.go / node_poll.go / node_guard.go / cluster_health.go / dns_nodes.go ← node supervision (see below)
     │   └── overview.go ← cross-instance aggregation
+    ├── cache/          ← in-memory NodeStatusCache written by the node poller
+    ├── probe/          ← concurrency slots for user-triggered probes: a `NodeGuard` with `ProbeSlots` (node and route tests) takes them, the poller does not
     ├── handlers/       ← HTTP layer (one per resource + proxy.go for APISIX passthrough)
     ├── middleware/
     │   ├── auth.go     ← Bearer JWT validation, sets userID/username/role on context
@@ -118,10 +128,14 @@ api/
 /ownership/<instanceID>/<resourceType>/<resourceID>
 /labels/<key>
 /roles/<name>
+/nodes/<instanceID>/<nodeID>                       ← supervised nodes of an instance
+/nodes/<instanceID>/__idx_{name,url}/<sha1>        ← uniqueness index (holds the owning nodeID)
 /config/admin_initialized
 /idps/<idpID>                           ← Keycloak connection, service-account secret included
 /idp_clients/<idpID>/<keycloakUUID>     ← a client the dashboard created (never its secret)
 ```
+
+Anything that lists `/nodes/<instanceID>/` must skip `/__idx_` keys (`NodeService.ListNodes` does).
 
 **Static UI** — when `UI_DIR` is set the backend serves that directory under `/ui` (`handlers/spa.go`, registered as `NoRoute`); anything outside `/ui` stays a JSON 404. Unset in dev. The root `Dockerfile` builds the SPA and the binary into one image (`ghcr.io/wboudiche/multi-apisix-dashboard`, pushed by `.github/workflows/docker.yml` on `vX.Y.Z` tags); `deploy/docker-compose.yml` runs it with etcd and two APISIX.
 
@@ -262,3 +276,139 @@ A pull request opened by Dependabot takes its header from `.github/dependabot.ym
 - **Keycloak connections** (Settings → Identity providers, `handlers/idp.go`, `idp_clients.go`). The service-account secret (`admin_client_secret`) stays server-side: no response, error or log line carries it (`has_secret` says one is stored), and an update that leaves it empty keeps it. `base_url`, `realm` and `admin_client_id` cannot change without entering the secret again; once the connection has clients, `base_url`, `realm` and `client_id_prefix` cannot change at all, nor can an instance that has clients be unlinked (`services/idp.go`, `Update`). A created client's secret is never stored: create returns it once, "use" reads it again from Keycloak. What keeps a client's secret in its own team is the proxy: a non-admin's POST or PUT of a route, service, consumer (or its credential), consumer group or plugin config that newly attaches a registry client - the `client_id` of any of its plugins (openid-connect, authz-keycloak and its `audience` alias, ...) that the stored resource did not already name - is refused (403, `oidc_client_other_team`) unless the client's team is the resource's: its recorded owner, or for a new one the team the write records (`checksPluginClients`, `oidcClientRefused`, `handlers/proxy.go`). A detached client has no team; a client id the registry does not hold is not checked; a client already on the resource stays, so it can still be edited after its client is detached or its route reassigned (#464). It guards the attachment, the `client_id` a plugin acts on, not a secret pasted into a free-text field. "use" answers a non-admin early by the same rule: with `?route=<id>` (the route form, once the route is saved) the client must be of that route's team, without it (an unsaved route, the quick page) of the acting team; the picker filters its list the same way. The picker is on route forms only: a service or a stream route has the plugin's own fields. A client's team is the live owner of its route. A developer creates a login client only when `developers_can_create` is on, on a route that has a host, with the redirect host inside the connection's `redirect_domains` (none set = no developer login clients); token clients need none of that, and admins are not bound by the domains. The proxy strips `create_time`/`update_time` from route writes and answers 400 to a route body that is not exactly one JSON object, because a client is tied to its route by `route_create_time`; deleting a route detaches its clients, which makes them admin-only. The OIDC clients tab's status comes from the routes that name a client's `client_id` in their `openid-connect` plugin ("No route" when none does), not from the route a client was made for. Deleting an instance drops its clients from the registry and unlinks it from every connection; the clients stay in Keycloak (their ids are logged). Created clients keep Keycloak's default full scope (R6): their tokens carry the user's realm roles. Every created client has an audience mapper putting its own id in `aud`, and the route gets `claim_validator.audience: { required: true, match_with_client_id: true }` (`applyClientCredentials`), so a route takes only its own client's tokens - without them it took any token of the realm, another team's included (403 for another client's token). The e2e stack's Keycloak (`keycloak` service, realm `apis` from `e2e/server/keycloak/realm-apis.json`) is what `routes.keycloak-client.spec.ts` and `settings.identity-providers.spec.ts` run against. The `discovery` and `introspection_endpoint` a created client writes into the route use the connection's `gateway_base_url` when set, `base_url` otherwise; the backend's own Keycloak calls always use `base_url`. Changing `gateway_base_url` neither locks nor asks for the secret again, and routes already saved keep their address (one address per instance is #460). Keycloak must give the same issuer at both addresses. In the e2e stack the gateway reaches it at `http://keycloak:8080` (`127.0.0.1:8180` is the container's own loopback): the client credentials spec sets that as the gateway address, and the compose pins Keycloak's hostname so a token fetched from the host carries the issuer the gateway reads.
 - **Quick route, "Keycloak token"** (`src/components/page/QuickRouteForm.tsx`, `quick-route-keycloak.ts`, `form-slice/FormPartRoute/QuickKeycloakSection.tsx`, `quick-keycloak.ts`, `ClientSecretDialog.tsx`). The access choice for an API called by another backend: a bearer-only `openid-connect` on the route (JWKS by default) and client credentials on, with no browser login (that stays in the advanced form). A new client is saved as a chain: the route is POSTed disabled and without the plugin, the client is created for it, then the route is PUT again with `openid-connect` and the status asked for. It is a PUT of the posted body, not a PATCH: the backend proxy forwards only GET/POST/PUT/DELETE. If a step fails the route is deleted, never left open without its plugin; after a failure past client creation an admin's cleanup also deletes the client (matched on `client_id` + `route_id` + `idp_id`), a developer's cannot, so the client stays listed as "no route" for an admin; if the route delete itself fails the route stays disabled and the message links it. Reusing a client reads it first and POSTs the route once. The secret is shown once in `ClientSecretDialog` and lives in its component state only - never in the saved draft or a mutation cache; the token endpoint shown is the gateways' address for Keycloak (`gateway_base_url`). With no consumer, the rate limit for this access counts by IP.
 - **Two axios instances**: `req` for APISIX resource calls, `apiClient` for `/api/v1/*` calls to the Go backend. Mixing them up means the wrong headers (or no JWT) on a request — easy to do, hard to spot.
+
+## Node supervision (decoupled mode and standard clusters)
+
+The authoritative design is `docs/spec-dp-node-supervision-v3.0-FINAL.md` (French); code comments cite it as `spec v3.0 §x.y`. Standard clusters, DNS nodes and Kubernetes are `docs/spec-clusters.md` (`clusters spec §x.y`), which replaces its standard cluster rule. Read the relevant section before changing behavior.
+
+**Model.** `Instance.Type` is `standard` or `decoupled`; an empty value means `standard`. In decoupled mode the **CP** is registered as the instance (Admin API + key). It serves no traffic and its `control_api_url` is never read, so the instance form does not ask for it nor send it: the one held is kept, for when the instance becomes a gateway again. DPs have no Admin API and never self-register, so the operator **declares** them as `Node`s under that instance (`control_api_url` required, `gateway_url` optional). Any instance may carry nodes, up to `NODE_MAX_PER_INSTANCE`. A `standard` instance whose `node_source` is `static` or `dns` is a **standard cluster**, however many nodes it has: full gateways on one etcd prefix, all declared as nodes, the registered one included; its Admin API is the sync reference. A record with no `node_source` takes it from its type and nodes (`Instance.Source`), and one with no `type` is answered as `standard` (`Instance.DeploymentType`: never answer `Type` as it is stored); a first node on a plain standard instance makes it `static`. On the client, `deploymentOf` / `deploymentFields` (`src/apis/instances.ts`) translate between the two fields and the three kinds of deployment.
+
+**Configuring a standard cluster through any of its servers** (clusters spec §4). A node of a standard cluster has an `admin_api_url`, required by the forms and optional for the API, and an `admin_key` of its own, required with it and again when the address changes (400 `admin_key_required`): a key goes with an address, and is sent to no other (`adminTarget.key`). The cluster has none of its own: `Instance.AdminKey` is the key of the Admin API at `Instance.AdminAPIURL`, which is one server's, so a node's write hands its key over (`givesKey`, `services/node.go`) and an update of the cluster takes it from the node (`refusesClusterKey`, `handlers/instance.go`: 409 `admin_api_not_a_node`, `admin_key_of_node`). A node is answered through `Node.WithoutSecrets`, never as it is stored. With DNS there is one key, the Service's. `CallAdminAPI` tries the instance's own Admin API, then those of its enabled, verified nodes (`ClusterAdmin.targets`, `services/cluster_admin.go`). A read moves on when there is no answer or a 502/503/504; a write moves on only when no connection was made, and one that was sent with no answer is never replayed: 502 `write_outcome_unknown`, which `req.ts` shows as a toast instead of the gateway-down banner. A server is used only once its routes, services and upstreams were read identical to the cluster's (`verified_admin_api_url`, which must equal `admin_api_url`; written by the backend only): without that check, a server on another etcd would receive the cluster's routes. A different one is refused when it is added (409 `different_configuration`), and after two differing syncs it is no longer used. A server enabled again is verified again first. An empty cluster verifies nothing. An Admin API is one instance's or one cluster server's, never both (409 `admin_api_in_use`, which `force` does not override; a cluster of declared servers is refused itself when its own is another instance's, since it is its first server's): two instances on one configuration would have separate rights. `TestConnection` asks the instance's own address only; `CheckConnected`, which the status comes from, fails over. These calls go through the node guard, unlike the instance's own.
+
+**Nodes found by DNS** (clusters spec §5). With `node_source: dns`, of either type, each address of `node_dns` (`host:port` of the Control API, a Kubernetes headless Service) is a node; `node_dns_gateway_port` gives them a gateway address, and with `node_dns_scheme: https` the certificate is checked against the name (`Node.TLSName`). Nothing is stored: `services/dns_nodes.go` asks at each poll cycle and keeps the answer in memory for the readers. So read an instance's nodes with `NodeService.NodesOf` / `ListNodes` / `GetNode`, which give either kind; `StoredNodes` is for what is entered by hand. These nodes cannot be edited (409 `nodes_from_dns`), and leaving `static` with stored nodes needs `drop_static_nodes`. No address found by DNS is ever sent the admin key, so there is no failover among them. A name that does not exist and one with no address are critical with two reasons, `dns_failed` and `dns_empty`, which Go's resolver does not tell apart: `dns_lookup.go` reads the response code. A node's name, which is its id, is a keyed digest of its address (`node-7f3a2c`), because every role reads it; `node_dns` itself is the super admin's (`trimInstance`). Past `NODE_MAX_PER_INSTANCE`, the rest is counted in `nodes_left_out`. `POST /api/v1/nodes/resolve` tries a name from the form.
+
+**Supervision is strictly read-only.** The backend only reads DP Control APIs (`/v1/healthcheck`, `/v1/routes|services|upstreams`, `/v1/schema`). Never add a write to a Control API: it is unauthenticated.
+
+**Flow:**
+
+```
+NodePoller (services/node_poll.go), started in cmd/main.go
+  ├─ re-scans instances every NODE_POLL_INTERVAL, starts one goroutine per instance (no Admin API call while it has no enabled node), stops those of deleted ones
+  └─ per instance, three tickers:
+       poll   (NODE_POLL_INTERVAL, 30s)   → Control API reachability + gateway traffic probe → node state
+       sync   (NODE_SYNC_INTERVAL, 60s)   → id→revision listings vs CP Admin API, key by key (fallback: largest agreeing node group)
+       schema (NODE_SCHEMA_INTERVAL, 5m)  → plugin schema fingerprint
+           ↓ writes (merging only its own sections)
+  cache.NodeStatusCache (in memory, key "<instanceID>/<nodeID>"; empty after a restart until the first cycle;
+                         a state checked more than 3 x NODE_POLL_INTERVAL ago reads as unknown, set by SetStaleAfter in main.go)
+           ↓ read by
+  handlers/node.go (Nodes page) · services/cluster_health.go → overview (cluster_health + read-only Nodes[] per CP row)
+```
+
+- The overview gets the poller's cache through `overviewService.WithNodeSupervision(...)` in `main.go`. Node handlers receive the poller as a `NodeProber`, and `ProbeNodeNow` runs right after a create, a URL change or a re-enable. Its comparison of the node's configuration is shown and counts for nothing: only the scheduled syncs, a sync interval apart, keep the reference's listing and advance the drift counters (`syncConfig` with no node), and the syncs of one instance run one at a time (`lockSync`).
+- Node states are `unknown | healthy | degraded | unreachable | disabled`. `degraded` carries a `degraded_reason` (`control_api_down` / `gateway_down` / `gateway_tls_error`), set by `computeNodeState` with the state and shown in words by `NodeStatusBadge`. `cluster_health` (`healthy | degraded | critical | unknown | absent`) is separate from the instance `status` enum, which stays `Connected | Disconnected | Unknown`. `critical` means no node has its traffic channel `up`.
+- Disabled nodes (`Enabled=false`) are neither probed nor counted. Their last-known sections stay readable, `last_check_at` keeps the date of the last real check, and `disabled_reminder` is computed server-side after `NODE_DISABLED_REMINDER_DAYS` (default 7). A node created disabled is dated from its creation. Read a node's status through `services.NodeStatusOf`, not from the cache: whether a node is disabled is its record's to say, and the cache follows one poll cycle behind.
+- `last_error` says why the Control API or the gateway of a node failed, an HTTP status other than 2xx from the Control API included.
+- A node is tested when it is created, given another Control API address or enabled again. It is saved either way; the answer carries `connection_warning` when it did not answer, which the Nodes page shows. `POST .../test` is a 200 whatever it found: read `reachable`.
+- Uniqueness of name (case-insensitive) and normalized URL is enforced through etcd `PutJSONIfAbsent` index keys, not by scanning. A conflict returns `NodeConflictError`, which names the conflicting node. `NodeService` depends on the `NodeStore` interface so tests can run against an in-memory fake (`NewNodeServiceWithStore`). An edit claims the new name and address before it gives the old ones up, once its record is written. A create counts the nodes again once it has written its own, and gives it up past `NODE_MAX_PER_INSTANCE`; once its slots are claimed, a change goes on to its last write even when the caller leaves (`writeContext`), so that no slot is left to nobody; the first node of a plain instance sets its `node_source` with `UpdateJSON` (compare-and-set on the record as it is then), never by writing back the whole record read before.
+- `Node.Enabled` (bool) replaced the older `status: "active"|"disabled"` string, and there is no read-time migration: a node stored before that change reads as disabled. The handler defaults an omitted `enabled` to `true` on create and leaves it unchanged on update.
+- **RBAC:** the node endpoints (`/api/v1/instances/:id/nodes...`) are `super_admin` only, because they carry addresses and `last_error`. Every role on an instance reads its cluster through `GET /api/v1/instances/:id/cluster` (`handlers/cluster.go`), which carries states only. It sits behind `rbac`, which checks the role on the `X-Instance-ID` instance, so the handler refuses (400) a path `:id` that differs from it for anyone but a super admin. The overview's payload is the same for every user (#330), so `handlers/overview.go` (`overviewFor`) strips the cluster fields and nodes from it for anyone but a super admin. Trim a copy (`OverviewData.WithoutNodes`), never the shared value.
+- `services.SummarizeCluster` is the one place that counts nodes by state and computes `cluster_health` with its `cluster_reason` (`no_traffic`, `node_down`, `drift`). `/instances/health`, the overview and `/cluster` all go through it, by `NodeList.Summarize`, which adds `dns_failed` and `dns_empty`.
+- **SSRF guard:** `NodeGuard` in `node_guard.go` runs the node policy on write (`ValidateURL`: no credentials, query or fragment) and in the dialer at every connection, which stops DNS rebinding. It is for the addresses of nodes: the sync reference, the Admin API, is not read through it. It refuses link-local (cloud metadata), `fd00:ec2::254`, `0.0.0.0/8`, multicast, broadcast, the ranges in `NODE_BLOCKED_CIDRS`, and loopback unless `NODE_ALLOW_LOOPBACK=true` (local dev and e2e need it, their DPs are on `127.0.0.1`). It allows RFC 1918 and `fc00::/7`, where DPs live. CGNAT (`100.64.0.0/10`, the pod network of some Kubernetes clusters) is allowed unless `NODE_BLOCK_CGNAT=true`. Every `NODE_*` setting is read strictly in `config.Load` (`strictEnv`): an unreadable number, boolean or range, and a number or duration that is zero or negative, stops the start with the variable's name, never a fallback to the default. `NodeGuard.Timeout` is a `time.Duration`, so a `NODE_POLL_TIMEOUT` under a second stays one. A bare address in `NODE_BLOCKED_CIDRS` is that address alone. `deploy/docker-compose.yml` passes both from `deploy/.env`. An IPv4 address inside an IPv6 one (NAT64, 6to4, IPv4-compatible, ISATAP) is read out with `internal/netguard`, which the upstream "Test connection" guard (`handlers/upstream.go`, stricter policy) shares; keep the reading there, not a second copy.
+- Drift is compared key by key (`node_sync.go`, spec v3.1 §3.7): only keys that stood still at the reference between its last two reads (`refPrev`) count, a key the node holds at a newer revision is ignored, and each settled differing key has its own counter (`driftCounts`), so continuous writes never confirm a false `drift`, and drift is confirmed at the K+1th sync at the earliest. The status lists the differing ids per type (`config.diff`, 20 at most, those the reference still holds first), which the NodeDrawer shows and "Test propagation" opens. Route revisions come from `orig_modifiedIndex` when present.
+- Config listings (node and CP) are decoded one entry at a time (`streamIndexPairs` in `node_poll.go`), keeping only `id` and `modifiedIndex`: memory follows the number of resources, not the body size. `NODE_MAX_BODY_BYTES` (64 MiB) is a guard against an endless body, checked on `Content-Length` and counted while reading (`capReader`), past which the type is `too_large`. Do not go back to `io.ReadAll` + `json.Unmarshal` there: a 42 MiB listing cost 115 MiB that way, 4 MiB streamed. `/v1/schema` is hashed whole and keeps its own 8 MiB bound.
+- Every request to a node is built from `NodeEndpoint` / `NodeBaseURL` (scheme, host and path prefix of the stored address, plus a fixed path), never by concatenating the stored string.
+- A decoupled instance (`Instance.IsControlPlaneOnly`) does not read its `control_api_url` for upstream health: it is the CP, which serves no traffic, and the Upstreams page then shows no health for it. A standard instance, clustered or not, reads it.
+- Each backend replica polls every node, so N replicas put N× the load on the DPs.
+
+**Frontend:** node types in `src/apis/nodes.ts`, the Nodes page in `src/routes/instances/$id.nodes/` (the drawer is `-NodeDrawer.tsx`: TanStack Router's file-based routing ignores `-`-prefixed files, so a component file sitting in a route folder must keep the prefix), badges in `NodeStatusBadge` / `ConfigSyncBadge`, the expandable CP rows in `src/routes/overview/index.tsx`, the header's cluster indicator `ClusterHealthDot` (read from the `/instances/health` the header already polls; healthy, degraded and critical only), the instance list's `DisabledReminderIcon` and the frame it puts around a standard cluster and its servers, which are hidden until the arrow of its row opens it (`-ClusterServerRows.tsx`, `AdminApiBadge`), the add and edit form (`-InstanceFormModal.tsx`, which does not change the type of an instance that exists - the field is disabled on an edit, the API still takes it - and also creates a standard cluster with its first node, asks that node's Admin API URL, which is the cluster's, with the node, says what each address is for in the deployment mode chosen, labels a cluster's `gateway_url` **Cluster gateway URL**, requires no address of traffic, as the design of #476 (its hint says what is lost without one), asks a decoupled cluster no Control API URL, and leaves the servers of an existing cluster to its Nodes page, with `-NodeDnsFields.tsx` for the nodes found by DNS), the `/nodes` page and the overview's Cluster card for every role (`ClusterPanel` over `useClusterQuery`, both read `/cluster` and show no address; `/nodes` is in `DEVELOPER_RESOURCES` in `usePermission.ts`), the read-only node table shared by the overview's CP rows and those (`ClusterNodesTable`), the 404 hint of a node whose routes are not in sync (`utils/propagation-hint.ts`), and the cluster reason in words in `src/config/cluster-reason.ts`. The Nodes table explains its Gateway, State and Config columns in tooltips (`nodes.help.*`), in the spec's words.
+
+**Test stacks for decoupled mode:**
+- `deploy/start-test.sh build|up|down|logs|clean` runs `deploy/docker-compose.test.yml` and needs `deploy/.env` with a `JWT_SECRET`. It brings up the dashboard on `:8080`, a standard APISIX (`:9080`/`:9180`), a CP (`:9081`/`:9181`) and two DPs (traffic `:9082`/`:9083`, Control API `:9091`/`:9092`). Register `http://apisix_cp:9180` as a Decoupled instance, then add the DPs as `http://apisix_dp{1,2}:9090`.
+- `docker compose -f docker-compose.yml -f docker-compose.decoupled.yml up -d` (in `deploy/`) adds a CP and two DPs to the regular deploy stack. Never rename that file to `docker-compose.override.yml`: compose would load it on every plain `up`, and it turns `NODE_ALLOW_LOOPBACK` on.
+- The CP and DP APISIX configs are `deploy/apisix/apisix_cp_conf.yml` and `deploy/apisix/apisix_dp_conf.yml`. `deployment` is a top-level key there; nested under `apisix` APISIX ignores it (it did, so these stacks never started). `APISIX_WORKERS` sets the worker count (`auto` otherwise).
+- `deploy/demo/` is the light local demo: `docker-compose.multinode.yml` adds, on the e2e stack's network and etcd, a CP and two DPs (one worker each) and `gw1b`, a second standard gateway on the first one's prefix; `register-instances.sh` registers the e2e gateways (the first as the standard cluster `cluster-standard` with nodes `gw1`/`gw1b`), the decoupled cluster `cluster-decoupled` with its nodes and a `/demo` route, idempotently. The backend on the host needs `NODE_ALLOW_LOOPBACK=true`.
+- `deploy/kubernetes/` installs the dashboard and, with the official Helm chart, APISIX as each of the three types (clusters spec §6). The release and namespace names are repeated across its files and its README: change them together. A decoupled cluster's control plane and its etcd go in the dashboard's namespace, `apisix-dashboard`, and its data planes in `apisix`, where every pod that serves traffic is; the etcd's policy lets that namespace in (`values-cp.yaml`).
+- `e2e/phase4-test-env/` is a self-contained Playwright environment (its own compose, `setup.sh` and `run-tests.sh`) for the Phase 4 acceptance tests. It expects the backend on `:9000` and Vite on `:5173`, started with `DEV_BACKEND_URL=http://127.0.0.1:9000`. Its global setup wipes `/apisix-dashboard/` in the `phase4-etcd` container and restarts this checkout's backend. Only suites 01–02 are tracked. Drafts 03–07 are git-ignored because they target selectors the UI does not have.
+
+## Phase 4: Route Testing per Node
+
+**Diagnostic use case**: Operators use this feature to identify which data-plane node has a propagation failure — a route that works on some DP nodes but not others in decoupled (CP+DP) mode.
+
+### Target Options
+
+The route test drawer allows testing a route through three targets:
+
+- **`instance`** (default): Tests through the `gateway_url` of the instance record, a cluster's **Cluster gateway URL**. This is the original behavior, preserved for backward compatibility. When the instance has none (`has_gateway` of `/cluster` is false), the drawer does not offer it and starts on the first testable node (`defaultTargetOf`, `src/utils/route-test-target.ts`).
+- **`node`**: Tests via a specific node's `gateway_url`. Returns a single result in the multi-response format.
+- **`all_nodes`**: Tests via every enabled node that has a `gateway_url` configured. Returns one result per enabled node: those without one are listed last, as skipped (`no_gateway_url`), and do not count in the divergence.
+
+### Restriction: Safe Methods Only for All Nodes
+
+When `target.type === 'all_nodes'`, only safe HTTP methods are accepted: **GET, HEAD, OPTIONS**, read from an allow-list. Any other method (POST, PUT, DELETE, PATCH, TRACE, a custom one) is rejected with HTTP 400 and error code `unsafe_method_for_all_nodes`. This prevents accidental mutations from being executed N times across all nodes.
+
+Single-node tests allow all methods, since the operator explicitly targets one node.
+
+### Divergence Detection
+
+When testing across multiple nodes, the `RouteTestResults` component compares HTTP status codes. If nodes return different status codes, an **orange divergence banner** appears at the top of the results table, warning the operator that responses differ and prompting them to review each node's result.
+
+Divergence is detected by status code only, not response body content.
+
+### Test propagation from the NodeDrawer
+
+When a node's `config.state === 'drift'`, the NodeDrawer offers **Test propagation**. The button sets `routeTestPresetAtom` (`src/stores/route-test.ts`) to all nodes for the node's instance, switches to that instance and opens the first differing route the reference still holds (`config.diff.routes.ids[0]` when `held` is above 0), or the route list when none is held: a route deleted at the reference and left on the node has no page, and only a service or an upstream may differ. The next route test drawer opened on that instance starts on all nodes, and drops the preset when it closes.
+
+### API Shape
+
+`POST /api/v1/test-route` accepts an optional `target` field:
+
+```json
+{
+  "instance_id": "...",
+  "route_id": "...",
+  "method": "GET",
+  "path": "/test",
+  "target": {
+    "type": "node",
+    "node_id": "node-abc"
+  }
+}
+```
+
+When `target` is absent, the endpoint returns the **original single-result shape** (`TestRouteResponse`), preserving backward compatibility. When `target` is present, it returns `RouteTestMultiResponse` with an array of results.
+
+### Error Codes
+
+- **`node_not_found`** (404): the `node_id` is not a node of the route's instance.
+- **`node_disabled`** (409): Returned when targeting a disabled node. The node exists but is not currently testable.
+- **`node_has_no_gateway`** (422): a `node` target whose node has no `gateway_url`. With `all_nodes`, such a node is listed as skipped instead.
+- The drawer translates these codes through `ROUTE_TEST_REFUSALS` in `RouteTestDrawer.tsx`; add a new refusal code there with its key in the five languages.
+- **`unsafe_method_for_all_nodes`** (400): Returned when trying to test an unsafe method (POST/PUT/DELETE/PATCH) with `target.type === 'all_nodes'`.
+- **`no_gateway_url`**: Appears in `skipped_reason` when a node has no `gateway_url` configured. The node is included in results but marked as skipped.
+- **`no_testable_node`**: the `skipped_reason` of an `all_nodes` test when no enabled node has a `gateway_url`. `skipped_reason` is always a code, which `RouteTestResults` says in words (`SKIP_REASONS`); add a new one there with its key in the five languages.
+
+### Key Files
+
+**Backend** (Go):
+- `api/internal/handlers/route_test_handler.go` — fan-out execution, node resolution, target validation
+
+**Frontend** (TypeScript/React):
+- `src/apis/route-test.ts` — types and API client functions
+- `src/components/RouteTestTargetSelector.tsx` — target selection UI (instance/node/all_nodes), nodes from `src/apis/cluster.ts`
+- `src/components/RouteTestResults.tsx` — results table with divergence banner
+- `src/components/page/RouteTestDrawer.tsx` — integration into route test drawer
+- `src/routes/instances/$id.nodes/-NodeDrawer.tsx` — test propagation hint for drift state
+
+**E2E Tests**:
+- `e2e/tests/route-test-per-node.spec.ts` — the drawer's target selector and results, over mocked nodes
+- `e2e/tests/nodes.spec.ts` — the Nodes page, each test on an instance of its own (`e2e/pom/nodes.ts`)
+
+### Architectural Notes
+
+- **Backward compatible**: The `target` field is optional. Existing clients that do not send it continue to receive the original single-result response shape.
+- **Bounded concurrency**: Fan-out execution reuses `NODE_POLL_CONCURRENCY` (default 10) to limit parallel requests across nodes.
+- **Partial failures**: In `all_nodes` mode, one node's timeout or error does not fail the entire request. Each node gets its own result entry with an `error` field if the test failed.
+- **No address**: a result on a node that got no answer carries an `error_code` (`timeout`, `unreachable`) for every role, shown in words by `RouteTestResults`; the `error` itself quotes the node's address and goes to the super admin only (`hideNodeAddress`). An answer is kept up to 1 MiB.
+- **Security**: Node gateway URLs are subject to the same DNS rebinding guard (`guardedDial`) as instance gateway tests. Only nodes belonging to the target instance can be tested.
+- **RBAC**: `instance` and `node` targets are open to whoever may test the route (`mayWriteRoutes`). `all_nodes` is `super_admin` only: 403 `all_nodes_requires_super_admin`. The target selector reads its nodes from `/cluster` (`src/apis/cluster.ts`), which every role on the instance may read and which flags `has_gateway` without giving the address; it offers `all_nodes` to the super admin only. It is controlled by `value` alone: picking "one node" selects the first testable node, so the target is never a node type without a node.

@@ -1,0 +1,161 @@
+#
+# Docker Compose pour tester la supervision des nœuds Data Plane (mode decoupled)
+#
+# Usage:
+#   docker compose -f docker-compose.test.yml up -d --build
+#
+# Services:
+#   - etcd: Base de données partagée
+#   - dashboard: Backend + Frontend (avec variables pour la supervision)
+#   - apisix_standard: Instance APISIX en mode standard (pour comparaison)
+#   - apisix_cp: Control Plane (CP) en mode decoupled
+#   - apisix_dp1: Data Plane 1 (DP1) associé au CP
+#   - apisix_dp2: Data Plane 2 (DP2) associé au CP
+#
+# Ports exposés:
+#   - Dashboard: http://localhost:8080
+#   - APISIX Standard: http://localhost:9080 (trafic)
+#   - APISIX CP: Admin API seulement (http://localhost:9181), il ne sert pas de trafic
+#   - APISIX DP1: http://localhost:9082 (trafic) + Control API: http://localhost:9091
+#   - APISIX DP2: http://localhost:9083 (trafic) + Control API: http://localhost:9092
+#
+version: '3.8'
+
+services:
+  etcd:
+    image: bitnamilegacy/etcd:3.5
+    restart: unless-stopped
+    environment:
+      ETCD_ENABLE_V2: 'true'
+      ALLOW_NONE_AUTHENTICATION: 'yes'
+      ETCD_ADVERTISE_CLIENT_URLS: 'http://etcd:2379'
+      ETCD_LISTEN_CLIENT_URLS: 'http://0.0.0.0:2379'
+    volumes:
+      - etcd_data:/bitnami/etcd
+    healthcheck:
+      test: ['CMD', 'etcdctl', 'endpoint', 'health']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - dashboard
+
+  dashboard:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      # Configuration etcd
+      ETCD_ENDPOINTS: http://etcd:2379
+      
+      # Authentification
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      
+      # Variables pour la supervision des nœuds (Phase 1-4)
+      NODE_POLL_INTERVAL: "10s"
+      NODE_SYNC_INTERVAL: "15s"
+      NODE_SCHEMA_INTERVAL: "5m"
+      NODE_POLL_TIMEOUT: "3s"
+      NODE_POLL_CONCURRENCY: "10"
+      NODE_MAX_BODY_BYTES: "67108864"  # 64 MiB
+      NODE_DRIFT_CONFIRMATIONS: "1"    # 1 cycle pour les tests
+      NODE_MAX_PER_INSTANCE: "50"
+      NODE_DISABLED_REMINDER_DAYS: "1" # 1 jour pour les tests
+      NODE_ALLOW_LOOPBACK: "true"      # Autoriser loopback pour les tests locaux
+      NODE_BLOCKED_CIDRS: "169.254.0.0/16,fe80::/10,fd00:ec2::254,0.0.0.0/8"
+    ports:
+      - '${DASHBOARD_PORT:-8080}:8080'
+    depends_on:
+      etcd:
+        condition: service_healthy
+    networks:
+      - dashboard
+
+  # Instance APISIX en mode standard (pour comparaison)
+  apisix_standard:
+    image: apache/apisix:3.16.0-debian
+    restart: unless-stopped
+    volumes:
+      - ./apisix/apisix_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
+    ports:
+      - '${GATEWAY_PORT:-9080}:9080'     # Port trafic
+      - '9180:9180'                      # Port Admin API (interne)
+    depends_on:
+      etcd:
+        condition: service_healthy
+    networks:
+      - dashboard
+
+  # Control Plane (CP) en mode decoupled
+  apisix_cp:
+    image: apache/apisix:3.16.0-debian
+    restart: unless-stopped
+    volumes:
+      - ./apisix/apisix_cp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
+    ports:
+      - '9181:9180'    # Port Admin API (pour le dashboard) ; le CP ne sert pas de trafic
+    depends_on:
+      etcd:
+        condition: service_healthy
+    networks:
+      - dashboard
+
+  # Data Plane 1 (DP1) associé au CP
+  apisix_dp1:
+    image: apache/apisix:3.16.0-debian
+    restart: unless-stopped
+    volumes:
+      - ./apisix/apisix_dp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
+    ports:
+      - '9082:9080'    # Port trafic
+      # Control API sans authentification : boucle locale de l'hôte seulement
+      - '127.0.0.1:9091:9090'
+    depends_on:
+      etcd:
+        condition: service_healthy
+      apisix_cp:
+        condition: service_started
+    networks:
+      - dashboard
+
+  # Data Plane 2 (DP2) associé au CP
+  apisix_dp2:
+    image: apache/apisix:3.16.0-debian
+    restart: unless-stopped
+    volumes:
+      - ./apisix/apisix_dp_conf.yml:/usr/local/apisix/conf/config.yaml:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /usr/local/apisix/logs/*.sock; exec /docker-entrypoint.sh docker-start
+    ports:
+      - '9083:9080'    # Port trafic
+      - '127.0.0.1:9092:9090'
+    depends_on:
+      etcd:
+        condition: service_healthy
+      apisix_cp:
+        condition: service_started
+    networks:
+      - dashboard
+
+networks:
+  dashboard:
+    driver: bridge
+
+volumes:
+  etcd_data:

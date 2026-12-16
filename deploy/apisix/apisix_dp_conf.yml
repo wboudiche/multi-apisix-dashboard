@@ -1,0 +1,33 @@
+#
+# Configuration pour les Data Planes (DPs) en mode decoupled
+# - aucune Admin API : la configuration vient du CP, par etcd
+# - Control API activée, pour la supervision par le dashboard
+# - etcd partagé avec le Control Plane
+#
+# La Control API n'a pas d'authentification et accepte des écritures : elle
+# ne doit être joignable que depuis le réseau interne du dashboard.
+#
+# `deployment` est une clé de premier niveau : imbriquée sous `apisix`, APISIX
+# l'ignore et démarre en mode traditionnel, avec un etcd sur 127.0.0.1.
+#
+apisix:
+  node_listen: 9080
+  enable_ipv6: false
+  enable_control: true
+  control:
+    # En boucle locale par défaut : le dashboard ne pourrait pas la joindre.
+    ip: 0.0.0.0
+    port: 9090
+
+nginx_config:
+  worker_processes: ${{APISIX_WORKERS:=auto}}
+
+deployment:
+  role: data_plane
+  role_data_plane:
+    config_provider: etcd
+  etcd:
+    host:
+      - http://etcd:2379
+    prefix: /apisix_cp
+    timeout: 30

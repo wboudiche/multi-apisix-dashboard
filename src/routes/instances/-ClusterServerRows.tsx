@@ -1,0 +1,81 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { Stack, Table, Text } from '@mantine/core';
+
+import type { InstanceNodeHealth } from '@/apis/instances';
+import type { ConfigSyncState, NodeState } from '@/apis/nodes';
+import { AddressText } from '@/components/AddressText';
+import { AdminApiBadge } from '@/components/AdminApiBadge';
+import { ConfigSyncBadge } from '@/components/ConfigSyncBadge';
+import { NodeStatusBadge } from '@/components/NodeStatusBadge';
+
+type Props = {
+  /** As the health of the cluster gives them: the last added first, or by name. */
+  nodes: InstanceNodeHealth[];
+  /** The servers are found by DNS: no one added them. */
+  fromDNS?: boolean;
+};
+
+/**
+ * The servers of a standard cluster, under its row in the instance list once it
+ * is opened and in one frame with it (clusters spec §3.1), in the order they
+ * were added. The
+ * frame is drawn around the cluster's <tbody>, in global.css.
+ * Servers are added and edited on the cluster's nodes page, which its row
+ * opens.
+ */
+export const ClusterServerRows = ({ nodes, fromDNS = false }: Props) => {
+  // No one added the ones found by DNS: they are in the order of their names.
+  const servers = fromDNS ? nodes : [...nodes].reverse();
+  return (
+    <>
+      {servers.map((node) => (
+        <Table.Tr
+          key={node.id}
+          data-testid="cluster-server"
+          style={{ opacity: node.enabled ? undefined : 0.6 }}
+        >
+          <Table.Td colSpan={2}>
+            <Text size="sm" fw={500} pl={80}>
+              {node.name}
+            </Text>
+          </Table.Td>
+          {/* One under the other, so that all of it shows on a narrow screen,
+              where the last column covers the ones before it. */}
+          <Table.Td>
+            <Stack gap={4} align="flex-start">
+              {node.admin_api_url && (
+                <AddressText address={node.admin_api_url} />
+              )}
+              <AdminApiBadge state={node.admin_api_state} />
+            </Stack>
+          </Table.Td>
+          <Table.Td colSpan={3}>
+            <Stack gap={4} align="flex-start">
+              <NodeStatusBadge state={node.state as NodeState} reason={node.degraded_reason} />
+              {node.config_state && (
+                <ConfigSyncBadge state={node.config_state as ConfigSyncState} />
+              )}
+            </Stack>
+          </Table.Td>
+          <Table.Td className="sticky-actions" />
+        </Table.Tr>
+      ))}
+    </>
+  );
+};

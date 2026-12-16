@@ -36,18 +36,28 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { createFileRoute } from '@tanstack/react-router';
-import { type FC, useCallback, useEffect, useState } from 'react';
+import { useAtomValue } from 'jotai';
+import { type FC, Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { hasCluster } from '@/apis/cluster';
 import type { InstanceHealth } from '@/apis/instances';
 import { overviewApi,type OverviewData } from '@/apis/overview';
+import { ClusterHealthBadge } from '@/components/ClusterHealthBadge';
+import { ClusterNodesTable } from '@/components/ClusterNodesTable';
+import { ClusterPanel } from '@/components/ClusterPanel';
+import { deploymentLabel } from '@/config/deployment-label';
 import { healthReason } from '@/config/health-reason';
+import { useClusterQuery } from '@/hooks/useClusterQuery';
+import { usePermission } from '@/hooks/usePermission';
+import { currentInstanceIdAtom } from '@/stores/instance';
 import { describeError } from '@/utils/api-error';
 import IconActivity from '~icons/material-symbols/activity-zone-outline';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
 import IconServer from '~icons/material-symbols/dns-outline';
 import IconError from '~icons/material-symbols/error-outline';
 import IconUpstream from '~icons/material-symbols/hub-outline';
+import IconChevronDown from '~icons/material-symbols/keyboard-arrow-down';
 import IconRefresh from '~icons/material-symbols/refresh';
 import IconRoute from '~icons/material-symbols/route-outline';
 import IconService from '~icons/material-symbols/settings-suggest-outline';
@@ -70,10 +80,42 @@ const RefreshBadge: FC<{ health: InstanceHealth }> = ({ health }) => {
   );
 };
 
+/** The Cluster card: a titled panel around the cluster view, empty for an instance with no node. */
+const ClusterPanelCard: FC<{ instanceId: string }> = ({ instanceId }) => {
+  const { t } = useTranslation();
+  const { data } = useClusterQuery(instanceId);
+  if (!data || !hasCluster(data)) return null;
+  return (
+    <Paper className="Card-root" p="xl" data-testid="overview-cluster-card">
+      <Text fw={600} size="lg" mb="sm">
+        {t('nodes.cluster.card')}
+      </Text>
+      <ClusterPanel instanceId={instanceId} />
+    </Paper>
+  );
+};
+
 const Overview = () => {
   const { t } = useTranslation();
+  const { isSuperAdmin } = usePermission();
+  const currentInstanceId = useAtomValue(currentInstanceIdAtom);
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
+  // Expanded CP rows: which decoupled instances currently show their nodes
+  // underneath (spec v3.0 §6.9 — the overview's read-only node table).
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  const toggleExpanded = (instanceID: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(instanceID)) {
+        next.delete(instanceID);
+      } else {
+        next.add(instanceID);
+      }
+      return next;
+    });
+  };
 
   const fetchOverview = useCallback(async (forceRefresh = false) => {
     setLoading(true);
@@ -237,30 +279,78 @@ const Overview = () => {
           </Paper>
         </Grid.Col>
 
+        {/* The nodes of the current instance, for the roles the shared overview
+            no longer carries them to: every role on an instance reads its own
+            cluster through /cluster (spec v3.1 §6). Nothing for an instance with
+            no node. */}
+        {!isSuperAdmin && currentInstanceId && (
+          <Grid.Col span={12}>
+            <ClusterPanelCard instanceId={currentInstanceId} />
+          </Grid.Col>
+        )}
+
         {/* Detailed Instance Health List */}
         <Grid.Col span={12}>
           <Paper className="Card-root" p="xl">
             <Title order={3} mb="lg">{t('overview.connectivity')}</Title>
+            {/* Scrolled rather than clipped by the card, as on the routes list. */}
+            <Table.ScrollContainer minWidth={0} type="native">
             <Table horizontalSpacing="md" verticalSpacing="sm">
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('overview.columnInstance')}</Table.Th>
+                  <Table.Th>{t('overview.columnInstanceType')}</Table.Th>
                   <Table.Th>{t('overview.columnConnectivity')}</Table.Th>
+                  <Table.Th>{t('overview.columnClusterHealth')}</Table.Th>
                   <Table.Th>{t('overview.columnLastCheck')}</Table.Th>
                   <Table.Th style={{ textAlign: 'right' }}>{t('overview.columnDiagnostic')}</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {data?.all_instances.map((inst, index) => (
-                  <Table.Tr key={inst.instance_id} className={`stagger-${(index % 5) + 1}`}>
+                {data?.all_instances.map((inst, index) => {
+                  const expandable = !!inst.nodes && inst.nodes.length > 0;
+                  const isOpen = expanded.has(inst.instance_id);
+                  return (
+                  <Fragment key={inst.instance_id}>
+                  <Table.Tr
+                    className={`stagger-${(index % 5) + 1}${expandable ? ' overview-cp-row' : ''}`}
+                    onClick={expandable ? () => toggleExpanded(inst.instance_id) : undefined}
+                    style={expandable ? { cursor: 'pointer' } : undefined}
+                  >
                     <Table.Td>
-                      <Text fw={600} size="sm">{inst.name}</Text>
-                      <Text size="xs" ff="monospace" c="dimmed">{inst.instance_id}</Text>
+                      <Group gap="xs" wrap="nowrap">
+                        {expandable && (
+                          <IconChevronDown
+                            width="16"
+                            height="16"
+                            style={{
+                              transition: 'transform 150ms ease',
+                              transform: isOpen ? 'rotate(180deg)' : 'none',
+                              flexShrink: 0,
+                              color: 'var(--mantine-color-dimmed)',
+                            }}
+                          />
+                        )}
+                        <Box>
+                          <Text fw={600} size="sm">{inst.name}</Text>
+                          <Text size="xs" ff="monospace" c="dimmed">{inst.instance_id}</Text>
+                        </Box>
+                      </Group>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm">{deploymentLabel(t, inst)}</Text>
                     </Table.Td>
                     <Table.Td>
                       {/* Three states, not two: a gateway the refresh did not
                           get to is not one it reached and found unwell, and
                           red would say it was (#286, #330). */}
+                      {/* With nodes, this status is the Admin API's: the
+                          cluster has its own column (spec v3.1 §6). */}
+                      {inst.cluster_health && inst.cluster_health !== 'absent' && (
+                        <Text size="xs" c="dimmed" tt="uppercase">
+                          {t('overview.adminApi')}
+                        </Text>
+                      )}
                       <Group gap="xs">
                         {inst.status === 'Connected' ? (
                           <IconCheck width="16" height="16" color="green" />
@@ -285,6 +375,34 @@ const Overview = () => {
                       </Group>
                     </Table.Td>
                     <Table.Td>
+                      {/* Node health summary for decoupled instances. The backend sends it
+                          to the super admin only: the overview is the same for every
+                          user, so other roles read their instance's through /cluster. */}
+                      {/* One line when there is room: the cluster state, then the
+                          node count in parentheses, e.g. "Healthy (2/2 nodes · 1
+                          disabled)". */}
+                      {inst.cluster_health && inst.cluster_health !== 'absent' ? (
+                        <Group gap="xs">
+                          <ClusterHealthBadge health={inst.cluster_health} />
+                          <Text size="xs" c="dimmed">
+                            ({inst.node_disabled_count && inst.node_disabled_count > 0
+                              ? t('nodes.instance.clusterSummary', {
+                                  active: inst.nodes_healthy ?? 0,
+                                  total: inst.nodes_active_count ?? 0,
+                                  disabled: inst.node_disabled_count,
+                                })
+                              : t('nodes.instance.clusterSummaryNoDisabled', {
+                                  active: inst.nodes_healthy ?? 0,
+                                  total: inst.nodes_active_count ?? 0,
+                                })}
+                            )
+                          </Text>
+                        </Group>
+                      ) : (
+                        <Text size="xs" c="dimmed">—</Text>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
                       <Text size="xs" c="dimmed">
                         {new Date(inst.last_check).toLocaleTimeString()}
                       </Text>
@@ -293,9 +411,24 @@ const Overview = () => {
                       <RefreshBadge health={inst} />
                     </Table.Td>
                   </Table.Tr>
-                ))}
+                  {isOpen && inst.nodes && (
+                    <Table.Tr key={`${inst.instance_id}-nodes`}>
+                      <Table.Td colSpan={6} p={0} style={{ backgroundColor: 'var(--bg-primary)' }}>
+                        <Box px="md" py="sm">
+                          <Text size="xs" fw={600} c="dimmed" tt="uppercase" mb={4}>
+                            {t('nodes.overview.clusterNodes')}
+                          </Text>
+                          <ClusterNodesTable nodes={inst.nodes} />
+                        </Box>
+                      </Table.Td>
+                    </Table.Tr>
+                  )}
+                  </Fragment>
+                  );
+                })}
               </Table.Tbody>
             </Table>
+            </Table.ScrollContainer>
           </Paper>
         </Grid.Col>
       </Grid>

@@ -142,6 +142,7 @@ export const RouteList = (props: RouteListProps) => {
     method: string;
     host?: string;
     soapAction?: string;
+    instanceId: string;
   } | null>(null);
 
   const currentUser = useAtomValue(currentUserAtom);
@@ -256,6 +257,7 @@ export const RouteList = (props: RouteListProps) => {
       method,
       host,
       soapAction: extractSoapAction(record.vars),
+      instanceId: currentInstanceId,
     });
     setTestDrawerOpen(true);
   };
@@ -755,6 +757,7 @@ export const RouteList = (props: RouteListProps) => {
         opened={testDrawerOpen}
         onClose={() => setTestDrawerOpen(false)}
         routeId={testDrawerRoute?.id ?? ''}
+        instanceId={testDrawerRoute?.instanceId ?? currentInstanceId}
         defaultPath={testDrawerRoute?.path}
         defaultMethod={testDrawerRoute?.method}
         defaultHost={testDrawerRoute?.host}

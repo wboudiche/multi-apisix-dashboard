@@ -24,6 +24,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -39,10 +40,12 @@ var ErrDuplicateInstanceName = errors.New("an instance with this name already ex
 
 type InstanceService struct {
 	etcd *EtcdClient
+	// nodes holds the nodes of the instances, which go with them.
+	nodes *NodeService
 }
 
-func NewInstanceService(etcd *EtcdClient) *InstanceService {
-	return &InstanceService{etcd: etcd}
+func NewInstanceService(etcd *EtcdClient, nodes *NodeService) *InstanceService {
+	return &InstanceService{etcd: etcd, nodes: nodes}
 }
 
 // NormalizeInstanceName returns the form used to compare instance names.
@@ -197,7 +200,27 @@ func (s *InstanceService) ListInstances(ctx context.Context) ([]*models.Instance
 		instances = append(instances, &instance)
 	}
 
+	// Registration order, newest first (etcd.List returns a map, whose
+	// iteration order is random — without the sort the list would reorder on
+	// every read). Unknown dates last, id as the tie-break.
+	sort.Slice(instances, func(i, j int) bool {
+		return instanceListLess(instances[i], instances[j])
+	})
+
 	return instances, nil
+}
+
+// instanceListLess orders two instances newest-first by creation time, unknown
+// dates last, id as the tie-break.
+func instanceListLess(a, b *models.Instance) bool {
+	az, bz := a.CreatedAt.IsZero(), b.CreatedAt.IsZero()
+	if az != bz {
+		return !az
+	}
+	if !az && !a.CreatedAt.Time().Equal(b.CreatedAt.Time()) {
+		return a.CreatedAt.Time().After(b.CreatedAt.Time())
+	}
+	return a.ID < b.ID
 }
 
 // UpdateInstance persists changes to an instance, rejecting a rename onto a
@@ -299,30 +322,35 @@ func (s *InstanceService) GetInstanceDependencies(ctx context.Context, instance 
 	}
 	deps.OwnershipRecords = len(ownership)
 
+	nodes, err := s.nodes.StoredNodes(ctx, instance.ID)
+	if err != nil {
+		return nil, err
+	}
+	deps.Nodes = len(nodes)
+
 	return deps, nil
 }
 
 // countAdminResource returns how many resources of the given type the instance's
 // Admin API reports. An error means the Admin API could not be read at all.
 func (s *InstanceService) countAdminResource(ctx context.Context, instance *models.Instance, resource string) (int, error) {
-	targetURL := strings.TrimRight(instance.AdminAPIURL, "/") + "/apisix/admin/" + resource
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return 0, err
-	}
-	if instance.AdminKey != "" {
-		req.Header.Set("X-API-Key", instance.AdminKey)
-	}
-
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: "/" + resource})
 	if err != nil {
 		return 0, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// APISIX answers 400 "stream mode is disabled, can not add stream
+		// routes" on a gateway whose config does not enable stream_proxy:
+		// the resource type does not apply there at all. That is a count of
+		// zero, not a broken gateway — reporting it as unknown made every
+		// delete of a stream-less instance ask for a blind confirmation.
+		if resp.StatusCode == http.StatusBadRequest && resource == "stream_routes" {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			return 0, nil
+		}
 		return 0, fmt.Errorf("APISIX returned status %d for %s", resp.StatusCode, resource)
 	}
 
@@ -371,6 +399,11 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, id string) error {
 		return err
 	}
 
+	// Cascade delete nodes
+	if err := s.nodes.CascadeDeleteNodes(ctx, id); err != nil {
+		return fmt.Errorf("instance %s deleted, but its nodes remain: %w", id, err)
+	}
+
 	if err := s.etcd.DeletePrefix(ctx, models.KeyPrefixOwnership+id+"/"); err != nil {
 		return fmt.Errorf("instance %s deleted, but its ownership records remain: %w", id, err)
 	}
@@ -390,41 +423,53 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, id string) error {
 	return nil
 }
 
-// TestConnection tests if an instance is reachable via Admin API
 // maxProbeResponseBytes caps what the connection test reads. The address is
 // one the dashboard was given rather than one it verified, and an answer
 // without an end would otherwise be read without one. The probe asks for ten
 // rows, so a gateway that needs more than this is answering something else.
 const maxProbeResponseBytes = 1 << 20 // 1 MiB
 
+// adminProbePath is what a connection test asks for.
+//
+// Paged deliberately: the probe wants the shape of the answer and the total,
+// not the services themselves. Unpaged, this downloaded every service on the
+// gateway - on a poll every thirty seconds, per reader - and a list past the
+// read cap came back truncated, which reads as "not an Admin API" for a
+// gateway that is perfectly well (#288).
+const adminProbePath = "/services?page=1&page_size=10"
+
+// TestConnection tests whether the instance's own Admin API answers.
 func (s *InstanceService) TestConnection(ctx context.Context, instance *models.Instance) error {
 	if instance.AdminAPIURL == "" {
 		return fmt.Errorf("admin API URL is empty")
 	}
-
-	// Paged deliberately: the probe wants the shape of the answer and the
-	// total, not the services themselves. Unpaged, this downloaded every
-	// service on the gateway - on a poll every thirty seconds, per reader -
-	// and a list past the read cap below came back truncated, which reads as
-	// "not an Admin API" for a gateway that is perfectly well (#288).
-	targetURL := strings.TrimRight(instance.AdminAPIURL, "/") +
-		"/apisix/admin/services?page=1&page_size=10"
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-
-	if instance.AdminKey != "" {
-		req.Header.Set("X-API-Key", instance.AdminKey)
-	}
-
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
+	resp, _, err := sendAdminCall(ctx, ownAdminAPI(instance, client), AdminCall{Path: adminProbePath}, 0)
+	return probeOutcome(resp, err, instance)
+}
+
+// CheckConnected tests whether the instance can be configured: through its own
+// Admin API, or another server's for a standard cluster.
+func (s *InstanceService) CheckConnected(ctx context.Context, instance *models.Instance) error {
+	if instance.AdminAPIURL == "" {
+		return fmt.Errorf("admin API URL is empty")
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: adminProbePath})
+	return probeOutcome(resp, err, instance)
+}
+
+func probeOutcome(resp *http.Response, err error, instance *models.Instance) error {
 	if err != nil {
 		return fmt.Errorf("connection failed: %w", err)
 	}
 	defer resp.Body.Close()
+	return readAdminProbe(resp, instance.AdminAPIURL)
+}
+
+// readAdminProbe says whether the answer to adminProbePath is an Admin API's.
+func readAdminProbe(resp *http.Response, adminURL string) error {
+	targetURL := adminURLAt(adminURL, adminProbePath)
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("APISIX returned status %d", resp.StatusCode)

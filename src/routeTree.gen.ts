@@ -19,6 +19,7 @@ import { Route as Global_rulesIndexRouteImport } from './routes/global_rules/ind
 import { Route as Global_rulesAddRouteImport } from './routes/global_rules/add'
 import { Route as InstancesIndexRouteImport } from './routes/instances/index'
 import { Route as LoginIndexRouteImport } from './routes/login/index'
+import { Route as NodesIndexRouteImport } from './routes/nodes/index'
 import { Route as OverviewIndexRouteImport } from './routes/overview/index'
 import { Route as Plugin_configsIndexRouteImport } from './routes/plugin_configs/index'
 import { Route as Plugin_configsAddRouteImport } from './routes/plugin_configs/add'
@@ -52,6 +53,7 @@ import { Route as SslsDetailIdRouteImport } from './routes/ssls/detail.$id'
 import { Route as Stream_routesDetailIdRouteImport } from './routes/stream_routes/detail.$id'
 import { Route as UpstreamsDetailIdRouteImport } from './routes/upstreams/detail.$id'
 import { Route as ConsumersDetailUsernameIndexRouteImport } from './routes/consumers/detail.$username/index'
+import { Route as InstancesIdNodesIndexRouteImport } from './routes/instances/$id.nodes/index'
 import { Route as SecretsDetailManagerIdRouteImport } from './routes/secrets/detail.$manager.$id'
 import { Route as ServicesDetailIdIndexRouteImport } from './routes/services/detail.$id/index'
 import { Route as ConsumersDetailUsernameCredentialsIndexRouteImport } from './routes/consumers/detail.$username/credentials/index'
@@ -112,6 +114,11 @@ const InstancesIndexRoute = InstancesIndexRouteImport.update({
 const LoginIndexRoute = LoginIndexRouteImport.update({
   id: '/login/',
   path: '/login/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NodesIndexRoute = NodesIndexRouteImport.update({
+  id: '/nodes/',
+  path: '/nodes/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OverviewIndexRoute = OverviewIndexRouteImport.update({
@@ -280,6 +287,11 @@ const ConsumersDetailUsernameIndexRoute =
     path: '/',
     getParentRoute: () => ConsumersDetailUsernameRoute,
   } as any)
+const InstancesIdNodesIndexRoute = InstancesIdNodesIndexRouteImport.update({
+  id: '/instances/$id/nodes/',
+  path: '/instances/$id/nodes/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SecretsDetailManagerIdRoute = SecretsDetailManagerIdRouteImport.update({
   id: '/secrets/detail/$manager/$id',
   path: '/secrets/detail/$manager/$id',
@@ -365,6 +377,7 @@ export interface FileRoutesByFullPath {
   '/global_rules/': typeof Global_rulesIndexRoute
   '/instances/': typeof InstancesIndexRoute
   '/login/': typeof LoginIndexRoute
+  '/nodes/': typeof NodesIndexRoute
   '/overview/': typeof OverviewIndexRoute
   '/plugin_configs/': typeof Plugin_configsIndexRoute
   '/plugin_metadata/': typeof Plugin_metadataIndexRoute
@@ -390,6 +403,7 @@ export interface FileRoutesByFullPath {
   '/upstreams/detail/$id': typeof UpstreamsDetailIdRoute
   '/secrets/detail/$manager/$id': typeof SecretsDetailManagerIdRoute
   '/consumers/detail/$username/': typeof ConsumersDetailUsernameIndexRoute
+  '/instances/$id/nodes/': typeof InstancesIdNodesIndexRoute
   '/services/detail/$id/': typeof ServicesDetailIdIndexRoute
   '/consumers/detail/$username/credentials/add': typeof ConsumersDetailUsernameCredentialsAddRoute
   '/services/detail/$id/routes/add': typeof ServicesDetailIdRoutesAddRoute
@@ -421,6 +435,7 @@ export interface FileRoutesByTo {
   '/global_rules': typeof Global_rulesIndexRoute
   '/instances': typeof InstancesIndexRoute
   '/login': typeof LoginIndexRoute
+  '/nodes': typeof NodesIndexRoute
   '/overview': typeof OverviewIndexRoute
   '/plugin_configs': typeof Plugin_configsIndexRoute
   '/plugin_metadata': typeof Plugin_metadataIndexRoute
@@ -444,6 +459,7 @@ export interface FileRoutesByTo {
   '/upstreams/detail/$id': typeof UpstreamsDetailIdRoute
   '/secrets/detail/$manager/$id': typeof SecretsDetailManagerIdRoute
   '/consumers/detail/$username': typeof ConsumersDetailUsernameIndexRoute
+  '/instances/$id/nodes': typeof InstancesIdNodesIndexRoute
   '/services/detail/$id': typeof ServicesDetailIdIndexRoute
   '/consumers/detail/$username/credentials/add': typeof ConsumersDetailUsernameCredentialsAddRoute
   '/services/detail/$id/routes/add': typeof ServicesDetailIdRoutesAddRoute
@@ -476,6 +492,7 @@ export interface FileRoutesById {
   '/global_rules/': typeof Global_rulesIndexRoute
   '/instances/': typeof InstancesIndexRoute
   '/login/': typeof LoginIndexRoute
+  '/nodes/': typeof NodesIndexRoute
   '/overview/': typeof OverviewIndexRoute
   '/plugin_configs/': typeof Plugin_configsIndexRoute
   '/plugin_metadata/': typeof Plugin_metadataIndexRoute
@@ -501,6 +518,7 @@ export interface FileRoutesById {
   '/upstreams/detail/$id': typeof UpstreamsDetailIdRoute
   '/secrets/detail/$manager/$id': typeof SecretsDetailManagerIdRoute
   '/consumers/detail/$username/': typeof ConsumersDetailUsernameIndexRoute
+  '/instances/$id/nodes/': typeof InstancesIdNodesIndexRoute
   '/services/detail/$id/': typeof ServicesDetailIdIndexRoute
   '/consumers/detail/$username/credentials/add': typeof ConsumersDetailUsernameCredentialsAddRoute
   '/services/detail/$id/routes/add': typeof ServicesDetailIdRoutesAddRoute
@@ -534,6 +552,7 @@ export interface FileRouteTypes {
     | '/global_rules/'
     | '/instances/'
     | '/login/'
+    | '/nodes/'
     | '/overview/'
     | '/plugin_configs/'
     | '/plugin_metadata/'
@@ -559,6 +578,7 @@ export interface FileRouteTypes {
     | '/upstreams/detail/$id'
     | '/secrets/detail/$manager/$id'
     | '/consumers/detail/$username/'
+    | '/instances/$id/nodes/'
     | '/services/detail/$id/'
     | '/consumers/detail/$username/credentials/add'
     | '/services/detail/$id/routes/add'
@@ -590,6 +610,7 @@ export interface FileRouteTypes {
     | '/global_rules'
     | '/instances'
     | '/login'
+    | '/nodes'
     | '/overview'
     | '/plugin_configs'
     | '/plugin_metadata'
@@ -613,6 +634,7 @@ export interface FileRouteTypes {
     | '/upstreams/detail/$id'
     | '/secrets/detail/$manager/$id'
     | '/consumers/detail/$username'
+    | '/instances/$id/nodes'
     | '/services/detail/$id'
     | '/consumers/detail/$username/credentials/add'
     | '/services/detail/$id/routes/add'
@@ -644,6 +666,7 @@ export interface FileRouteTypes {
     | '/global_rules/'
     | '/instances/'
     | '/login/'
+    | '/nodes/'
     | '/overview/'
     | '/plugin_configs/'
     | '/plugin_metadata/'
@@ -669,6 +692,7 @@ export interface FileRouteTypes {
     | '/upstreams/detail/$id'
     | '/secrets/detail/$manager/$id'
     | '/consumers/detail/$username/'
+    | '/instances/$id/nodes/'
     | '/services/detail/$id/'
     | '/consumers/detail/$username/credentials/add'
     | '/services/detail/$id/routes/add'
@@ -701,6 +725,7 @@ export interface RootRouteChildren {
   Global_rulesIndexRoute: typeof Global_rulesIndexRoute
   InstancesIndexRoute: typeof InstancesIndexRoute
   LoginIndexRoute: typeof LoginIndexRoute
+  NodesIndexRoute: typeof NodesIndexRoute
   OverviewIndexRoute: typeof OverviewIndexRoute
   Plugin_configsIndexRoute: typeof Plugin_configsIndexRoute
   Plugin_metadataIndexRoute: typeof Plugin_metadataIndexRoute
@@ -725,6 +750,7 @@ export interface RootRouteChildren {
   Stream_routesDetailIdRoute: typeof Stream_routesDetailIdRoute
   UpstreamsDetailIdRoute: typeof UpstreamsDetailIdRoute
   SecretsDetailManagerIdRoute: typeof SecretsDetailManagerIdRoute
+  InstancesIdNodesIndexRoute: typeof InstancesIdNodesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -797,6 +823,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login/'
       preLoaderRoute: typeof LoginIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/nodes/': {
+      id: '/nodes/'
+      path: '/nodes'
+      fullPath: '/nodes/'
+      preLoaderRoute: typeof NodesIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/overview/': {
@@ -1030,6 +1063,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsumersDetailUsernameIndexRouteImport
       parentRoute: typeof ConsumersDetailUsernameRoute
     }
+    '/instances/$id/nodes/': {
+      id: '/instances/$id/nodes/'
+      path: '/instances/$id/nodes'
+      fullPath: '/instances/$id/nodes/'
+      preLoaderRoute: typeof InstancesIdNodesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/secrets/detail/$manager/$id': {
       id: '/secrets/detail/$manager/$id'
       path: '/secrets/detail/$manager/$id'
@@ -1179,6 +1219,7 @@ const rootRouteChildren: RootRouteChildren = {
   Global_rulesIndexRoute: Global_rulesIndexRoute,
   InstancesIndexRoute: InstancesIndexRoute,
   LoginIndexRoute: LoginIndexRoute,
+  NodesIndexRoute: NodesIndexRoute,
   OverviewIndexRoute: OverviewIndexRoute,
   Plugin_configsIndexRoute: Plugin_configsIndexRoute,
   Plugin_metadataIndexRoute: Plugin_metadataIndexRoute,
@@ -1203,6 +1244,7 @@ const rootRouteChildren: RootRouteChildren = {
   Stream_routesDetailIdRoute: Stream_routesDetailIdRoute,
   UpstreamsDetailIdRoute: UpstreamsDetailIdRoute,
   SecretsDetailManagerIdRoute: SecretsDetailManagerIdRoute,
+  InstancesIdNodesIndexRoute: InstancesIdNodesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

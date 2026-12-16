@@ -37,11 +37,7 @@ func readAdminObject(ctx context.Context, inst *models.Instance, path string, de
 	ctx, cancel := context.WithTimeout(ctx, routeLookupTimeout)
 	defer cancel()
 
-	req, err := newAdminRequest(ctx, inst, path)
-	if err != nil {
-		return false, err
-	}
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, inst, path)
 	if err != nil {
 		return false, err
 	}
@@ -138,11 +134,7 @@ func listInstanceRoutes(ctx context.Context, inst *models.Instance) ([]map[strin
 	ctx, cancel := context.WithTimeout(ctx, idpRouteListTimeout)
 	defer cancel()
 
-	req, err := newAdminRequest(ctx, inst, "/routes")
-	if err != nil {
-		return nil, err
-	}
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, inst, "/routes")
 	if err != nil {
 		return nil, err
 	}

@@ -27,13 +27,10 @@ import {
   Loader,
   Modal,
   Paper,
-  ScrollArea,
   Stack,
   Switch,
   Table,
   Text,
-  Textarea,
-  TextInput,
   ThemeIcon,
   Title,
   Tooltip,
@@ -46,74 +43,38 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  type CreateInstanceRequest,
-  getInstanceConflict,
+  deploymentOf,
   type Instance,
-  INSTANCE_CONFLICT,
   instanceApi,
   type InstanceDependencies,
   type InstanceHealth,
+  nodesFromDNS,
 } from '@/apis/instances';
 import { instancesQueryOptions } from '@/apis/queries';
-import { healthReason } from '@/config/health-reason';
+import { AddressText } from '@/components/AddressText';
+import { RouteActionIconBtn } from '@/components/Btn';
+import { ConnectivityBadge } from '@/components/ConnectivityBadge';
+import { deploymentLabel } from '@/config/deployment-label';
 import { usePermission } from '@/hooks/usePermission';
 import { currentUserAtom } from '@/stores/auth';
 import { currentInstanceIdAtom } from '@/stores/instance';
 import { describeError } from '@/utils/api-error';
+import { useOverflowX } from '@/utils/useOverflowX';
 import IconPlus from '~icons/material-symbols/add';
 import IconCheck from '~icons/material-symbols/check-circle-outline';
 import IconDelete from '~icons/material-symbols/delete-forever-outline';
 import IconServer from '~icons/material-symbols/dns-outline';
 import IconEdit from '~icons/material-symbols/edit-outline';
+import IconChevronDown from '~icons/material-symbols/keyboard-arrow-down';
+import IconLan from '~icons/material-symbols/lan-outline';
 import IconRefresh from '~icons/material-symbols/refresh';
 import IconPlugConnected from '~icons/material-symbols/wifi-tethering';
 
-/**
- * Reports whether the gateway actually answered. Deliberately independent of
- * `is_active`, which only records whether an admin enabled the instance.
- */
-const ConnectivityBadge = ({
-  health,
-  loaded,
-  failed,
-}: {
-  health?: InstanceHealth;
-  loaded: boolean;
-  failed: boolean;
-}) => {
-  const { t } = useTranslation();
+import { ClusterServerRows } from './-ClusterServerRows';
+import { InstanceFormModal } from './-InstanceFormModal';
 
-  if (!loaded) {
-    return (
-      <Badge color="gray" variant="outline">
-        {t('instances.checking')}
-      </Badge>
-    );
-  }
-
-  // Loaded but nothing to show: the probe itself failed, or reported nothing for
-  // this instance. Either way the state is unknown, and saying so is the point —
-  // an indefinite "Checking…" reads as healthy.
-  if (failed || !health) {
-    return (
-      <Tooltip label={t('instances.connectivityUnknownHint')}>
-        <Badge color="orange" variant="light">
-          {t('instances.connectivityUnknown')}
-        </Badge>
-      </Tooltip>
-    );
-  }
-
-  const connected = health.status === 'Connected';
-  const reason = healthReason(t, health);
-  return (
-    <Tooltip label={reason} disabled={!reason}>
-      <Badge color={connected ? 'green' : 'red'} variant="light">
-        {connected ? t('instances.connected') : t('instances.unreachable')}
-      </Badge>
-    </Tooltip>
-  );
-};
+/** How often the list is read again: as often as the states it shows are. */
+const REFRESH_MS = 30_000;
 
 /** Resources that live on the gateway and survive the instance's deletion. */
 const GATEWAY_RESOURCES = [
@@ -125,7 +86,7 @@ const GATEWAY_RESOURCES = [
 ] as const;
 
 /** Dashboard-owned records that the deletion discards. */
-const DASHBOARD_RECORDS = ['user_assignments', 'ownership_records'] as const;
+const DASHBOARD_RECORDS = ['nodes', 'user_assignments', 'ownership_records'] as const;
 
 /**
  * The countable fields of InstanceDependencies — everything but `reachable` and
@@ -150,6 +111,7 @@ const DEPENDENCY_LABELS = {
   upstreams: 'instances.resourceUpstreams',
   consumers: 'instances.resourceConsumers',
   stream_routes: 'instances.resourceStreamRoutes',
+  nodes: 'instances.resourceNodes',
   user_assignments: 'instances.resourceUserAssignments',
   ownership_records: 'instances.resourceOwnershipRecords',
 } as const satisfies Record<CountableDependency, string>;
@@ -239,31 +201,28 @@ const InstancesPage = () => {
     isFetching: loading,
     error: loadError,
     refetch: reloadInstances,
-  } = useQuery(instancesQueryOptions(currentUser?.id));
+  } = useQuery({
+    ...instancesQueryOptions(currentUser?.id),
+    refetchInterval: REFRESH_MS,
+  });
   const [currentInstanceId, setCurrentInstanceId] = useAtom(currentInstanceIdAtom);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingInstance, setEditingInstance] = useState<Instance | null>(null);
+  const [scrollRef, overflowing] = useOverflowX<HTMLDivElement>();
+  // A new key each time the form is opened: its state is what it opened with.
+  const [form, setForm] = useState<{
+    key: number;
+    opened: boolean;
+    editing?: Instance;
+  }>({ key: 0, opened: false });
   const [testingId, setTestingId] = useState<string | null>(null);
   const [health, setHealth] = useState<Record<string, InstanceHealth>>({});
   const [healthLoaded, setHealthLoaded] = useState(false);
   const [healthError, setHealthError] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
-  // Name of the instance already using the submitted Admin API URL, awaiting confirmation.
-  const [urlConflict, setUrlConflict] = useState<string | null>(null);
+  // The standard clusters whose servers are shown: none until one is opened.
+  const [openClusters, setOpenClusters] = useState<ReadonlySet<string>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   // Generation counter for dependency probes; see openDeleteModal.
   const deleteRequestRef = useRef(0);
-  const [formData, setFormData] = useState<CreateInstanceRequest>({
-    name: '',
-    description: '',
-    admin_api_url: '',
-    admin_key: '',
-    gateway_url: '',
-    control_api_url: '',
-    is_active: true,
-  });
 
   /**
    * Connectivity is a live property of the gateway, not of the stored record, so
@@ -290,6 +249,8 @@ const InstancesPage = () => {
     // state. The list is a query now, so it needs nothing here.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadHealth();
+    const timer = setInterval(loadHealth, REFRESH_MS);
+    return () => clearInterval(timer);
   }, [loadHealth]);
 
   if (!isSuperAdmin) {
@@ -305,65 +266,15 @@ const InstancesPage = () => {
     );
   }
 
-  /**
-   * Saves the instance. `force` is set only after the operator has confirmed a
-   * warned-about conflict, so an unconfirmed duplicate can never slip through.
-   */
-  const submitInstance = async (force: boolean) => {
-    setSaving(true);
-    setNameError(null);
-    try {
-      const saved = editingInstance
-        ? await instanceApi.update(editingInstance.id, formData, force)
-        : await instanceApi.create(formData, force);
+  const toggleCluster = (id: string) =>
+    setOpenClusters((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
-      setModalOpen(false);
-      setUrlConflict(null);
-      resetForm();
-
-      if (saved.connection_warning) {
-        // Saved, but reporting it as a plain success would repeat the bug this fixes.
-        notifications.show({
-          title: t('instances.saveWarningTitle'),
-          message: saved.connection_warning,
-          color: 'yellow',
-        });
-      } else {
-        notifications.show({
-          title: t('instances.successTitle'),
-          message: editingInstance
-            ? t('instances.updated')
-            : t('instances.created'),
-          color: 'green',
-        });
-      }
-
-      reloadInstances();
-      loadHealth();
-    } catch (error) {
-      const conflict = getInstanceConflict(error);
-
-      if (conflict?.code === INSTANCE_CONFLICT.duplicateName) {
-        setNameError(t('instances.duplicateName', { name: formData.name.trim() }));
-        return;
-      }
-
-      if (conflict?.code === INSTANCE_CONFLICT.duplicateAdminAPIURL) {
-        setUrlConflict(conflict.conflicting_instance ?? '');
-        return;
-      }
-
-      notifications.show({
-        title: t('instances.errorTitle'),
-        message: describeError(error, t('instances.saveFailed')),
-        color: 'red',
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleSubmit = () => submitInstance(false);
+  const openForm = (what: { editing?: Instance } = {}) =>
+    setForm(({ key }) => ({ ...what, key: key + 1, opened: true }));
 
   /**
    * Opens the delete confirmation and loads what the deletion would orphan. The
@@ -459,35 +370,6 @@ const InstancesPage = () => {
     });
   };
 
-  const resetForm = () => {
-    setEditingInstance(null);
-    setNameError(null);
-    setUrlConflict(null);
-    setFormData({
-      name: '',
-      description: '',
-      admin_api_url: '',
-      admin_key: '',
-      gateway_url: '',
-    control_api_url: '',
-      is_active: true,
-    });
-  };
-
-  const openEditModal = (instance: Instance) => {
-    setEditingInstance(instance);
-    setFormData({
-      name: instance.name,
-      description: instance.description,
-      admin_api_url: instance.admin_api_url,
-      admin_key: '', // Don't show existing key for security
-      gateway_url: instance.gateway_url || '',
-      control_api_url: instance.control_api_url || '',
-      is_active: instance.is_active,
-    });
-    setModalOpen(true);
-  };
-
   return (
     <Container fluid className="animate-fade-in-up">
       <Box className="PageTitle-root" mb="xl">
@@ -501,7 +383,7 @@ const InstancesPage = () => {
           {instances.length > 0 && (
             <Button
               leftSection={<IconPlus width="18" height="18" />}
-              onClick={() => { resetForm(); setModalOpen(true); }}
+              onClick={() => openForm()}
               className="animate-pulse-hover"
             >
               {t('instances.addInstance')}
@@ -510,11 +392,15 @@ const InstancesPage = () => {
         </Group>
       </Box>
 
-      <Paper className="Card-root" p={0}>
-        <Table horizontalSpacing="lg" verticalSpacing="md">
+      <Box>
+        {/* Scrolled rather than clipped, as on the routes list. Not in a card:
+            each instance is one (instance-cards, in global.css). */}
+        <Table.ScrollContainer ref={scrollRef} data-overflowing={overflowing} minWidth={0} type="native">
+        <Table className="instance-cards" horizontalSpacing="lg" verticalSpacing="md">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('instances.columnName')}</Table.Th>
+              <Table.Th style={{ whiteSpace: 'normal' }}>{t('instances.columnInstanceType')}</Table.Th>
               <Table.Th>{t('instances.columnAdminUrl')}</Table.Th>
               <Table.Th>
                 <Tooltip label={t('instances.enabledHint')}>
@@ -526,25 +412,55 @@ const InstancesPage = () => {
                   <span>{t('instances.columnConnectivity')}</span>
                 </Tooltip>
               </Table.Th>
-              <Table.Th>{t('instances.columnActiveManager')}</Table.Th>
-              <Table.Th style={{ textAlign: 'right' }}>{t('table.actions')}</Table.Th>
+              {/* On two lines when room runs short: the column holds a switch,
+                  and its title on one line took more room than any cell. */}
+              <Table.Th style={{ whiteSpace: 'normal' }}>{t('instances.columnActiveManager')}</Table.Th>
+              <Table.Th className="sticky-actions" style={{ textAlign: 'right' }}>{t('table.actions')}</Table.Th>
             </Table.Tr>
           </Table.Thead>
-          <Table.Tbody>
             {instances.map((instance, index) => {
               const isActive = currentInstanceId === instance.id;
-              
+              const deployment = deploymentOf(instance);
+              // Its servers follow it once it is opened, in one frame with it.
+              const framed = deployment === 'standardCluster';
+              const servers = health[instance.id]?.nodes ?? [];
+              const open = framed && servers.length > 0 && openClusters.has(instance.id);
+
               return (
-                <Table.Tr
+                <Table.Tbody
                   key={instance.id}
+                  className={`instance-card${framed ? ' cluster-frame' : ''}`}
+                >
+                <Table.Tr
                   className={`stagger-${(index % 5) + 1}`}
-                  style={{
-                    backgroundColor: isActive ? 'rgba(248, 66, 63, 0.04)' : undefined,
-                    transition: 'all 0.2s ease',
-                  }}
+                  data-active={isActive || undefined}
                 >
                   <Table.Td>
-                    <Group gap="sm">
+                    <Group gap="sm" wrap="nowrap">
+                      {framed && (
+                        <Tooltip label={t('instances.nodesOf', { name: instance.name })}>
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            size="sm"
+                            aria-label={t('instances.nodesOf', { name: instance.name })}
+                            aria-expanded={open}
+                            onClick={() => toggleCluster(instance.id)}
+                            // Its place is kept while there is nothing to open,
+                            // so that the row does not move once there is.
+                            style={{ visibility: servers.length > 0 ? undefined : 'hidden' }}
+                          >
+                            <IconChevronDown
+                              width="18"
+                              height="18"
+                              style={{
+                                transition: 'transform 150ms ease',
+                                transform: open ? 'rotate(180deg)' : 'none',
+                              }}
+                            />
+                          </ActionIcon>
+                        </Tooltip>
+                      )}
                       <ThemeIcon 
                         variant={isActive ? 'filled' : 'light'} 
                         color={isActive ? 'apisix-red' : 'gray'}
@@ -554,19 +470,22 @@ const InstancesPage = () => {
                         <IconServer width="18" height="18" />
                       </ThemeIcon>
                       <Box>
-                        <Text fw={600} size="sm" c={isActive ? 'apisix-red' : undefined}>
-                          {instance.name}
-                        </Text>
-                        <Text size="xs" c="dimmed" style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <Group gap="xs" wrap="nowrap">
+                          <Text fw={600} size="sm" c={isActive ? 'apisix-red' : undefined}>
+                            {instance.name}
+                          </Text>
+                        </Group>
+                        <Text size="xs" c="dimmed" title={instance.description || undefined} style={{ maxWidth: '130px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {instance.description || t('instances.noDescription')}
                         </Text>
                       </Box>
                     </Group>
                   </Table.Td>
                   <Table.Td>
-                    <Text size="sm" ff="monospace" c="dimmed">
-                      {instance.admin_api_url}
-                    </Text>
+                    <Text size="sm">{deploymentLabel(t, instance)}</Text>
+                  </Table.Td>
+                  <Table.Td>
+                    <AddressText address={instance.admin_api_url} />
                   </Table.Td>
                   <Table.Td>
                     <Badge
@@ -584,18 +503,45 @@ const InstancesPage = () => {
                     />
                   </Table.Td>
                   <Table.Td>
-                    <Switch
-                      checked={isActive}
-                      onChange={() => handleSetActive(instance)}
-                      color="apisix-red"
-                      size="md"
-                      // One per row, with no label of its own: named for the
-                      // instance it makes the one managed.
-                      aria-label={t('instances.activeManagerFor', { name: instance.name })}
-                    />
+                    {/* Picks the current instance for the resource pages. A
+                        disabled instance cannot be managed, so its switch is
+                        greyed out and the reason is explained (#…). */}
+                    <Tooltip
+                      label={instance.is_active
+                        ? t('instances.activeManagerHint')
+                        : t('instances.disabledCannotManage')}
+                    >
+                      <span>
+                        <Switch
+                          checked={isActive}
+                          onChange={() => handleSetActive(instance)}
+                          disabled={!instance.is_active}
+                          color={instance.is_active ? 'apisix-red' : 'gray'}
+                          size="md"
+                          // One per row, with no label of its own: named for the
+                          // instance it makes the one managed.
+                          aria-label={t('instances.activeManagerFor', { name: instance.name })}
+                        />
+                      </span>
+                    </Tooltip>
                   </Table.Td>
-                  <Table.Td style={{ textAlign: 'right' }}>
-                    <Group gap="xs" justify="flex-end">
+                  <Table.Td className="sticky-actions" style={{ textAlign: 'right' }}>
+                    <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      {/* A gateway on its own has no nodes: a first one would
+                          make it a cluster without a word (clusters spec §3.3). */}
+                      {deployment !== 'standard' && (
+                        <Tooltip label={t('nodes.instance.manageNodes')}>
+                          <RouteActionIconBtn
+                            variant="light"
+                            color="grape"
+                            aria-label={t('nodes.instance.manageNodes')}
+                            to="/instances/$id/nodes"
+                            params={{ id: instance.id }}
+                          >
+                            <IconLan width="18" height="18" />
+                          </RouteActionIconBtn>
+                        </Tooltip>
+                      )}
                       <Tooltip label={t('instances.actionTest')}>
                         <ActionIcon
                           variant="light"
@@ -608,7 +554,7 @@ const InstancesPage = () => {
                         </ActionIcon>
                       </Tooltip>
                       <Tooltip label={t('instances.actionEdit')}>
-                        <ActionIcon variant="light" color="yellow" aria-label={t('instances.actionEdit')} onClick={() => openEditModal(instance)}>
+                        <ActionIcon variant="light" color="yellow" aria-label={t('instances.actionEdit')} onClick={() => openForm({ editing: instance })}>
                           <IconEdit width="18" height="18" />
                         </ActionIcon>
                       </Tooltip>
@@ -620,6 +566,10 @@ const InstancesPage = () => {
                     </Group>
                   </Table.Td>
                 </Table.Tr>
+                {open && (
+                  <ClusterServerRows nodes={servers} fromDNS={nodesFromDNS(instance)} />
+                )}
+                </Table.Tbody>
               );
             })}
             
@@ -627,8 +577,9 @@ const InstancesPage = () => {
                 button's spinner is the only sign the click did anything, and
                 blanking the row would take it away. */}
             {instances.length === 0 && (loadError || !loading) && (
+              <Table.Tbody className="instance-card">
               <Table.Tr>
-                <Table.Td colSpan={6}>
+                <Table.Td colSpan={7}>
                   {loadError ? (
                     // Not the same as having none. "Get started by connecting
                     // to your first APISIX instance", said to someone who has
@@ -669,7 +620,7 @@ const InstancesPage = () => {
                       </Text>
                       <Button
                         leftSection={<IconPlus width="16" height="16" />}
-                        onClick={() => { resetForm(); setModalOpen(true); }}
+                        onClick={() => openForm()}
                       >
                         {t('instances.addInstance')}
                       </Button>
@@ -677,137 +628,19 @@ const InstancesPage = () => {
                   )}
                 </Table.Td>
               </Table.Tr>
+              </Table.Tbody>
             )}
-          </Table.Tbody>
         </Table>
-      </Paper>
+        </Table.ScrollContainer>
+      </Box>
 
-      <Modal
-        opened={modalOpen}
-        onClose={() => { setModalOpen(false); resetForm(); }}
-        title={editingInstance ? t('instances.editTitle') : t('instances.addTitle')}
-        size="lg"
-        scrollAreaComponent={ScrollArea.Autosize}
-        overlayProps={{
-          backgroundOpacity: 0.55,
-          blur: 3,
-        }}
-      >
-        <Stack gap="md" mt="md">
-          <TextInput
-            label={t('instances.fieldName')}
-            description={t('instances.fieldNameHint')}
-            placeholder={t('instances.fieldNamePlaceholder')}
-            required
-            value={formData.name}
-            error={nameError}
-            onChange={(e) => {
-              setNameError(null);
-              setFormData({ ...formData, name: e.target.value });
-            }}
-            data-autofocus
-          />
-          <Textarea
-            label={t('instances.fieldDescription')}
-            placeholder={t('instances.fieldDescriptionPlaceholder')}
-            value={formData.description}
-            onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-            rows={3}
-          />
-          <TextInput
-            label={t('instances.fieldAdminUrl')}
-            description={t('instances.fieldAdminUrlHint')}
-            // An address, not a sentence: the three placeholders on this form
-            // show APISIX's own default ports, and a translator cannot improve
-            // one without pointing the operator somewhere else (the Users page
-            // keeps "johndoe" for the same reason).
-            /* eslint-disable-next-line i18next/no-literal-string */
-            placeholder="http://localhost:9180"
-            required
-            value={formData.admin_api_url}
-            onChange={(e) => setFormData({ ...formData, admin_api_url: e.target.value })}
-          />
-          <TextInput
-            label={t('instances.fieldAdminKey')}
-            description={
-              editingInstance
-                ? t('instances.fieldAdminKeyHintEdit')
-                : t('instances.fieldAdminKeyHintNew')
-            }
-            placeholder={t('instances.fieldAdminKeyPlaceholder')}
-            required={!editingInstance}
-            type="password"
-            value={formData.admin_key}
-            onChange={(e) => setFormData({ ...formData, admin_key: e.target.value })}
-          />
-          <TextInput
-            label={t('instances.fieldGatewayUrl')}
-            description={t('instances.fieldGatewayUrlHint')}
-            /* eslint-disable-next-line i18next/no-literal-string */
-            placeholder="http://localhost:9080"
-            value={formData.gateway_url}
-            onChange={(e) => setFormData({ ...formData, gateway_url: e.target.value })}
-          />
-          {/* Optional, and empty for most gateways: APISIX binds its Control
-              API to loopback unless the deployment says otherwise, and it
-              carries no authentication of its own. Left empty, upstream health
-              is simply not known here rather than reported as bad (#281). */}
-          <TextInput
-            label={t('instances.fieldControlUrl')}
-            description={t('instances.fieldControlUrlHint')}
-            /* eslint-disable-next-line i18next/no-literal-string */
-            placeholder="http://localhost:9090"
-            value={formData.control_api_url}
-            onChange={(e) => setFormData({ ...formData, control_api_url: e.target.value })}
-          />
-
-          <Paper p="md" withBorder bg="var(--surface-1)" mt="sm">
-            <Group justify="space-between">
-              <Box>
-                <Text fw={500} size="sm">{t('instances.enabledFieldLabel')}</Text>
-                <Text size="xs" c="dimmed">{t('instances.enabledFieldHint')}</Text>
-              </Box>
-              <Switch
-                checked={formData.is_active}
-                onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
-                size="md"
-                // The text beside it names it on screen, not to a reader.
-                aria-label={t('instances.enabledFieldLabel')}
-              />
-            </Group>
-          </Paper>
-
-          <Group justify="flex-end" mt="xl">
-            <Button variant="subtle" color="gray" onClick={() => { setModalOpen(false); resetForm(); }}>
-              {t('form.btn.cancel')}
-            </Button>
-            <Button onClick={handleSubmit} loading={saving}>
-              {editingInstance ? t('form.btn.saveChanges') : t('instances.createInstance')}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
-
-      <Modal
-        opened={urlConflict !== null}
-        onClose={() => setUrlConflict(null)}
-        title={t('instances.duplicateUrlTitle')}
-        size="md"
-      >
-        <Stack gap="md">
-          <Text size="sm">
-            {t('instances.duplicateUrlBody', { name: urlConflict ?? '' })}
-          </Text>
-          <Group justify="flex-end">
-            <Button variant="subtle" color="gray" onClick={() => setUrlConflict(null)}>
-              {t('form.btn.cancel')}
-            </Button>
-            <Button color="yellow" loading={saving} onClick={() => submitInstance(true)}>
-              {t('instances.saveAnyway')}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+      <InstanceFormModal
+        key={form.key}
+        opened={form.opened}
+        onClose={() => setForm((f) => ({ ...f, opened: false }))}
+        onSaved={() => { reloadInstances(); loadHealth(); }}
+        editing={form.editing}
+      />
 
       <Modal
         opened={pendingDelete !== null}

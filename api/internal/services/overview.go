@@ -18,13 +18,14 @@ package services
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/probe"
 )
@@ -52,6 +53,27 @@ type OverviewService struct {
 	mu               sync.RWMutex
 	// refreshing collapses the concurrent reads of every instance into one.
 	refreshing singleflight.Group
+
+	// nodeSupervision carries what the decoupled instances' cluster fields
+	// read from: the node records and the poller's status cache. Optional —
+	// nil leaves the cluster fields empty (the overview then shows no node
+	// grouping), and no probe ever runs from here (spec v3.0 §5.6).
+	nodeLister  nodeClusterLister
+	statusCache *cache.NodeStatusCache
+}
+
+// nodeClusterLister is the slice of *NodeService the overview reads.
+type nodeClusterLister interface {
+	NodesOf(ctx context.Context, instance *models.Instance) (NodeList, error)
+}
+
+// WithNodeSupervision wires the node records and the poller's status cache
+// into the overview, so decoupled instances carry their cluster_health and
+// per-node states (spec v3.0 §6.9).
+func (s *OverviewService) WithNodeSupervision(nodes nodeClusterLister, statusCache *cache.NodeStatusCache) *OverviewService {
+	s.nodeLister = nodes
+	s.statusCache = statusCache
+	return s
 }
 
 func NewOverviewService(instanceService *InstanceService, ownershipService *OwnershipService) *OverviewService {
@@ -143,6 +165,9 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 			health := models.InstanceHealth{
 				InstanceID: instance.ID,
 				Name:       instance.Name,
+				Type:       instance.DeploymentType(),
+				NodeSource: instance.Source(false),
+				CreatedAt:  instance.CreatedAt,
 				Status:     "Connected",
 				LastCheck:  time.Now(),
 			}
@@ -167,9 +192,9 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 			}
 
 			// Fetch resource counts from the instance
-			routes := s.fetchResourceCount(ctx, instance, "/apisix/admin/routes")
-			services := s.fetchResourceCount(ctx, instance, "/apisix/admin/services")
-			upstreams := s.fetchResourceCount(ctx, instance, "/apisix/admin/upstreams")
+			routes := s.fetchResourceCount(ctx, instance, "/routes")
+			services := s.fetchResourceCount(ctx, instance, "/services")
+			upstreams := s.fetchResourceCount(ctx, instance, "/upstreams")
 			release()
 
 			if routes < 0 && services < 0 && upstreams < 0 {
@@ -198,6 +223,22 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 				uncounted++
 			}
 			mu.Unlock()
+
+			// Instances with nodes carry their cluster fields read straight
+			// from the poller's cache — no synchronous probe here, so the
+			// overview's refresh stays as cheap as it was (spec v3.0 §5.6).
+			if s.nodeLister != nil && s.statusCache != nil {
+				nodeCtx, nodeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer nodeCancel()
+				if list, err := s.nodeLister.NodesOf(nodeCtx, instance); err == nil && list.IsCluster(instance) {
+					mu.Lock()
+					health.NodeSource = instance.Source(len(list.Nodes) > 0)
+					health.SetCluster(list.Summarize(s.statusCache, instance.ID))
+					health.Nodes = BuildInstanceNodeHealths(list.Nodes, s.statusCache, instance.ID)
+					newCache[instance.ID] = health
+					mu.Unlock()
+				}
+			}
 		}(inst)
 	}
 
@@ -219,13 +260,7 @@ func (s *OverviewService) refreshOverview(ctx context.Context) (*models.Overview
 }
 
 func (s *OverviewService) fetchResourceCount(ctx context.Context, instance *models.Instance, path string) int {
-	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s%s", instance.AdminAPIURL, path), nil)
-	if err != nil {
-		return -1
-	}
-	req.Header.Set("X-API-Key", instance.AdminKey)
-
-	resp, err := s.client.Do(req)
+	resp, err := CallAdminAPI(ctx, s.client, instance, AdminCall{Path: path})
 	if err != nil {
 		return -1
 	}
@@ -269,5 +304,26 @@ func (s *OverviewService) buildOverviewFromCache() *models.OverviewData {
 		}
 	}
 
+	// Registration order, newest first — the same order the instances list is
+	// read in (created_at, unknown dates last, then id). The cache is a map,
+	// whose iteration order is random in Go — without the sort the overview
+	// would reorder its rows on every refresh.
+	sort.Slice(data.AllInstances, func(i, j int) bool {
+		return instanceHealthBefore(data.AllInstances[i], data.AllInstances[j])
+	})
+
 	return data
+}
+
+// instanceHealthBefore orders two overview rows newest-first by creation time,
+// unknown dates last, id as the tie-break — the same order ListInstances reads.
+func instanceHealthBefore(a, b models.InstanceHealth) bool {
+	az, bz := a.CreatedAt.IsZero(), b.CreatedAt.IsZero()
+	if az != bz {
+		return !az
+	}
+	if !az && !a.CreatedAt.Time().Equal(b.CreatedAt.Time()) {
+		return a.CreatedAt.Time().After(b.CreatedAt.Time())
+	}
+	return a.InstanceID < b.InstanceID
 }
