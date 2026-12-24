@@ -939,6 +939,7 @@
       "otherTeam": "Bu rota başka bir takıma ait.",
       "noSuchRoute": "Bu rota artık bu örnekte yok.",
       "pathNotMatched": "Bu yol, bu rotanın eşleştiği yollardan biri değil.",
+      "hostNotMatched": "Host başlığı, bu rotanın yanıt verdiği bir ana bilgisayar değil.",
       "unverified": "Panel bu rotanın kime ait olduğunu doğrulayamadı, bu yüzden isteği göndermedi.",
       "title": "Rotayı test et",
       "send": "Gönder",

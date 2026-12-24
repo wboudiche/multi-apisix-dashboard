@@ -67,6 +67,7 @@ const ROUTE_TEST_REFUSALS = {
   route_test_other_team: 'form.routeTest.otherTeam',
   route_test_no_such_route: 'form.routeTest.noSuchRoute',
   route_test_path_not_matched: 'form.routeTest.pathNotMatched',
+  route_test_host_not_matched: 'form.routeTest.hostNotMatched',
   route_test_unverified: 'form.routeTest.unverified',
   node_has_no_gateway: 'form.routeTest.nodeHasNoGateway',
   node_disabled: 'form.routeTest.nodeDisabled',

@@ -939,6 +939,7 @@
       "otherTeam": "Diese Route gehört einem anderen Team.",
       "noSuchRoute": "Diese Route existiert auf dieser Instanz nicht mehr.",
       "pathNotMatched": "Dieser Pfad passt nicht zu dieser Route.",
+      "hostNotMatched": "Der Host-Header ist kein Host, auf den diese Route antwortet.",
       "unverified": "Das Dashboard konnte nicht prüfen, wem diese Route gehört, und hat die Anfrage daher nicht gesendet.",
       "title": "Route testen",
       "send": "Senden",

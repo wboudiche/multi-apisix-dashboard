@@ -64,11 +64,12 @@ type configReader interface {
 // The refusals this endpoint has of its own, named so the UI can say them in
 // the operator's language rather than showing the sentence below (#311).
 const (
-	routeTestBadPathCode     = "route_test_bad_path"
-	routeTestOtherTeamCode   = "route_test_other_team"
-	routeTestNoSuchRouteCode = "route_test_no_such_route"
-	routeTestNotMatchedCode  = "route_test_path_not_matched"
-	routeTestUnverifiedCode  = "route_test_unverified"
+	routeTestBadPathCode        = "route_test_bad_path"
+	routeTestOtherTeamCode      = "route_test_other_team"
+	routeTestNoSuchRouteCode    = "route_test_no_such_route"
+	routeTestNotMatchedCode     = "route_test_path_not_matched"
+	routeTestHostNotMatchedCode = "route_test_host_not_matched"
+	routeTestUnverifiedCode     = "route_test_unverified"
 )
 
 // httpClientBuilder builds an HTTP client for route testing.
@@ -275,6 +276,9 @@ func (h *RouteTestHandler) TestRoute(c *gin.Context) {
 			"error": "The path is not one this route matches",
 			"code":  routeTestNotMatchedCode,
 		})
+		return
+	}
+	if !isAdmin && refusesHost(c, instance, &req) {
 		return
 	}
 
@@ -508,6 +512,9 @@ func (h *RouteTestHandler) testRouteTargeted(c *gin.Context, instance *models.In
 			"error": "The path is not one this route matches",
 			"code":  routeTestNotMatchedCode,
 		})
+		return
+	}
+	if !isAdmin && refusesHost(c, instance, req) {
 		return
 	}
 
@@ -865,6 +872,67 @@ func (h *RouteTestHandler) readRoute(ctx context.Context, instance *models.Insta
 		return *body.Value, nil
 	}
 	return body.apisixRoute, nil
+}
+
+// refusesHost answers the request, and reports true, when a Host header of the
+// test is not one the route answers for. The gateway chooses the route by its
+// host as well as by its path: with the same path on two hosts, the Host of a
+// test sent it at the route of another team, which is what the check of the
+// path closes for paths (#311). For a non-admin only: an admin may test any
+// route.
+func refusesHost(c *gin.Context, instance *models.Instance, req *TestRouteRequest) bool {
+	var asked []string
+	for key, value := range req.Headers {
+		// Every spelling of it: setTestHeaders keeps any one of them. An empty
+		// one leaves the gateway's own address.
+		if strings.EqualFold(key, "Host") && value != "" {
+			asked = append(asked, value)
+		}
+	}
+	if len(asked) == 0 {
+		return false
+	}
+	// Its own hosts, or its service's when it has none.
+	route, err := readRoute(c.Request.Context(), instance, req.RouteID)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{
+			"error": couldNotVerifyMsg,
+			"code":  routeTestUnverifiedCode,
+		})
+		return true
+	}
+	for _, host := range asked {
+		if !hostMatches(route.Hosts, host) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": "The Host header is not a host this route answers for",
+				"code":  routeTestHostNotMatchedCode,
+			})
+			return true
+		}
+	}
+	return false
+}
+
+// hostMatches reports whether a Host header names one of the hosts, read as
+// APISIX reads them: whatever the case and the port, and "*.example.com" for
+// any name under example.com, at any depth.
+func hostMatches(hosts []string, header string) bool {
+	name, port, _ := strings.Cut(strings.ToLower(header), ":")
+	// Only what every reader after this one takes for the same host.
+	if strings.Trim(port, "0123456789") != "" || strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-._") != "" {
+		return false
+	}
+	for _, host := range hosts {
+		host = strings.ToLower(host)
+		if suffix, wildcard := strings.CutPrefix(host, "*"); wildcard {
+			if len(name) > len(suffix) && strings.HasSuffix(name, suffix) {
+				return true
+			}
+		} else if name == host {
+			return true
+		}
+	}
+	return false
 }
 
 // routeMatchesPath reports whether path is one the route accepts.

@@ -33,19 +33,24 @@ import (
 // Slots is how many connections the endpoints a caller waits on may have open
 // at once: the connection test, the route test, the WSDL fetch.
 //
-// OverviewSlots is the overview page's own share. Two buckets rather than one,
-// although the resource is one: the overview is a page that refreshes itself,
-// and a caller looping it would otherwise take every slot and leave the tests
-// somebody is waiting on with none. The host's outbound connections are bounded
-// by their sum.
+// OverviewSlots is the overview page's own share, and HealthSlots that of the
+// health the header asks for every 30 s. Three buckets rather than one,
+// although the resource is one: these two refresh themselves, and a caller
+// looping either would otherwise take every slot and leave the tests somebody
+// is waiting on with none. They are apart from each other for the same reason:
+// silent instances hold a slot until their timeout, and the health of every
+// account signed in left the overview waiting. The host's outbound connections
+// are bounded by their sum.
 const (
 	Slots         = 64
 	OverviewSlots = 16
+	HealthSlots   = 16
 )
 
 var (
 	slots         = make(chan struct{}, Slots)
 	overviewSlots = make(chan struct{}, OverviewSlots)
+	healthSlots   = make(chan struct{}, HealthSlots)
 )
 
 // Acquire waits for a slot and returns the function that gives it back.
@@ -57,6 +62,9 @@ func Acquire(ctx context.Context) (func(), error) { return acquire(ctx, slots) }
 
 // AcquireOverview waits for one of the overview's own slots.
 func AcquireOverview(ctx context.Context) (func(), error) { return acquire(ctx, overviewSlots) }
+
+// AcquireHealth waits for one of the slots of the instances' health.
+func AcquireHealth(ctx context.Context) (func(), error) { return acquire(ctx, healthSlots) }
 
 func acquire(ctx context.Context, pool chan struct{}) (func(), error) {
 	select {

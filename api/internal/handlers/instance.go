@@ -34,6 +34,7 @@ import (
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/singleflight"
 )
 
 // Machine-readable codes on 409 responses, so the UI can tell a hard rejection
@@ -58,6 +59,9 @@ type InstanceHandler struct {
 	nodeService     *services.NodeService
 	nodeStatusCache *cache.NodeStatusCache
 	idpService      *services.IdPService
+	// healthChecks is the checks of /instances/health under way, one for each
+	// instance whoever asks (connectivityOf).
+	healthChecks singleflight.Group
 }
 
 func NewInstanceHandler(instanceService *services.InstanceService, authService *services.AuthService, teamService *services.TeamService, nodeService *services.NodeService, nodeStatusCache *cache.NodeStatusCache, idpService *services.IdPService) *InstanceHandler {
@@ -1147,30 +1151,45 @@ const healthBudget = 20 * time.Second
 var errNotRead = errors.New("not checked within the budget")
 
 // connectivityOf checks the instances side by side within budget, and answers
-// for each what its check said: nil, its error, or errNotRead. Each check holds
-// one of the overview's slots, the share of the pages that refresh themselves,
-// as the header does with this one: every account signed in asks for it.
-func connectivityOf(ctx context.Context, instances []*models.Instance, budget time.Duration, check func(context.Context, *models.Instance) error) []error {
+// for each what its check said: nil, its error, or errNotRead.
+//
+// Every account signed in asks for it, every 30 s, so the callers share one
+// check of an instance (checks) and none takes a slot of the overview's: with a
+// check each, a few silent instances and a few accounts held every slot, and
+// instances that were well came back not read. A shared check runs for all who
+// wait for it, so it has a budget of its own and outlives the caller who began
+// it; an instance saved since is another check.
+func connectivityOf(ctx context.Context, checks *singleflight.Group, instances []*models.Instance, budget time.Duration, check func(context.Context, *models.Instance) error) []error {
+	shared := context.WithoutCancel(ctx)
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+
 	results := make([]error, len(instances))
 	var wg sync.WaitGroup
 	for i, inst := range instances {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			release, err := probe.AcquireOverview(ctx)
-			if err != nil {
+		wg.Go(func() {
+			key := fmt.Sprintf("%s/%d", inst.ID, time.Time(inst.UpdatedAt).UnixNano())
+			done := checks.DoChan(key, func() (any, error) {
+				ctx, cancel := context.WithTimeout(shared, budget)
+				defer cancel()
+				release, err := probe.AcquireHealth(ctx)
+				if err != nil {
+					return nil, errNotRead
+				}
+				defer release()
+				err = check(ctx, inst)
+				if err != nil && ctx.Err() != nil {
+					err = errNotRead
+				}
+				return nil, err
+			})
+			select {
+			case checked := <-done:
+				results[i] = checked.Err
+			case <-ctx.Done():
 				results[i] = errNotRead
-				return
 			}
-			defer release()
-			if err := check(ctx, inst); err != nil && ctx.Err() != nil {
-				results[i] = errNotRead
-			} else {
-				results[i] = err
-			}
-		}()
+		})
 	}
 	wg.Wait()
 	return results
@@ -1225,7 +1244,7 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 
 	// Connected while it can be configured, be it through another server of
 	// its cluster than its own.
-	checks := connectivityOf(c.Request.Context(), instances, healthBudget, h.instanceService.CheckConnected)
+	checks := connectivityOf(c.Request.Context(), &h.healthChecks, instances, healthBudget, h.instanceService.CheckConnected)
 
 	healthResults := make([]models.InstanceHealth, 0, len(instances))
 	for i, inst := range instances {
