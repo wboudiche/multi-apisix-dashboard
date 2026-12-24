@@ -825,6 +825,56 @@ func TestRouteTest_Headers(t *testing.T) {
 	}
 }
 
+// A Host header reaches the gateway as the request's Host, through a node as
+// through the instance's own gateway. Set as a header, Go's client dropped it
+// and sent the gateway's address, so a route bound to a host answered 404.
+func TestRouteTest_HostHeader(t *testing.T) {
+	const host = "api.shop.example"
+	var mu sync.Mutex
+	var seen []string
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Host)
+		mu.Unlock()
+		// What APISIX answers when no route is bound to the host it is asked for.
+		if r.Host != host {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprint(w, "ok")
+	}))
+	defer gateway.Close()
+	saw := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), seen...)
+	}
+
+	handler := newTestHandler(&mockOwnerReader{}, &mockNodeReader{}, &mockConfigReader{})
+	req := TestRouteRequest{
+		RouteID: "route1",
+		Method:  "GET",
+		Path:    "/test",
+		// In lower case, as a client may spell it.
+		Headers: map[string]string{"host": host},
+	}
+	result := handler.executeRouteTest(context.Background(), gateway.URL, &req, mustParsePath(req.Path))
+	if result.Status != http.StatusOK {
+		t.Errorf("through a node: status %d, want 200; the gateway saw Host %v", result.Status, saw())
+	}
+
+	adminAPI := adminAPIWithRoute(t, testRouteID, map[string]any{"uri": "/test", "host": host})
+	w := callTestRoute(t, stubOwners{}, instanceFor(adminAPI.URL, gateway.URL), models.RoleSuperAdmin, nil,
+		`{"route_id":"`+testRouteID+`","method":"GET","path":"/test","headers":{"Host":"`+host+`"}}`)
+	var got TestRouteResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("through the instance: %d %s", w.Code, w.Body.String())
+	}
+	if got.Status != http.StatusOK {
+		t.Errorf("through the instance: status %d, want 200; the gateway saw Host %v", got.Status, saw())
+	}
+}
+
 // TestRouteTest_QueryParameters tests that query parameters are merged correctly
 func TestRouteTest_QueryParameters(t *testing.T) {
 	var receivedQuery string

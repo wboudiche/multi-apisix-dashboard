@@ -301,10 +301,7 @@ func (h *RouteTestHandler) TestRoute(c *gin.Context) {
 		return
 	}
 
-	// Apply headers from the request
-	for key, value := range req.Headers {
-		proxyReq.Header.Set(key, value)
-	}
+	setTestHeaders(proxyReq, req.Headers)
 
 	// Execute with a 10 second timeout
 	client := &http.Client{
@@ -742,10 +739,7 @@ func (h *RouteTestHandler) executeRouteTest(ctx context.Context, gatewayURL stri
 		}
 	}
 
-	// Apply headers
-	for key, value := range req.Headers {
-		httpReq.Header.Set(key, value)
-	}
+	setTestHeaders(httpReq, req.Headers)
 
 	// Build HTTP client with node guard
 	client := h.clientBuilder.BuildClient(
@@ -793,6 +787,21 @@ func (h *RouteTestHandler) executeRouteTest(ctx context.Context, gatewayURL stri
 		DurationMs: durationMs,
 		Headers:    headers,
 		Body:       string(respBody),
+	}
+}
+
+// setTestHeaders puts the headers of a route test on its request. A Host
+// header becomes the request's Host: Go's client never sends Header["Host"],
+// it sends r.Host, or else the host of the URL, which is the gateway's address
+// (an IP or an internal name for a node). A route bound to a host then
+// answered 404 on every node, which read as a route not propagated.
+func setTestHeaders(r *http.Request, headers map[string]string) {
+	for key, value := range headers {
+		if strings.EqualFold(key, "Host") {
+			r.Host = value
+			continue
+		}
+		r.Header.Set(key, value)
 	}
 }
 

@@ -408,6 +408,7 @@ When `target` is absent, the endpoint returns the **original single-result shape
 
 - **Backward compatible**: The `target` field is optional. Existing clients that do not send it continue to receive the original single-result response shape.
 - **Bounded concurrency**: Fan-out execution reuses `NODE_POLL_CONCURRENCY` (default 10) to limit parallel requests across nodes.
+- **Host header**: the drawer sends a `Host` header for a route bound to a host. It reaches the gateway as the request's Host (`setTestHeaders`), on every path: Go's client never sends `Header["Host"]`, and the gateway's own address answered 404 for such a route on every node.
 - **Partial failures**: In `all_nodes` mode, one node's timeout or error does not fail the entire request. Each node gets its own result entry with an `error` field if the test failed.
 - **No address**: a result on a node that got no answer carries an `error_code` (`timeout`, `unreachable`) for every role, shown in words by `RouteTestResults`; the `error` itself quotes the node's address and goes to the super admin only (`hideNodeAddress`). An answer is kept up to 1 MiB.
 - **Security**: Node gateway URLs are subject to the same DNS rebinding guard (`guardedDial`) as instance gateway tests. Only nodes belonging to the target instance can be tested.
