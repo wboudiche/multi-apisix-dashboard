@@ -15,8 +15,10 @@
  * limitations under the License.
  */
 import { useQuery } from '@tanstack/react-query';
+import { useAtomValue } from 'jotai';
 
 import { clusterApi } from '@/apis/cluster';
+import { currentUserAtom } from '@/stores/auth';
 
 /** How often a cluster view re-reads the poller's cache. */
 const CLUSTER_REFRESH_MS = 30_000;
@@ -25,10 +27,15 @@ const CLUSTER_REFRESH_MS = 30_000;
  * The cluster view of an instance, re-read with the poller's cache. Every
  * reader of it shares the one request, through the query key.
  */
-export const useClusterQuery = (instanceId: string) =>
-  useQuery({
+export const useClusterQuery = (instanceId: string) => {
+  const signedIn = !!useAtomValue(currentUserAtom);
+  return useQuery({
     queryKey: ['cluster', instanceId],
     queryFn: () => clusterApi.get(instanceId),
-    enabled: !!instanceId,
+    // Not read without an account, as the instances' health: signing out
+    // renders the page once more, and a read made then went out with no token,
+    // whose 401 reloaded the tab.
+    enabled: signedIn && !!instanceId,
     refetchInterval: CLUSTER_REFRESH_MS,
   });
+};

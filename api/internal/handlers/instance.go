@@ -24,11 +24,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/probe"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -1133,6 +1135,64 @@ func healthErrorDetail(probeErr error, isSuperAdmin bool) string {
 	return probeErr.Error()
 }
 
+// healthBudget bounds the checks of one read of /instances/health, which run
+// side by side. One after another, their times added up, and a cluster's moves
+// on from server to server (CheckConnected fails over, 5 s an address): three
+// silent servers made 15 s of one instance, on a request the header sends every
+// 30 s. Within it, a cluster of three servers and an address of its own is read
+// to the end.
+const healthBudget = 20 * time.Second
+
+// errNotRead: the budget ran out before the check could say anything.
+var errNotRead = errors.New("not checked within the budget")
+
+// connectivityOf checks the instances side by side within budget, and answers
+// for each what its check said: nil, its error, or errNotRead. Each check holds
+// one of the overview's slots, the share of the pages that refresh themselves,
+// as the header does with this one: every account signed in asks for it.
+func connectivityOf(ctx context.Context, instances []*models.Instance, budget time.Duration, check func(context.Context, *models.Instance) error) []error {
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	results := make([]error, len(instances))
+	var wg sync.WaitGroup
+	for i, inst := range instances {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			release, err := probe.AcquireOverview(ctx)
+			if err != nil {
+				results[i] = errNotRead
+				return
+			}
+			defer release()
+			if err := check(ctx, inst); err != nil && ctx.Err() != nil {
+				results[i] = errNotRead
+			} else {
+				results[i] = err
+			}
+		}()
+	}
+	wg.Wait()
+	return results
+}
+
+// setConnectivity writes into a health what the check of its instance said.
+func setConnectivity(health *models.InstanceHealth, checked error, isSuperAdmin bool) {
+	switch {
+	case checked == nil:
+		health.Status = "Connected"
+	case errors.Is(checked, errNotRead):
+		// Nothing is known of it: Disconnected would say it was reached and
+		// found unwell, the line #286 drew.
+		health.Status = "Unknown"
+		health.Code = models.HealthCodeNotRead
+	default:
+		health.Status = "Disconnected"
+		health.Code = models.HealthCodeUnreachable
+		health.Error = healthErrorDetail(checked, isSuperAdmin)
+	}
+}
+
 // ListInstancesHealth returns the connectivity status of the instances the
 // caller may see: everything for a super_admin, and otherwise only the
 // instances they hold a role on — the same rule ListInstances applies. The
@@ -1163,24 +1223,19 @@ func (h *InstanceHandler) ListInstancesHealth(c *gin.Context) {
 		instances = filterAllowedInstances(instances, allowed)
 	}
 
+	// Connected while it can be configured, be it through another server of
+	// its cluster than its own.
+	checks := connectivityOf(c.Request.Context(), instances, healthBudget, h.instanceService.CheckConnected)
+
 	healthResults := make([]models.InstanceHealth, 0, len(instances))
-	for _, inst := range instances {
+	for i, inst := range instances {
 		health := models.InstanceHealth{
 			InstanceID: inst.ID,
 			Name:       inst.Name,
 			Type:       inst.DeploymentType(),
 			LastCheck:  time.Now(),
 		}
-
-		// Connected while it can be configured, be it through another server
-		// of its cluster than its own.
-		if err := h.instanceService.CheckConnected(c.Request.Context(), inst); err != nil {
-			health.Status = "Disconnected"
-			health.Code = models.HealthCodeUnreachable
-			health.Error = healthErrorDetail(err, isSuperAdmin)
-		} else {
-			health.Status = "Connected"
-		}
+		setConnectivity(&health, checks[i], isSuperAdmin)
 
 		// Cluster health: always for a decoupled instance or one whose nodes are
 		// found by DNS, and for another once it carries nodes.

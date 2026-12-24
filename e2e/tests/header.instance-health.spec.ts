@@ -263,9 +263,9 @@ test('gives a newly added gateway a health dot without waiting for the timer', a
   page,
 }) => {
   // The list is shared state: the instances page writes the same atom the
-  // header reads. Counting probes would prove nothing here — that page runs a
-  // health sweep of its own (routes/instances/index.tsx:271) against the same
-  // URL — so this reads the header's own dot for the new gateway instead.
+  // header reads. Counting probes would prove nothing here — that page shares
+  // the header's health query, and asks for it again itself when an instance is
+  // saved — so this reads the header's own dot for the new gateway instead.
   const prefix = randomId('hdr-health');
   const name = `${prefix}-added`;
 

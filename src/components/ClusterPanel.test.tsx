@@ -18,10 +18,12 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { getDefaultStore } from 'jotai';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { User } from '@/apis/auth';
 import { clusterApi, type ClusterNode, type InstanceCluster } from '@/apis/cluster';
 import { type Instance, instanceApi, type InstanceHealth } from '@/apis/instances';
+import { currentUserAtom } from '@/stores/auth';
 import { instancesAtom } from '@/stores/instance';
 
 import { ClusterPanel } from './ClusterPanel';
@@ -87,8 +89,13 @@ const register = (kind: Pick<Instance, 'type' | 'node_source'>) =>
   getDefaultStore().set(instancesAtom, [{ id: 'cp', name: 'gw', ...kind } as Instance]);
 
 describe('ClusterPanel', () => {
+  // Its reads wait for an account, as in the app, where it is shown to one only.
+  beforeEach(() => {
+    getDefaultStore().set(currentUserAtom, { id: 'u1', username: 'admin' } as User);
+  });
   afterEach(() => {
     cleanup();
+    getDefaultStore().set(currentUserAtom, null);
     getDefaultStore().set(instancesAtom, []);
     vi.restoreAllMocks();
   });

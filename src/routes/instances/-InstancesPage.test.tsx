@@ -17,14 +17,18 @@
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { getDefaultStore } from 'jotai';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import type { User } from '@/apis/auth';
 import {
   type Instance,
   instanceApi,
   type InstanceHealth,
   type InstanceNodeHealth,
 } from '@/apis/instances';
+import { currentUserAtom } from '@/stores/auth';
+import { instancesAtom } from '@/stores/instance';
 
 import { Route } from './index';
 
@@ -67,12 +71,14 @@ const show = () => {
 };
 const arrow = (name: string) => screen.findByRole('button', { name: `instances.nodesOf ${name}` });
 
+// Its reads wait for an account, as in the app, where it is shown to one only.
+// The header, not shown here, writes the list it reads into instancesAtom,
+// which the health of the rows is read for (useInstancesHealth).
 beforeEach(() => {
-  vi.spyOn(instanceApi, 'list').mockResolvedValue([
-    cluster('prod'),
-    cluster('staging'),
-    instance('alone'),
-  ]);
+  const list = [cluster('prod'), cluster('staging'), instance('alone')];
+  getDefaultStore().set(currentUserAtom, { id: 'u1', username: 'admin' } as User);
+  getDefaultStore().set(instancesAtom, list);
+  vi.spyOn(instanceApi, 'list').mockResolvedValue(list);
   vi.spyOn(instanceApi, 'listHealth').mockResolvedValue([
     healthOf('prod', 'gw1b', 'gw1'),
     healthOf('staging', 'st1'),
@@ -81,6 +87,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  getDefaultStore().set(currentUserAtom, null);
+  getDefaultStore().set(instancesAtom, []);
   vi.restoreAllMocks();
 });
 

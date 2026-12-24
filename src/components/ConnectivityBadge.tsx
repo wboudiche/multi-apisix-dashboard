@@ -117,8 +117,15 @@ export const ConnectivityBadge = ({
     );
   }
 
-  // Standard instances: existing behavior unchanged
-  const adminApiBadge = (
+  // Unknown is a gateway the refresh did not get to: red would say it was
+  // reached and did not answer.
+  const adminApiBadge = health.status === 'Unknown' ? (
+    <Tooltip label={reason ?? t('instances.connectivityUnknownHint')}>
+      <Badge color="gray" variant="light">
+        {t('instances.connectivityUnknown')}
+      </Badge>
+    </Tooltip>
+  ) : (
     <Tooltip label={reason} disabled={!reason}>
       <Badge color={connected ? 'green' : 'red'} variant="light">
         {connected ? t('instances.connected') : t('instances.unreachable')}

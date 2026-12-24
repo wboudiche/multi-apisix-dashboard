@@ -39,7 +39,7 @@ import { notifications } from '@mantine/notifications';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useAtom, useAtomValue } from 'jotai';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -47,7 +47,6 @@ import {
   type Instance,
   instanceApi,
   type InstanceDependencies,
-  type InstanceHealth,
   nodesFromDNS,
 } from '@/apis/instances';
 import { instancesQueryOptions } from '@/apis/queries';
@@ -55,6 +54,7 @@ import { AddressText } from '@/components/AddressText';
 import { RouteActionIconBtn } from '@/components/Btn';
 import { ConnectivityBadge } from '@/components/ConnectivityBadge';
 import { deploymentLabel } from '@/config/deployment-label';
+import { useInstancesHealth } from '@/hooks/useInstancesHealth';
 import { usePermission } from '@/hooks/usePermission';
 import { currentUserAtom } from '@/stores/auth';
 import { currentInstanceIdAtom } from '@/stores/instance';
@@ -203,6 +203,10 @@ const InstancesPage = () => {
     refetch: reloadInstances,
   } = useQuery({
     ...instancesQueryOptions(currentUser?.id),
+    // Not read without an account: signing out renders this page once more
+    // before the login page replaces it, and a read made then went out with
+    // no token, whose 401 reloaded the tab.
+    enabled: !!currentUser,
     refetchInterval: REFRESH_MS,
   });
   const [currentInstanceId, setCurrentInstanceId] = useAtom(currentInstanceIdAtom);
@@ -214,9 +218,6 @@ const InstancesPage = () => {
     editing?: Instance;
   }>({ key: 0, opened: false });
   const [testingId, setTestingId] = useState<string | null>(null);
-  const [health, setHealth] = useState<Record<string, InstanceHealth>>({});
-  const [healthLoaded, setHealthLoaded] = useState(false);
-  const [healthError, setHealthError] = useState(false);
   // The standard clusters whose servers are shown: none until one is opened.
   const [openClusters, setOpenClusters] = useState<ReadonlySet<string>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -226,32 +227,17 @@ const InstancesPage = () => {
 
   /**
    * Connectivity is a live property of the gateway, not of the stored record, so
-   * it is fetched separately and never inferred from `is_active`.
+   * it is read separately and never inferred from `is_active`. It is the health
+   * the header polls, through the same query: this page used to poll it a second
+   * time on a timer of its own, which neither waited for a slow answer nor kept
+   * the last one, so a failed read closed every cluster left open.
    */
-  const loadHealth = useCallback(async () => {
-    try {
-      const results = await instanceApi.listHealth();
-      setHealth(Object.fromEntries(results.map((entry) => [entry.instance_id, entry])));
-      setHealthError(false);
-    } catch {
-      // Never leave the column resting on "Checking…": an unreachable gateway
-      // that reads as "still loading" is the exact confusion this page fixes.
-      setHealth({});
-      setHealthError(true);
-    } finally {
-      setHealthLoaded(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    // A fetch on mount. loadHealth sets state only once its request has
-    // answered, which this rule cannot tell from state derived from other
-    // state. The list is a query now, so it needs nothing here.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadHealth();
-    const timer = setInterval(loadHealth, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [loadHealth]);
+  const {
+    data: health = {},
+    isPending: healthPending,
+    isError: healthError,
+    refetch: reloadHealth,
+  } = useInstancesHealth();
 
   if (!isSuperAdmin) {
     return (
@@ -324,7 +310,7 @@ const InstancesPage = () => {
       }
       setPendingDelete(null);
       reloadInstances();
-      loadHealth();
+      reloadHealth();
     } catch (error) {
       notifications.show({
         title: t('instances.errorTitle'),
@@ -355,7 +341,7 @@ const InstancesPage = () => {
     } finally {
       setTestingId(null);
       // Keep the Connectivity column consistent with what the test just reported.
-      loadHealth();
+      reloadHealth();
     }
   };
 
@@ -498,7 +484,7 @@ const InstancesPage = () => {
                   <Table.Td>
                     <ConnectivityBadge
                       health={health[instance.id]}
-                      loaded={healthLoaded}
+                      loaded={!healthPending}
                       failed={healthError}
                     />
                   </Table.Td>
@@ -603,7 +589,7 @@ const InstancesPage = () => {
                       <Button
                         variant="light"
                         leftSection={<IconRefresh width="16" height="16" />}
-                        onClick={() => { reloadInstances(); loadHealth(); }}
+                        onClick={() => { reloadInstances(); reloadHealth(); }}
                         loading={loading}
                       >
                         {t('instances.unreadableCta')}
@@ -638,7 +624,7 @@ const InstancesPage = () => {
         key={form.key}
         opened={form.opened}
         onClose={() => setForm((f) => ({ ...f, opened: false }))}
-        onSaved={() => { reloadInstances(); loadHealth(); }}
+        onSaved={() => { reloadInstances(); reloadHealth(); }}
         editing={form.editing}
       />
 

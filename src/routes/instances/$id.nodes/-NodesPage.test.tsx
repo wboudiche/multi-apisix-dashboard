@@ -17,10 +17,13 @@
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { getDefaultStore } from 'jotai';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import type { User } from '@/apis/auth';
 import { type Instance, instanceApi } from '@/apis/instances';
 import { type Node, nodeApi, type NodeWithStatus } from '@/apis/nodes';
+import { currentUserAtom } from '@/stores/auth';
 
 import { Route } from './index';
 
@@ -59,7 +62,9 @@ const show = () => {
   );
 };
 
+// Its reads wait for an account, as in the app, where it is shown to one only.
 beforeEach(() => {
+  getDefaultStore().set(currentUserAtom, { id: 'u1', username: 'admin' } as User);
   vi.resetAllMocks();
   vi.spyOn(instanceApi, 'get').mockResolvedValue({
     id: 'c1',
@@ -68,7 +73,10 @@ beforeEach(() => {
     node_source: 'static',
   } as Instance);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  getDefaultStore().set(currentUserAtom, null);
+});
 
 it('does not say there are no nodes when they could not be read', async () => {
   listNodes.mockRejectedValue(new Error('500'));

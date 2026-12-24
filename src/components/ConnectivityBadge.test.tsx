@@ -116,3 +116,19 @@ describe('ConnectivityBadge of a cluster', () => {
     expect(screen.queryByText(/clusterSummaryAllDisabled/)).toBeNull();
   });
 });
+
+describe('ConnectivityBadge of an instance with no node', () => {
+  afterEach(cleanup);
+
+  it('does not call unreachable a gateway the refresh did not get to', () => {
+    // Its budget ran out before this one was read: nothing is known of it.
+    render(cluster({ cluster_health: undefined, status: 'Unknown', code: 'not_read' }));
+    expect(screen.queryByText('instances.unreachable')).not.toBeInTheDocument();
+    expect(screen.getByText('instances.connectivityUnknown')).toBeInTheDocument();
+  });
+
+  it('calls unreachable one that did not answer', () => {
+    render(cluster({ cluster_health: undefined, status: 'Disconnected', code: 'unreachable' }));
+    expect(screen.getByText('instances.unreachable')).toBeInTheDocument();
+  });
+});

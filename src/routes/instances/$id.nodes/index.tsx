@@ -41,6 +41,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useParams } from '@tanstack/react-router';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
+import { useAtomValue } from 'jotai';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -58,6 +59,7 @@ import { NodeStatusBadge } from '@/components/NodeStatusBadge';
 import { nodeRefusal } from '@/config/node-refusal';
 import { useClusterQuery } from '@/hooks/useClusterQuery';
 import { usePermission } from '@/hooks/usePermission';
+import { currentUserAtom } from '@/stores/auth';
 import { describeError } from '@/utils/api-error';
 import { disabledForText } from '@/utils/disabled-reminder';
 import { nodeUrlError, sameAddress } from '@/utils/node-url';
@@ -118,18 +120,23 @@ function NodesPage() {
   // Get instance ID from route params
   const { id: instanceId } = useParams({ from: '/instances/$id/nodes/' });
 
+  // Not read without an account: signing out renders this page once more
+  // before the login page replaces it, and a read made then went out with no
+  // token, whose 401 reloaded the tab.
+  const signedIn = !!useAtomValue(currentUserAtom);
+
   // Fetch instance to check type
   const { data: instance } = useQuery({
     queryKey: ['instances', instanceId],
     queryFn: () => instanceApi.get(instanceId),
-    enabled: !!instanceId,
+    enabled: signedIn && !!instanceId,
   });
 
   // Fetch nodes list
   const { data: nodes = [], isLoading, isLoadingError } = useQuery({
     queryKey: ['nodes', instanceId],
     queryFn: () => nodeApi.list(instanceId),
-    enabled: !!instanceId,
+    enabled: signedIn && !!instanceId,
     // As often as the states are read.
     refetchInterval: 30_000,
   });

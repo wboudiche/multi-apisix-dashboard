@@ -26,7 +26,9 @@ const HEALTH_POLL_INTERVAL_MS = 30_000;
 
 /**
  * The health of every instance, by id. The header reads it all the time; every
- * other reader shares its one request, through the query key.
+ * other reader, the instances page included, shares its one request through
+ * the query key: one read every 30 s, never two at once. A read that fails
+ * keeps the last answer, with `isError` set.
  *
  * Health is polled rather than pushed, so it belongs to the data layer like
  * every other server read.
@@ -57,7 +59,16 @@ export const useInstancesHealth = () => {
         healthData.map((h) => [h.instance_id, h])
       ) as Record<string, InstanceHealth>;
     },
-    enabled: instances.length > 0,
+    // Not read without an account: signing out renders the page once more,
+    // outside the app shell, before the login page replaces it, and a read made
+    // then went out with no token. Its 401 ended the session, and ending it
+    // reloads the tab.
+    enabled: !!currentUser && instances.length > 0,
+    // While a new list is read, the last answer stands in for it, so the rows
+    // already there keep their state and a cluster left open stays open. Never
+    // the answer read for another account.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === currentUser?.id ? previous : undefined,
     refetchInterval: HEALTH_POLL_INTERVAL_MS,
     // Health is supplemental: a failed probe leaves the dots on "Checking…"
     // rather than interrupting whatever the operator is doing.
