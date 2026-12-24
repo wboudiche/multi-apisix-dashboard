@@ -202,6 +202,32 @@ describe('nodeApi.test', () => {
   });
 });
 
+// The router hands a page's $id over decoded. Each id is one segment of the
+// address, as clusterApi.get writes it: a slash, a ? or a # in it would send
+// the user's token to another endpoint of the API.
+describe('nodeApi ids', () => {
+  const instanceId = 'x/../../teams';
+  const nodeId = 'n/../../../users?a#b';
+  const nodes = '/api/v1/instances/x%2F..%2F..%2Fteams/nodes';
+  const node = nodes + '/n%2F..%2F..%2F..%2Fusers%3Fa%23b';
+  const calls: [string, () => Promise<unknown>, string][] = [
+    ['list', () => nodeApi.list(instanceId), nodes],
+    ['get', () => nodeApi.get(instanceId, nodeId), node],
+    ['create', () => nodeApi.create(instanceId, {} as CreateNodeRequest), nodes],
+    ['update', () => nodeApi.update(instanceId, nodeId, {}), node],
+    ['delete', () => nodeApi.delete(instanceId, nodeId), node],
+    ['test', () => nodeApi.test(instanceId, nodeId), node + '/test'],
+  ];
+
+  it.each(calls)('%s stays on the instance and node it names', async (_, call, path) => {
+    body = [];
+    statusCode = 200;
+    await call();
+    // Where a browser sends it: the dot segments of a path are resolved.
+    expect(new URL(sent[sent.length - 1], 'http://dashboard.test').pathname).toBe(path);
+  });
+});
+
 describe('getNodeConflict', () => {
   it('returns null for non-409 errors', () => {
     const error = new Error('Network error');

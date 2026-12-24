@@ -414,6 +414,65 @@ describe('InstanceFormModal', () => {
       'c1',
       expect.objectContaining({ admin_api_url: 'http://gw1:9180', admin_key: 'key-1' })
     );
+    // A key alone goes with the server, which hands it over to the cluster.
+    expect(updateInstance).not.toHaveBeenCalled();
+  });
+
+  it('gives the cluster the addresses its first server is corrected to', async () => {
+    createNode.mockRejectedValueOnce(
+      conflict({ code: 'duplicate_node_url', conflicting_node: 'x' })
+    );
+    updateInstance.mockResolvedValue({
+      ...cluster,
+      admin_api_url: 'http://gw2:9180',
+      control_api_url: 'http://gw2:9090',
+    });
+    foundCluster();
+    await screen.findByText('instances.clusterCreated');
+
+    type('nodes.form.adminApiUrl', 'http://gw2:9180');
+    typeKey('key-2');
+    type('nodes.form.controlApiUrl', 'http://gw2:9090');
+    press('nodes.addNode');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    // The cluster's addresses are its first server's: it was left with those
+    // refused, the retry adding the server alone.
+    expect(updateInstance).toHaveBeenCalledWith('c1', {
+      control_api_url: 'http://gw2:9090',
+      admin_api_url: 'http://gw2:9180',
+      admin_key: 'key-2',
+    });
+    // The cluster first, as when it was created.
+    expect(updateInstance.mock.invocationCallOrder[0]).toBeLessThan(
+      createNode.mock.invocationCallOrder[1]
+    );
+    expect(createNode).toHaveBeenLastCalledWith(
+      'c1',
+      expect.objectContaining({
+        admin_api_url: 'http://gw2:9180',
+        admin_key: 'key-2',
+        control_api_url: 'http://gw2:9090',
+      })
+    );
+  });
+
+  it('adds no server to a cluster that refuses the Admin API it is corrected to', async () => {
+    createNode.mockRejectedValueOnce(
+      conflict({ code: 'duplicate_node_url', conflicting_node: 'x' })
+    );
+    updateInstance.mockRejectedValue(
+      conflict({ code: 'admin_api_in_use', conflicting_instance: 'other' })
+    );
+    foundCluster();
+    await screen.findByText('instances.clusterCreated');
+
+    type('nodes.form.adminApiUrl', 'http://gw2:9180');
+    press('nodes.addNode');
+
+    await screen.findByText('nodes.conflicts.adminApiInUse');
+    expect(createNode).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('makes a new cluster: the servers of one that exists are added on its nodes page', () => {

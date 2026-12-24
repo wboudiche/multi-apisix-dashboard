@@ -172,25 +172,31 @@ export const getNodeConflict = (error: unknown): NodeConflict | null => {
   return (error.response.data as NodeConflict) ?? null;
 };
 
+// The nodes of an instance, and one of them. Each id is one segment of the
+// path, as in clusterApi.get: the router hands a page's $id over decoded, and
+// a slash in it would send the call to another endpoint of the API.
+const nodesUrl = (instanceId: string) =>
+  `/api/v1/instances/${encodeURIComponent(instanceId)}/nodes`;
+const nodeUrl = (instanceId: string, nodeId: string) =>
+  `${nodesUrl(instanceId)}/${encodeURIComponent(nodeId)}`;
+
 export const nodeApi = {
   // List all nodes for an instance
   list: async (instanceId: string): Promise<NodeWithStatus[]> => {
-    const response = await apiClient.get<NodeWithStatus[]>(`/api/v1/instances/${instanceId}/nodes`);
+    const response = await apiClient.get<NodeWithStatus[]>(nodesUrl(instanceId));
     return parseRecordList<NodeWithStatus>(response.data);
   },
 
   // Get a specific node
   get: async (instanceId: string, nodeId: string): Promise<NodeWithStatus> => {
-    const response = await apiClient.get<NodeWithStatus>(
-      `/api/v1/instances/${instanceId}/nodes/${nodeId}`
-    );
+    const response = await apiClient.get<NodeWithStatus>(nodeUrl(instanceId, nodeId));
     return response.data;
   },
 
   // Create a new node
   create: async (instanceId: string, data: CreateNodeRequest): Promise<SavedNode> => {
     const response = await apiClient.post<{ node: Node; connection_warning?: string }>(
-      `/api/v1/instances/${instanceId}/nodes`,
+      nodesUrl(instanceId),
       data
     );
     const { node, connection_warning } = response.data;
@@ -203,16 +209,13 @@ export const nodeApi = {
     nodeId: string,
     data: Partial<CreateNodeRequest>
   ): Promise<SavedNode> => {
-    const response = await apiClient.put<SavedNode>(
-      `/api/v1/instances/${instanceId}/nodes/${nodeId}`,
-      data
-    );
+    const response = await apiClient.put<SavedNode>(nodeUrl(instanceId, nodeId), data);
     return response.data;
   },
 
   // Delete a node
   delete: async (instanceId: string, nodeId: string): Promise<void> => {
-    await apiClient.delete(`/api/v1/instances/${instanceId}/nodes/${nodeId}`);
+    await apiClient.delete(nodeUrl(instanceId, nodeId));
   },
 
   // Try the name the nodes of an instance are to be found from
@@ -223,9 +226,7 @@ export const nodeApi = {
 
   // Test connection to a node
   test: async (instanceId: string, nodeId: string): Promise<NodeTestResult> => {
-    const response = await apiClient.post<NodeTestResult>(
-      `/api/v1/instances/${instanceId}/nodes/${nodeId}/test`
-    );
+    const response = await apiClient.post<NodeTestResult>(`${nodeUrl(instanceId, nodeId)}/test`);
     return response.data;
   },
 };

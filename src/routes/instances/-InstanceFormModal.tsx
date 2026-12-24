@@ -45,6 +45,7 @@ import {
   instanceApi,
   type NodeDns,
   nodesFromDNS,
+  type UpdateInstanceRequest,
 } from '@/apis/instances';
 import { getNodeConflict, NODE_CONFLICT, nodeApi } from '@/apis/nodes';
 import { nodeRefusal } from '@/config/node-refusal';
@@ -263,6 +264,42 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     }
   };
 
+  /**
+   * A cluster whose first server was refused holds what was typed for that
+   * server: its Control API and its Admin API are the server's. The retry
+   * corrects them, so the cluster takes them first, as when it was created:
+   * adding the server alone left the cluster with the addresses refused. A key
+   * alone goes with the server, which hands it over. Answers the cluster as it
+   * now is, null when it was refused.
+   */
+  const alignCluster = async (to: Instance): Promise<Instance | null> => {
+    const { control_api_url, admin_api_url, admin_key } = trimStrings(server);
+    const changes: UpdateInstanceRequest = {
+      ...(control_api_url !== to.control_api_url && { control_api_url }),
+      // With its key: a cluster's key is its Admin API's.
+      ...(admin_api_url !== to.admin_api_url && { admin_api_url, admin_key }),
+    };
+    if (Object.keys(changes).length === 0) return to;
+    try {
+      const saved = await instanceApi.update(to.id, changes);
+      setCreated(saved);
+      if (saved.connection_warning) notifySaved(t('instances.updated'), saved.connection_warning);
+      return saved;
+    } catch (error) {
+      const conflict = getInstanceConflict(error);
+      if (conflict?.code === INSTANCE_CONFLICT.adminApiInUse) {
+        setServerErrors({
+          admin_api_url: t('nodes.conflicts.adminApiInUse', {
+            name: conflict.conflicting_instance,
+          }),
+        });
+      } else {
+        setServerRefusal(describeError(error, t('instances.saveFailed')));
+      }
+      return null;
+    }
+  };
+
   const reportInstanceError = (error: unknown, confirmed: Confirmed) => {
     const conflict = getInstanceConflict(error);
     switch (conflict?.code) {
@@ -340,7 +377,8 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     setDroppingNodes(null);
     try {
       if (joining) {
-        if (!(await addServer(cluster, server))) return;
+        const aligned = await alignCluster(cluster);
+        if (!aligned || !(await addServer(aligned, server))) return;
       } else {
         const saved = await saveInstance({ force, dropNodes });
         if (!saved) return;

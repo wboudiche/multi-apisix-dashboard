@@ -270,6 +270,11 @@ export type SetUserRoleRequest = {
   team_roles?: Record<string, TeamRole>;
 };
 
+// One instance's path. Its id is one segment of it, as in nodeApi: the nodes
+// page passes the router's $id, which comes decoded, and a slash in it would
+// send the call to another endpoint of the API.
+const instanceUrl = (id: string) => `/api/v1/instances/${encodeURIComponent(id)}`;
+
 export const instanceApi = {
   // List all instances
   list: async (): Promise<Instance[]> => {
@@ -279,7 +284,7 @@ export const instanceApi = {
 
   // Get a specific instance
   get: async (id: string): Promise<Instance> => {
-    const response = await apiClient.get<Instance>(`/api/v1/instances/${id}`);
+    const response = await apiClient.get<Instance>(instanceUrl(id));
     return response.data;
   },
 
@@ -297,7 +302,7 @@ export const instanceApi = {
     data: UpdateInstanceRequest,
     force = false
   ): Promise<Instance> => {
-    const response = await apiClient.put<Instance>(`/api/v1/instances/${id}`, data, {
+    const response = await apiClient.put<Instance>(instanceUrl(id), data, {
       params: force ? { force: true } : undefined,
     });
     return response.data;
@@ -305,22 +310,20 @@ export const instanceApi = {
 
   // What still references an instance — shown before confirming a delete
   dependencies: async (id: string): Promise<InstanceDependencies> => {
-    const response = await apiClient.get<InstanceDependencies>(
-      `/api/v1/instances/${id}/dependencies`
-    );
+    const response = await apiClient.get<InstanceDependencies>(`${instanceUrl(id)}/dependencies`);
     return response.data;
   },
 
   // Delete an instance. `force` confirms past the dependency check.
   delete: async (id: string, force = false): Promise<void> => {
-    await apiClient.delete(`/api/v1/instances/${id}`, {
+    await apiClient.delete(instanceUrl(id), {
       params: force ? { force: true } : undefined,
     });
   },
 
   // Test connection to an instance
   testConnection: async (id: string): Promise<{ status: string }> => {
-    const response = await apiClient.get(`/api/v1/instances/${id}/test`);
+    const response = await apiClient.get(`${instanceUrl(id)}/test`);
     return response.data;
   },
 

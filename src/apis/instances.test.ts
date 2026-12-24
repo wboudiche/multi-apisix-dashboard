@@ -14,9 +14,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { deploymentFields, deploymentOf, nodesFromDNS } from './instances';
+import { apiClient } from './client';
+import { deploymentFields, deploymentOf, instanceApi, nodesFromDNS } from './instances';
 
 describe('deploymentOf', () => {
   it.each([
@@ -45,4 +46,37 @@ describe('deploymentFields', () => {
       expect(nodesFromDNS(deploymentFields(deployment))).toBe(false);
     }
   );
+});
+
+// The nodes page hands the router's $id, which comes decoded, to
+// instanceApi.get. The id is one segment of the address, as in nodeApi: a
+// slash in it would send the user's token to another endpoint of the API.
+describe('instanceApi ids', () => {
+  const sent: string[] = [];
+  const adapter = apiClient.defaults.adapter;
+  beforeAll(() => {
+    apiClient.defaults.adapter = async (config) => {
+      sent.push(apiClient.getUri(config));
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+    };
+  });
+  afterAll(() => {
+    apiClient.defaults.adapter = adapter;
+  });
+
+  const id = 'x/../../teams';
+  const instance = '/api/v1/instances/x%2F..%2F..%2Fteams';
+  const calls: [string, () => Promise<unknown>, string][] = [
+    ['get', () => instanceApi.get(id), instance],
+    ['update', () => instanceApi.update(id, {}), instance],
+    ['dependencies', () => instanceApi.dependencies(id), instance + '/dependencies'],
+    ['delete', () => instanceApi.delete(id), instance],
+    ['testConnection', () => instanceApi.testConnection(id), instance + '/test'],
+  ];
+
+  it.each(calls)('%s stays on the instance it names', async (_, call, path) => {
+    await call();
+    // Where a browser sends it: the dot segments of a path are resolved.
+    expect(new URL(sent[sent.length - 1], 'http://dashboard.test').pathname).toBe(path);
+  });
 });
