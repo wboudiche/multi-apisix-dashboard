@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -57,8 +58,8 @@ type NodePoller struct {
 	// each settled key has differed (map[string]int); refPrev, per
 	// "instance/type", the reference listing of the previous sync (revMap),
 	// which tells a settled key from one still being written; refSeen, per
-	// "instance/type" too, what the CP listed and no longer does (seenListing),
-	// which tells a node that missed a delete from one that is ahead (aheadOf).
+	// "instance/type" too, what was deleted at the CP (seenListing), which
+	// tells a node that missed a delete from one that is ahead (aheadOf).
 	driftCounts sync.Map
 	refPrev     sync.Map
 	refSeen     sync.Map
@@ -716,13 +717,13 @@ func (p *NodePoller) syncConfig(ctx context.Context, instanceID, only string) {
 		// same listing when the CP cannot be read (spec v3.1 §3.7).
 		ref, refErr := cpLists[resourceType], cpErrs[resourceType]
 		referenceIsCP := refErr == nil
-		if !referenceIsCP && !errors.Is(refErr, ErrTooLarge) {
-			var answered []revMap
-			for _, node := range enabled {
-				if res := results[node.ID]; res != nil && res.errs[resourceType] == nil {
-					answered = append(answered, res.lists[resourceType])
-				}
+		var answered []revMap
+		for _, node := range enabled {
+			if res := results[node.ID]; res != nil && res.errs[resourceType] == nil {
+				answered = append(answered, res.lists[resourceType])
 			}
+		}
+		if !referenceIsCP && !errors.Is(refErr, ErrTooLarge) {
 			if group, ok := groupReference(answered); ok {
 				ref, refErr = group, nil
 			}
@@ -739,7 +740,7 @@ func (p *NodePoller) syncConfig(ctx context.Context, instanceID, only string) {
 			}
 		}
 		refTop := ref.maxRevision()
-		ahead := p.aheadOf(refKey, instance, ref, referenceIsCP, counts)
+		bound := p.aheadOf(refKey, instance, ref, answered, len(answered) == len(enabled), referenceIsCP, counts)
 
 		for _, node := range enabled {
 			if !counts && node.ID != only {
@@ -758,7 +759,7 @@ func (p *NodePoller) syncConfig(ctx context.Context, instanceID, only string) {
 			case nodeErr != nil || refErr != nil:
 				r.state = models.ConfigSyncNA
 			default:
-				d := compareToReference(nodeList, ref, prev, ahead)
+				d := compareToReference(nodeList, ref, prev, bound)
 				var prevCounts map[string]int
 				if v, ok := p.driftCounts.Load(countKey); ok {
 					prevCounts = v.(map[string]int)
@@ -778,7 +779,7 @@ func (p *NodePoller) syncConfig(ctx context.Context, instanceID, only string) {
 					// that missed a delete is neither: it is not ahead for holding
 					// what was deleted.
 					r.behind = r.max < refTop
-					r.ahead = r.max > ahead
+					r.ahead = bound.anyAhead(nodeList)
 				}
 			}
 			perNode[node.ID][resourceType] = r
@@ -850,27 +851,40 @@ func (p *NodePoller) verifyAdminAPIs(ctx context.Context, instance *models.Insta
 	wg.Wait()
 }
 
-// seenListing is what is remembered of the CP's listings for one instance and
-// type: the last one, and the highest revision of the resources that left it.
+// seenListing is what is remembered of one instance and type from the last sync
+// that read the CP.
 type seenListing struct {
 	adminURL string
-	last     revMap
-	gone     int64
+	// last is what the CP listed, and gone the highest revision of the
+	// resources that left its listings.
+	last revMap
+	gone int64
+	// held is what the nodes had that the CP did not list, or listed at a
+	// lower revision: written since, or deleted. The next read of the CP tells.
+	// What was already known to be deleted stays while a node does not answer.
+	held revMap
+	// deleted are those of the sync before that it told were deleted.
+	deleted revMap
 }
 
-// aheadOf is the revision above which a resource the reference does not list
-// was written after it was read. Not the top of the current listing alone: a
-// delete takes its resource out of the listing, so that top can fall below a
-// resource a node still holds for having missed the delete, and below
-// everything once the last resource of a type is deleted. So the resources the
-// CP was seen to delete count too.
+// aheadOf is what tells a resource that was written after the reference was
+// read from one that a node kept for having missed its delete, when the
+// reference lists neither. Not the top of the current listing alone: a delete
+// takes its resource out of the listing, so that top can fall below a resource
+// a node still holds, and below everything once the last resource of a type is
+// deleted. So what was deleted counts too, known in two ways:
+//
+//   - the CP listed it, and no longer does;
+//   - a node held it, and the CP, read again since, does not list it. That is
+//     how a resource changed or created and then deleted between two reads of
+//     the CP is known, and one deleted before the backend started.
 //
 // Those only, not all the CP ever listed: with the CP down the reference is
 // the largest group of nodes, and when that group is the one behind, a node
 // that has what the CP listed last is ahead of it. And those of one etcd only:
 // the revisions of a cluster given another Admin API start over. Kept in
-// memory by the syncs that count: a delete made before a restart is not known.
-func (p *NodePoller) aheadOf(refKey string, instance *models.Instance, ref revMap, isCP, counts bool) int64 {
+// memory by the syncs that count.
+func (p *NodePoller) aheadOf(refKey string, instance *models.Instance, ref revMap, nodes []revMap, allAnswered, isCP, counts bool) aheadBound {
 	adminURL := NormalizeAdminAPIURL(instance.AdminAPIURL)
 	var seen seenListing
 	if v, ok := p.refSeen.Load(refKey); ok && v.(seenListing).adminURL == adminURL {
@@ -878,15 +892,35 @@ func (p *NodePoller) aheadOf(refKey string, instance *models.Instance, ref revMa
 	}
 	if isCP {
 		for id, revision := range seen.last {
-			if _, held := ref[id]; !held {
+			if _, listed := ref[id]; !listed {
 				seen.gone = max(seen.gone, revision)
 			}
 		}
+		// Replaced, not changed: what is stored is another sync's to read.
+		seen.deleted = revMap{}
+		for id, revision := range seen.held {
+			if _, listed := ref[id]; !listed {
+				seen.deleted[id] = revision
+			}
+		}
 		if counts {
-			p.refSeen.Store(refKey, seenListing{adminURL: adminURL, last: ref, gone: seen.gone})
+			held := revMap{}
+			if !allAnswered {
+				// A node that did not answer may still hold what was deleted:
+				// forgotten, it would read as ahead when the node is back.
+				maps.Copy(held, seen.deleted)
+			}
+			for _, node := range nodes {
+				for id, revision := range node {
+					if revision > ref[id] {
+						held[id] = max(held[id], revision)
+					}
+				}
+			}
+			p.refSeen.Store(refKey, seenListing{adminURL: adminURL, last: ref, gone: seen.gone, held: held, deleted: seen.deleted})
 		}
 	}
-	return max(ref.maxRevision(), seen.gone)
+	return aheadBound{top: max(ref.maxRevision(), seen.gone), deleted: seen.deleted}
 }
 
 // forgetNode drops what is remembered of a deleted node.

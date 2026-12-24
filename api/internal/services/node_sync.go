@@ -72,6 +72,34 @@ type keyDiff struct {
 	settled []string
 }
 
+// aheadBound tells a resource written after the reference was read from one
+// that was deleted.
+type aheadBound struct {
+	// top is the highest revision the reference lists, or was seen to delete.
+	top int64
+	// deleted are the resources a node held and the CP did not list at a later
+	// read, at the revision the node had. Each says something of its own id
+	// only: a node may have kept it from another etcd, whose revisions are
+	// higher than all of this one's.
+	deleted revMap
+}
+
+// isAhead says a node that holds the resource at this revision took it from a
+// write the reference was read before.
+func (b aheadBound) isAhead(id string, revision int64) bool {
+	return revision > b.top && revision > b.deleted[id]
+}
+
+// anyAhead says a listing holds a resource that isAhead.
+func (b aheadBound) anyAhead(listing revMap) bool {
+	for id, revision := range listing {
+		if b.isAhead(id, revision) {
+			return true
+		}
+	}
+	return false
+}
+
 // compareToReference compares a node's listing with the reference's current
 // one. prev is the reference's previous read, nil before the second sync,
 // when nothing is settled yet.
@@ -79,11 +107,11 @@ type keyDiff struct {
 // A resource the node holds at a revision above the reference's - or holds
 // when the reference has none, at a revision above anything the reference
 // read - was written after the reference was read: the node is ahead, which
-// is not a difference. ahead is that "anything the reference read", what it
-// was seen to delete included (NodePoller.aheadOf). With the top of the
+// is not a difference. bound is that "anything the reference read", what is
+// known to be deleted included (NodePoller.aheadOf). With the top of the
 // current listing, which a delete lowers, a node that missed a delete held the
 // deleted resource above it and read as ahead, in sync for good.
-func compareToReference(node, cur, prev revMap, ahead int64) keyDiff {
+func compareToReference(node, cur, prev revMap, bound aheadBound) keyDiff {
 	var d keyDiff
 	visit := func(id string) {
 		nodeRev, inNode := node[id]
@@ -93,7 +121,7 @@ func compareToReference(node, cur, prev revMap, ahead int64) keyDiff {
 			return
 		case inNode && inCur && nodeRev > curRev:
 			return
-		case inNode && !inCur && nodeRev > ahead:
+		case inNode && !inCur && bound.isAhead(id, nodeRev):
 			return
 		}
 		d.differing = append(d.differing, id)

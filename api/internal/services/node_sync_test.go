@@ -48,7 +48,7 @@ func TestCompareToReference(t *testing.T) {
 		"ghost":        2,  // the reference has none, older than its reads: differs, settled
 		// "missing" is absent: differs, settled
 	}
-	d := compareToReference(node, cur, prev, cur.maxRevision())
+	d := compareToReference(node, cur, prev, aheadBound{top: cur.maxRevision()})
 	if want := []string{"deleted", "ghost", "just-deleted", "missing", "moving", "stale"}; !reflect.DeepEqual(d.differing, want) {
 		t.Errorf("differing: got %v, want %v", d.differing, want)
 	}
@@ -57,10 +57,10 @@ func TestCompareToReference(t *testing.T) {
 	}
 
 	// Before the reference has been read twice, nothing is settled.
-	if d := compareToReference(node, cur, nil, cur.maxRevision()); len(d.settled) != 0 || len(d.differing) != 6 {
+	if d := compareToReference(node, cur, nil, aheadBound{top: cur.maxRevision()}); len(d.settled) != 0 || len(d.differing) != 6 {
 		t.Errorf("first sync: got %+v", d)
 	}
-	if d := compareToReference(revMap{"a": 1}, revMap{"a": 1}, revMap{"a": 1}, 1); len(d.differing) != 0 {
+	if d := compareToReference(revMap{"a": 1}, revMap{"a": 1}, revMap{"a": 1}, aheadBound{top: 1}); len(d.differing) != 0 {
 		t.Errorf("identical listings differ in nothing, got %+v", d)
 	}
 }
@@ -72,15 +72,15 @@ func TestCompareToReference(t *testing.T) {
 func TestCompareToReference_MissedDelete(t *testing.T) {
 	ref := revMap{"r1": 10}
 	node := revMap{"r1": 10, "r2": 20}
-	if d := compareToReference(node, ref, ref, 20); !reflect.DeepEqual(d.differing, []string{"r2"}) || !reflect.DeepEqual(d.settled, []string{"r2"}) {
+	if d := compareToReference(node, ref, ref, aheadBound{top: 20}); !reflect.DeepEqual(d.differing, []string{"r2"}) || !reflect.DeepEqual(d.settled, []string{"r2"}) {
 		t.Errorf("a resource the node kept after its delete differs, got %+v", d)
 	}
 	// The last resource of a type deleted: nothing left to take a top from.
-	if d := compareToReference(revMap{"s1": 30}, revMap{}, revMap{}, 30); !reflect.DeepEqual(d.differing, []string{"s1"}) {
+	if d := compareToReference(revMap{"s1": 30}, revMap{}, revMap{}, aheadBound{top: 30}); !reflect.DeepEqual(d.differing, []string{"s1"}) {
 		t.Errorf("a resource the node kept after the last delete differs, got %+v", d)
 	}
 	// Written after the reference was read, above all it ever listed: ahead.
-	if d := compareToReference(revMap{"r1": 10, "r3": 31}, ref, ref, 20); len(d.differing) != 0 {
+	if d := compareToReference(revMap{"r1": 10, "r3": 31}, ref, ref, aheadBound{top: 20}); len(d.differing) != 0 {
 		t.Errorf("a resource newer than all the reference listed is ahead, got %+v", d)
 	}
 }
@@ -433,5 +433,106 @@ func TestRunSyncCycle_AnotherEtcd(t *testing.T) {
 	env.syncs(1)
 	if got := env.configState(t, "dp1").Config; got.RoutesState != models.ConfigSyncInSync {
 		t.Errorf("a node ahead of the new reference reads %s, differing on %v", got.RoutesState, got.Diff["routes"].IDs)
+	}
+}
+
+// TestRunSyncCycle_DeleteTheListingDidNotShow — a node that missed a delete
+// drifts even when the CP was never seen listing what the node holds: changed
+// or created, then deleted, between two syncs, or deleted before the backend
+// started. What a node held at a sync and the CP does not list at the next one
+// was deleted.
+func TestRunSyncCycle_DeleteTheListingDidNotShow(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// What the CP and the node list before the delete: nil when no sync
+		// ran by then.
+		before revMap
+		// What the node still holds after it.
+		held revMap
+	}{
+		{"changed, then deleted", revMap{"r1": 10, "r2": 20}, revMap{"r1": 10, "r2": 25}},
+		{"created, then deleted", revMap{"r1": 10}, revMap{"r1": 10, "r2": 25}},
+		{"deleted before a restart", nil, revMap{"r1": 10, "r2": 25}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// Two nodes that follow: with the CP down, they are the reference.
+			cp, late := newListing(t, tt.before), newListing(t, tt.before)
+			good, good2 := newListing(t, tt.before), newListing(t, tt.before)
+			env := newListingEnv(t, cp, map[string]*listing{"late": late, "good": good, "good2": good2})
+			if tt.before != nil {
+				env.syncs(2)
+			}
+			cp.set(revMap{"r1": 10})
+			good.set(revMap{"r1": 10})
+			good2.set(revMap{"r1": 10})
+			late.set(tt.held)
+			env.syncs(4)
+
+			got := env.configState(t, "late").Config
+			if got.RoutesState != models.ConfigSyncDrift || !reflect.DeepEqual(got.Diff["routes"].IDs, []string{"r2"}) {
+				t.Errorf("the node reads %s, differing on %v, want drift on r2", got.RoutesState, got.Diff["routes"].IDs)
+			}
+			if got.Ahead {
+				t.Error("a node that missed a delete is not ahead of the reference")
+			}
+			if got := env.configState(t, "good").Config.RoutesState; got != models.ConfigSyncInSync {
+				t.Errorf("the node that followed the delete reads %s", got)
+			}
+
+			// Still so once the CP is down, compared with the other nodes.
+			cp.down.Store(true)
+			env.syncs(2)
+			if got := env.configState(t, "late").Config.RoutesState; got != models.ConfigSyncDrift {
+				t.Errorf("with the CP down it reads %s, want drift", got)
+			}
+		})
+	}
+}
+
+// TestRunSyncCycle_LeftoverOfAnotherEtcd — what one node kept, at the high
+// revision of the etcd the cluster had before, says nothing of the other
+// resources: a node that has a new one is still ahead of the reference.
+func TestRunSyncCycle_LeftoverOfAnotherEtcd(t *testing.T) {
+	cp := newListing(t, revMap{"r1": 5})
+	stale, good := newListing(t, revMap{"r1": 5, "old": 2000}), newListing(t, revMap{"r1": 5})
+	env := newListingEnv(t, cp, map[string]*listing{"stale": stale, "good": good})
+	env.syncs(4)
+	if got := env.configState(t, "stale").Config.RoutesState; got != models.ConfigSyncDrift {
+		t.Errorf("the node with the leftover reads %s, want drift", got)
+	}
+
+	// Written after the reference was read.
+	good.set(revMap{"r1": 5, "r3": 6})
+	env.syncs(1)
+	if got := env.configState(t, "good").Config; got.RoutesState != models.ConfigSyncInSync {
+		t.Errorf("the node ahead reads %s, differing on %v", got.RoutesState, got.Diff["routes"].IDs)
+	}
+}
+
+// TestRunSyncCycle_MissedDeleteThenNoAnswer — a node that kept a deleted
+// resource still drifts when it comes back from a sync it did not answer.
+func TestRunSyncCycle_MissedDeleteThenNoAnswer(t *testing.T) {
+	cp, late, good := newListing(t, revMap{"r1": 10}), newListing(t, revMap{"r1": 10, "r2": 25}), newListing(t, revMap{"r1": 10})
+	env := newListingEnv(t, cp, map[string]*listing{"late": late, "good": good})
+	env.syncs(4)
+	if got := env.configState(t, "late").Config.RoutesState; got != models.ConfigSyncDrift {
+		t.Fatalf("before: %s, want drift", got)
+	}
+	for i := range 3 {
+		late.down.Store(true)
+		env.syncs(1 + i)
+		late.down.Store(false)
+		env.syncs(1)
+		if got := env.configState(t, "late").Config.RoutesState; got != models.ConfigSyncDrift {
+			t.Errorf("back after %d syncs without an answer, it reads %s, want drift", 1+i, got)
+		}
+	}
+	// Created again, then followed by the node: no longer a leftover.
+	cp.set(revMap{"r1": 10, "r2": 60})
+	late.set(revMap{"r1": 10, "r2": 60})
+	good.set(revMap{"r1": 10, "r2": 60})
+	env.syncs(2)
+	if got := env.configState(t, "late").Config.RoutesState; got != models.ConfigSyncInSync {
+		t.Errorf("created again: %s, want in_sync", got)
 	}
 }
