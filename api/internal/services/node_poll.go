@@ -740,7 +740,7 @@ func (p *NodePoller) syncConfig(ctx context.Context, instanceID, only string) {
 			}
 		}
 		refTop := ref.maxRevision()
-		bound := p.aheadOf(refKey, instance, ref, answered, len(answered) == len(enabled), referenceIsCP, counts)
+		bound := p.aheadOf(refKey, instance, ref, answered, len(answered) == len(nodes), referenceIsCP, counts)
 
 		for _, node := range enabled {
 			if !counts && node.ID != only {
@@ -861,9 +861,10 @@ type seenListing struct {
 	gone int64
 	// held is what the nodes had that the CP did not list, or listed at a
 	// lower revision: written since, or deleted. The next read of the CP tells.
-	// What was already known to be deleted stays while a node does not answer.
+	// What was already known to be deleted stays while a node is not read.
 	held revMap
-	// deleted are those of the sync before that it told were deleted.
+	// deleted are those of the previous held that the CP still did not list:
+	// known to be deleted.
 	deleted revMap
 }
 
@@ -884,7 +885,7 @@ type seenListing struct {
 // that has what the CP listed last is ahead of it. And those of one etcd only:
 // the revisions of a cluster given another Admin API start over. Kept in
 // memory by the syncs that count.
-func (p *NodePoller) aheadOf(refKey string, instance *models.Instance, ref revMap, nodes []revMap, allAnswered, isCP, counts bool) aheadBound {
+func (p *NodePoller) aheadOf(refKey string, instance *models.Instance, ref revMap, nodes []revMap, allRead, isCP, counts bool) aheadBound {
 	adminURL := NormalizeAdminAPIURL(instance.AdminAPIURL)
 	var seen seenListing
 	if v, ok := p.refSeen.Load(refKey); ok && v.(seenListing).adminURL == adminURL {
@@ -905,9 +906,10 @@ func (p *NodePoller) aheadOf(refKey string, instance *models.Instance, ref revMa
 		}
 		if counts {
 			held := revMap{}
-			if !allAnswered {
-				// A node that did not answer may still hold what was deleted:
-				// forgotten, it would read as ahead when the node is back.
+			if !allRead {
+				// A node that did not answer, or is disabled, may still hold what
+				// was deleted: forgotten, it would read as ahead when the node is
+				// back.
 				maps.Copy(held, seen.deleted)
 			}
 			for _, node := range nodes {

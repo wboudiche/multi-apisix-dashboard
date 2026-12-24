@@ -294,7 +294,12 @@ func TestRunSyncCycle_MissedDeleteDrifts(t *testing.T) {
 		t.Fatalf("before the deletes, dp1 is in sync, got %s", got)
 	}
 	deleted.Store(true)
-	for i := 0; i < 4; i++ {
+	// Seen from the first sync: the CP listed both, and no longer does.
+	env.poller.runSyncCycle(ctx, "inst-1")
+	if got := env.configState(t, "dp1").Config; got.RoutesState == models.ConfigSyncInSync || got.ServicesState == models.ConfigSyncInSync {
+		t.Errorf("right after the deletes, dp1 reads routes %s, services %s", got.RoutesState, got.ServicesState)
+	}
+	for i := 0; i < 3; i++ {
 		env.poller.runSyncCycle(ctx, "inst-1")
 	}
 
@@ -534,5 +539,32 @@ func TestRunSyncCycle_MissedDeleteThenNoAnswer(t *testing.T) {
 	env.syncs(2)
 	if got := env.configState(t, "late").Config.RoutesState; got != models.ConfigSyncInSync {
 		t.Errorf("created again: %s, want in_sync", got)
+	}
+}
+
+// TestRunSyncCycle_MissedDeleteThenDisabled — so does one that was disabled
+// for a while: it is not read meanwhile, and may have kept the resource.
+func TestRunSyncCycle_MissedDeleteThenDisabled(t *testing.T) {
+	cp, late, good := newListing(t, revMap{"r1": 10}), newListing(t, revMap{"r1": 10, "r2": 25}), newListing(t, revMap{"r1": 10})
+	env := newListingEnv(t, cp, map[string]*listing{"late": late, "good": good})
+	enable := func(enabled bool) {
+		t.Helper()
+		if err := env.store.PutJSON(context.Background(), nodeKey("inst-1", "late"), models.Node{
+			ID: "late", InstanceID: "inst-1", Name: "late", ControlAPIURL: late.URL, Enabled: enabled,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env.syncs(4)
+	if got := env.configState(t, "late").Config.RoutesState; got != models.ConfigSyncDrift {
+		t.Fatalf("before: %s, want drift", got)
+	}
+
+	enable(false)
+	env.syncs(3)
+	enable(true)
+	env.syncs(1)
+	if got := env.configState(t, "late").Config.RoutesState; got != models.ConfigSyncDrift {
+		t.Errorf("enabled again, it reads %s, want drift", got)
 	}
 }
