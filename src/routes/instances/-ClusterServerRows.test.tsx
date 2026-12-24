@@ -29,6 +29,7 @@ const server = (name: string, more: Partial<InstanceNodeHealth> = {}): InstanceN
   name,
   enabled: true,
   state: 'healthy',
+  control_reachable: true,
   disabled_at: null,
   disabled_reminder: false,
   ...more,

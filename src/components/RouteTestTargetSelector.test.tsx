@@ -43,7 +43,9 @@ vi.mock('@mantine/core', () => {
     </div>
   );
   MockRadio.displayName = 'Radio';
-  MockRadio.Group = ({ children, value, onChange }: { children: React.ReactNode; value: string; onChange: (v: string) => void }) => (
+  // Named on its own const: TypeScript does not type a property set on a
+  // property (MockRadio.Group.displayName).
+  const RadioGroup = ({ children, value, onChange }: { children: React.ReactNode; value: string; onChange: (v: string) => void }) => (
     <div
       data-testid="radio-group"
       data-value={value}
@@ -52,7 +54,8 @@ vi.mock('@mantine/core', () => {
       {children}
     </div>
   );
-  MockRadio.Group.displayName = 'Radio.Group';
+  RadioGroup.displayName = 'Radio.Group';
+  MockRadio.Group = RadioGroup;
 
   return {
     Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,

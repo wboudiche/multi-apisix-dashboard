@@ -32,16 +32,23 @@ vi.mock('react-i18next', () => ({
 vi.mock('@mantine/core', () => {
   const MockTable = ({ children }: { children: React.ReactNode }) => <table>{children}</table>;
   MockTable.displayName = 'Table';
-  MockTable.Thead = ({ children }: { children: React.ReactNode }) => <thead>{children}</thead>;
-  MockTable.Thead.displayName = 'Table.Thead';
-  MockTable.Tbody = ({ children }: { children: React.ReactNode }) => <tbody>{children}</tbody>;
-  MockTable.Tbody.displayName = 'Table.Tbody';
-  MockTable.Tr = ({ children }: { children: React.ReactNode }) => <tr>{children}</tr>;
-  MockTable.Tr.displayName = 'Table.Tr';
-  MockTable.Th = ({ children }: { children: React.ReactNode }) => <th>{children}</th>;
-  MockTable.Th.displayName = 'Table.Th';
-  MockTable.Td = ({ children }: { children: React.ReactNode }) => <td>{children}</td>;
-  MockTable.Td.displayName = 'Table.Td';
+  // Each part is named on its own const: TypeScript does not type a property
+  // set on a property (MockTable.Thead.displayName).
+  const Thead = ({ children }: { children: React.ReactNode }) => <thead>{children}</thead>;
+  Thead.displayName = 'Table.Thead';
+  MockTable.Thead = Thead;
+  const Tbody = ({ children }: { children: React.ReactNode }) => <tbody>{children}</tbody>;
+  Tbody.displayName = 'Table.Tbody';
+  MockTable.Tbody = Tbody;
+  const Tr = ({ children }: { children: React.ReactNode }) => <tr>{children}</tr>;
+  Tr.displayName = 'Table.Tr';
+  MockTable.Tr = Tr;
+  const Th = ({ children }: { children: React.ReactNode }) => <th>{children}</th>;
+  Th.displayName = 'Table.Th';
+  MockTable.Th = Th;
+  const Td = ({ children }: { children: React.ReactNode }) => <td>{children}</td>;
+  Td.displayName = 'Table.Td';
+  MockTable.Td = Td;
 
   const MockAlert = ({ children, title }: { children: React.ReactNode; title: string }) => (
     <div data-testid="divergence-alert" role="alert">

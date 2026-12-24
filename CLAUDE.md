@@ -22,11 +22,13 @@ pnpm dev          # vite dev server :5173 (proxies /apisix/admin/* and /api/* to
 pnpm build        # tsc -b && vite build
 pnpm lint         # eslint --max-warnings=0
 pnpm lint:fix     # eslint --fix
-pnpm test         # vitest run (unit tests, *.test.ts(x) next to the code; excluded from tsconfig.app.json)
+pnpm test         # vitest run (unit tests, *.test.ts(x) next to the code; typed by tsconfig.test.json, not tsconfig.app.json)
 pnpm e2e          # playwright test
 ```
 
 Single unit test: `pnpm test src/apis/nodes.test.ts` (add `-t '<name>'` to filter by test name).
+
+`tsc -b` checks four projects: the app, the Node-side config (`tsconfig.node.json`), the unit tests (`tsconfig.test.json`, which loads jest-dom's matchers through `vitest.setup.ts`) and `e2e/`. Vitest and Playwright only transpile: a test left out of these is never type-checked.
 
 Vitest runs every file under `happy-dom` (`vitest.config.ts`). A test that reads files with `node:fs` and `new URL(..., import.meta.url)` needs a `// @vitest-environment node` line at the top, because happy-dom's `URL` global is not one `node:fs` accepts (see `src/config/locale-keys.test.ts`).
 

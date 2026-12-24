@@ -20,26 +20,15 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, 'src'),
-      '~icons/material-symbols/add': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/delete-forever-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/edit-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/network-check': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/info-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/check-circle-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/error-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/help-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/warning-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/pause-circle-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/remove': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/hourglass-empty': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/dns-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/keyboard-arrow-down': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/lan-outline': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/refresh': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-      '~icons/material-symbols/wifi-tethering': path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
-    },
+    alias: [
+      { find: '@', replacement: path.resolve(__dirname, 'src') },
+      // Every icon is one stand-in: unplugin-icons, which makes them for the
+      // app, is not a plugin here. A list of them failed on the next new one.
+      {
+        find: /^~icons\/.*$/,
+        replacement: path.resolve(__dirname, 'src/__mocks__/icon.tsx'),
+      },
+    ],
   },
   test: {
     environment: 'happy-dom',
