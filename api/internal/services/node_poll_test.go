@@ -1214,3 +1214,55 @@ func TestProbeNode_StoresDegradedReason(t *testing.T) {
 		t.Errorf("a healthy node carries no reason, got %s/%q", status.State, status.DegradedReason)
 	}
 }
+
+// TestStop_EndsAProbeMadeOutOfTurn: a node probed out of turn, as the handlers
+// do after a create, detached from their request, does not keep the poller
+// from stopping. A sync waiting for the lock the probe held kept Stop waiting
+// until the probe's own timeouts ran out, before the server's grace started.
+func TestStop_EndsAProbeMadeOutOfTurn(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1")
+	defer env.cp.Close()
+	defer env.nodes["dp1"].Close()
+	env.poller.cfg.Node.PollInterval = "50ms"
+	env.poller.cfg.Node.SyncInterval = "50ms"
+	env.poller.cfg.Node.SchemaInterval = "1h"
+
+	// Answers nothing until the client gives up.
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer silent.Close()
+	defer silent.CloseClientConnections()
+	node := models.Node{ID: "silent", InstanceID: "inst-1", Name: "silent", ControlAPIURL: silent.URL, GatewayURL: silent.URL, Enabled: true}
+	if err := env.store.PutJSON(context.Background(), nodeKey("inst-1", node.ID), node); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		env.poller.Start(context.Background())
+		close(done)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := env.poller.cache.Get("inst-1", "dp1"); ok {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	probed := make(chan struct{})
+	go func() {
+		defer close(probed)
+		env.poller.ProbeNodeNow(context.WithoutCancel(context.Background()), "inst-1", &node)
+	}()
+	time.Sleep(300 * time.Millisecond)
+
+	start := time.Now()
+	env.poller.Stop()
+	if waited := time.Since(start); waited > 2*time.Second {
+		t.Errorf("Stop waited %.1f s for a probe made out of turn", waited.Seconds())
+	}
+	<-done
+	<-probed
+}

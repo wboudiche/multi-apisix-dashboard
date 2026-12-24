@@ -17,10 +17,12 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -46,7 +48,7 @@ func TestCompareToReference(t *testing.T) {
 		"ghost":        2,  // the reference has none, older than its reads: differs, settled
 		// "missing" is absent: differs, settled
 	}
-	d := compareToReference(node, cur, prev)
+	d := compareToReference(node, cur, prev, cur.maxRevision())
 	if want := []string{"deleted", "ghost", "just-deleted", "missing", "moving", "stale"}; !reflect.DeepEqual(d.differing, want) {
 		t.Errorf("differing: got %v, want %v", d.differing, want)
 	}
@@ -55,11 +57,31 @@ func TestCompareToReference(t *testing.T) {
 	}
 
 	// Before the reference has been read twice, nothing is settled.
-	if d := compareToReference(node, cur, nil); len(d.settled) != 0 || len(d.differing) != 6 {
+	if d := compareToReference(node, cur, nil, cur.maxRevision()); len(d.settled) != 0 || len(d.differing) != 6 {
 		t.Errorf("first sync: got %+v", d)
 	}
-	if d := compareToReference(revMap{"a": 1}, revMap{"a": 1}, revMap{"a": 1}); len(d.differing) != 0 {
+	if d := compareToReference(revMap{"a": 1}, revMap{"a": 1}, revMap{"a": 1}, 1); len(d.differing) != 0 {
 		t.Errorf("identical listings differ in nothing, got %+v", d)
+	}
+}
+
+// TestCompareToReference_MissedDelete — the bound of "ahead" is the highest
+// revision the reference was seen to list, which a delete does not lower: r2@20,
+// deleted at the reference and still held by the node, is no longer above the
+// top of what the reference lists (10) taken for "written after the read".
+func TestCompareToReference_MissedDelete(t *testing.T) {
+	ref := revMap{"r1": 10}
+	node := revMap{"r1": 10, "r2": 20}
+	if d := compareToReference(node, ref, ref, 20); !reflect.DeepEqual(d.differing, []string{"r2"}) || !reflect.DeepEqual(d.settled, []string{"r2"}) {
+		t.Errorf("a resource the node kept after its delete differs, got %+v", d)
+	}
+	// The last resource of a type deleted: nothing left to take a top from.
+	if d := compareToReference(revMap{"s1": 30}, revMap{}, revMap{}, 30); !reflect.DeepEqual(d.differing, []string{"s1"}) {
+		t.Errorf("a resource the node kept after the last delete differs, got %+v", d)
+	}
+	// Written after the reference was read, above all it ever listed: ahead.
+	if d := compareToReference(revMap{"r1": 10, "r3": 31}, ref, ref, 20); len(d.differing) != 0 {
+		t.Errorf("a resource newer than all the reference listed is ahead, got %+v", d)
 	}
 }
 
@@ -207,5 +229,209 @@ func TestRunSyncCycle_ContinuousWritesNeverDrift(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("the missing route must be named, got %+v", d)
+	}
+}
+
+// TestRunSyncCycle_MissedDeleteDrifts — a node that missed a delete holds a
+// resource the reference no longer lists, at a revision the reference did
+// list: it differs, and drifts. Once the resource is gone, the top of what the
+// reference still lists sits below it (r2 here), and below anything at all
+// once the last resource of its type is gone (s1).
+func TestRunSyncCycle_MissedDeleteDrifts(t *testing.T) {
+	env := newPollTestEnv(t, 2, "dp1", "dp2")
+	env.cp.Close()
+	for _, n := range env.nodes {
+		n.Close()
+	}
+
+	var deleted atomic.Bool
+	env.cp = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/apisix/admin/routes" && deleted.Load():
+			w.Write([]byte(`{"total":1,"list":[{"value":{"id":"r1"},"modifiedIndex":10}]}`))
+		case r.URL.Path == "/apisix/admin/routes":
+			w.Write([]byte(`{"total":2,"list":[{"value":{"id":"r1"},"modifiedIndex":10},{"value":{"id":"r2"},"modifiedIndex":20}]}`))
+		case r.URL.Path == "/apisix/admin/services" && !deleted.Load():
+			w.Write([]byte(`{"total":1,"list":[{"value":{"id":"s1"},"modifiedIndex":30}]}`))
+		default:
+			w.Write([]byte(`{"total":0,"list":[]}`))
+		}
+	}))
+	defer env.cp.Close()
+	// dp1 misses both deletes, dp2 follows the reference.
+	node := func(missesDeletes bool) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			before := missesDeletes || !deleted.Load()
+			switch {
+			case r.URL.Path == "/v1/routes" && before:
+				w.Write([]byte(`[{"value":{"id":"r1"},"modifiedIndex":10},{"value":{"id":"r2"},"modifiedIndex":20}]`))
+			case r.URL.Path == "/v1/routes":
+				w.Write([]byte(`[{"value":{"id":"r1"},"modifiedIndex":10}]`))
+			case r.URL.Path == "/v1/services" && before:
+				w.Write([]byte(`[{"value":{"id":"s1"},"modifiedIndex":30}]`))
+			default:
+				w.Write([]byte(`[]`))
+			}
+		}))
+	}
+	env.nodes["dp1"], env.nodes["dp2"] = node(true), node(false)
+	defer env.nodes["dp1"].Close()
+	defer env.nodes["dp2"].Close()
+	ctx := context.Background()
+	env.store.PutJSON(ctx, models.KeyPrefixInstances+"inst-1", map[string]interface{}{
+		"id": "inst-1", "name": "CP", "admin_api_url": env.cp.URL, "type": models.InstanceTypeDecoupled,
+	})
+	for _, id := range []string{"dp1", "dp2"} {
+		env.store.PutJSON(ctx, nodeKey("inst-1", id), models.Node{
+			ID: id, InstanceID: "inst-1", Name: id, ControlAPIURL: env.nodes[id].URL, Enabled: true,
+		})
+	}
+
+	for i := 0; i < 3; i++ {
+		env.poller.runSyncCycle(ctx, "inst-1")
+	}
+	if got := env.configState(t, "dp1").Config.State; got != models.ConfigSyncInSync {
+		t.Fatalf("before the deletes, dp1 is in sync, got %s", got)
+	}
+	deleted.Store(true)
+	for i := 0; i < 4; i++ {
+		env.poller.runSyncCycle(ctx, "inst-1")
+	}
+
+	dp1 := env.configState(t, "dp1").Config
+	if dp1.RoutesState != models.ConfigSyncDrift || dp1.ServicesState != models.ConfigSyncDrift {
+		t.Fatalf("a node that missed the deletes drifts, got routes %s, services %s", dp1.RoutesState, dp1.ServicesState)
+	}
+	if ids := dp1.Diff["routes"].IDs; !reflect.DeepEqual(ids, []string{"r2"}) {
+		t.Errorf("the route left over is named, got %v", ids)
+	}
+	if ids := dp1.Diff["services"].IDs; !reflect.DeepEqual(ids, []string{"s1"}) {
+		t.Errorf("the service left over is named, got %v", ids)
+	}
+	if dp1.Ahead {
+		t.Error("a node that missed a delete is not ahead of the reference")
+	}
+	if got := env.configState(t, "dp2").Config.State; got != models.ConfigSyncInSync {
+		t.Errorf("a node that followed the deletes is in sync, got %s", got)
+	}
+}
+
+// listing is a gateway of a sync test whose routes can be changed: an Admin
+// API or a node's Control API, by the path it is asked. Down, it answers 503.
+type listing struct {
+	*httptest.Server
+	routes atomic.Pointer[revMap]
+	down   atomic.Bool
+}
+
+func newListing(t *testing.T, routes revMap) *listing {
+	t.Helper()
+	l := &listing{}
+	l.routes.Store(&routes)
+	l.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if l.down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		items := []map[string]any{}
+		if strings.HasSuffix(r.URL.Path, "/routes") {
+			for id, revision := range *l.routes.Load() {
+				items = append(items, map[string]any{"value": map[string]string{"id": id}, "modifiedIndex": revision})
+			}
+		}
+		if strings.HasPrefix(r.URL.Path, "/v1/") {
+			json.NewEncoder(w).Encode(items)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"total": len(items), "list": items})
+	}))
+	t.Cleanup(l.Close)
+	return l
+}
+
+func (l *listing) set(routes revMap) { l.routes.Store(&routes) }
+
+// newListingEnv is a decoupled cluster of these gateways, drift confirmed at
+// the second sync that settles it.
+func newListingEnv(t *testing.T, cp *listing, nodes map[string]*listing) *pollTestEnv {
+	t.Helper()
+	env := newPollTestEnv(t, 1)
+	env.cp.Close()
+	env.useCP(t, cp)
+	for id, node := range nodes {
+		if err := env.store.PutJSON(context.Background(), nodeKey("inst-1", id), models.Node{
+			ID: id, InstanceID: "inst-1", Name: id, ControlAPIURL: node.URL, Enabled: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return env
+}
+
+func (e *pollTestEnv) useCP(t *testing.T, cp *listing) {
+	t.Helper()
+	if err := e.store.PutJSON(context.Background(), models.KeyPrefixInstances+"inst-1", models.Instance{
+		ID: "inst-1", Name: "CP", AdminAPIURL: cp.URL, Type: models.InstanceTypeDecoupled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *pollTestEnv) syncs(n int) {
+	for range n {
+		e.poller.runSyncCycle(context.Background(), "inst-1")
+	}
+}
+
+// TestRunSyncCycle_ReferenceDown — with the CP down the reference is the
+// largest group of nodes, which may be the one that is behind. A node that has
+// the route the CP listed last is ahead of that group, not adrift; one that
+// kept a route the CP was seen to delete still drifts.
+func TestRunSyncCycle_ReferenceDown(t *testing.T) {
+	cp := newListing(t, revMap{"r1": 10, "r2": 20})
+	good, late1, late2 := newListing(t, revMap{"r1": 10, "r2": 20}), newListing(t, revMap{"r1": 10, "r2": 20}), newListing(t, revMap{"r1": 10, "r2": 20})
+	env := newListingEnv(t, cp, map[string]*listing{"good": good, "late1": late1, "late2": late2})
+	env.syncs(2)
+
+	// r3 is added: one node takes it, the two others do not. Then the CP stops.
+	cp.set(revMap{"r1": 10, "r2": 20, "r3": 50})
+	good.set(revMap{"r1": 10, "r2": 20, "r3": 50})
+	env.syncs(1)
+	cp.down.Store(true)
+	env.syncs(3)
+	if got := env.configState(t, "good").Config; got.RoutesState != models.ConfigSyncInSync {
+		t.Errorf("the one node that is up to date reads %s, differing on %v", got.RoutesState, got.Diff["routes"].IDs)
+	}
+
+	// Back, the CP deletes r3, which "good" alone keeps. Then it stops again.
+	cp.set(revMap{"r1": 10, "r2": 20})
+	cp.down.Store(false)
+	env.syncs(3)
+	if got := env.configState(t, "good").Config.RoutesState; got != models.ConfigSyncDrift {
+		t.Fatalf("a node that missed a delete drifts, got %s", got)
+	}
+	cp.down.Store(true)
+	env.syncs(3)
+	if got := env.configState(t, "good").Config.RoutesState; got != models.ConfigSyncDrift {
+		t.Errorf("it still does once the CP is down, got %s", got)
+	}
+}
+
+// TestRunSyncCycle_AnotherEtcd — revisions are one etcd's. A cluster given the
+// Admin API of another one starts over from its revisions, which may be lower.
+func TestRunSyncCycle_AnotherEtcd(t *testing.T) {
+	old := newListing(t, revMap{"r1": 1000, "r2": 2000})
+	node := newListing(t, revMap{"r1": 1000, "r2": 2000})
+	env := newListingEnv(t, old, map[string]*listing{"dp1": node})
+	env.syncs(2)
+
+	env.useCP(t, newListing(t, revMap{"r1": 5}))
+	node.set(revMap{"r1": 5})
+	env.syncs(2)
+	// Written after the reference was read.
+	node.set(revMap{"r1": 5, "r3": 6})
+	env.syncs(1)
+	if got := env.configState(t, "dp1").Config; got.RoutesState != models.ConfigSyncInSync {
+		t.Errorf("a node ahead of the new reference reads %s, differing on %v", got.RoutesState, got.Diff["routes"].IDs)
 	}
 }

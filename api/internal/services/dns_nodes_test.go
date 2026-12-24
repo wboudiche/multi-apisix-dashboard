@@ -384,6 +384,66 @@ func TestNodePoller_FromDNS(t *testing.T) {
 	}
 }
 
+// TestNodePoller_FromDNS_LookupFails: a lookup that fails says nothing of the
+// nodes, so the poller forgets none of them, their confirmed drift included.
+// A name that answers with no address does have no node.
+func TestNodePoller_FromDNS_LookupFails(t *testing.T) {
+	ctx := context.Background()
+	env := newPollTestEnv(t, 2)
+	defer env.cp.Close()
+	// A node that answers, without the CP's route r1: it drifts.
+	dp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/") && r.URL.Path != "/v1/healthcheck" && r.URL.Path != "/v1/schema" {
+			w.Write([]byte(`[]`))
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer dp.Close()
+	u, _ := url.Parse(dp.URL)
+	dns := &fakeDNS{addresses: []string{"127.0.0.1"}}
+	env.poller.WithDNS(newTestDNS(dns))
+	env.store.PutJSON(ctx, models.KeyPrefixInstances+"inst-1", &models.Instance{
+		ID: "inst-1", AdminAPIURL: env.cp.URL, AdminKey: "cp-key", Type: models.InstanceTypeDecoupled,
+		NodeSource: models.NodeSourceDNS, NodeDNS: "dp.test:" + u.Port(),
+	})
+	drifts := func(when string) {
+		t.Helper()
+		all := env.poller.cache.GetAllForInstance("inst-1")
+		if len(all) != 1 {
+			t.Fatalf("%s: %d nodes remembered", when, len(all))
+		}
+		for _, status := range all {
+			if status.Config.RoutesState != models.ConfigSyncDrift {
+				t.Fatalf("%s: routes %s, want drift", when, status.Config.RoutesState)
+			}
+		}
+	}
+
+	env.poller.runPollCycle(ctx, "inst-1")
+	for range 3 {
+		env.poller.runSyncCycle(ctx, "inst-1")
+	}
+	drifts("before the failure")
+
+	dns.addresses, dns.err = nil, errors.New("i/o timeout")
+	env.poller.runPollCycle(ctx, "inst-1")
+	env.poller.runSyncCycle(ctx, "inst-1")
+	drifts("while the lookup fails")
+
+	dns.addresses, dns.err = []string{"127.0.0.1"}, nil
+	env.poller.runPollCycle(ctx, "inst-1")
+	env.poller.runSyncCycle(ctx, "inst-1")
+	drifts("once it answers again")
+
+	// No address: the Service has no pod, and the poller no node.
+	dns.addresses, dns.err = nil, errNameEmpty
+	env.poller.runPollCycle(ctx, "inst-1")
+	if all := env.poller.cache.GetAllForInstance("inst-1"); len(all) != 0 {
+		t.Errorf("a name with no address leaves %d nodes", len(all))
+	}
+}
+
 // TestNodePoller_FromDNS_Guarded: an address no node may have is not called
 // for being given by DNS.
 func TestNodePoller_FromDNS_Guarded(t *testing.T) {

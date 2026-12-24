@@ -79,9 +79,11 @@ type keyDiff struct {
 // A resource the node holds at a revision above the reference's - or holds
 // when the reference has none, at a revision above anything the reference
 // read - was written after the reference was read: the node is ahead, which
-// is not a difference.
-func compareToReference(node, cur, prev revMap) keyDiff {
-	refTop := cur.maxRevision()
+// is not a difference. ahead is that "anything the reference read", what it
+// was seen to delete included (NodePoller.aheadOf). With the top of the
+// current listing, which a delete lowers, a node that missed a delete held the
+// deleted resource above it and read as ahead, in sync for good.
+func compareToReference(node, cur, prev revMap, ahead int64) keyDiff {
 	var d keyDiff
 	visit := func(id string) {
 		nodeRev, inNode := node[id]
@@ -91,7 +93,7 @@ func compareToReference(node, cur, prev revMap) keyDiff {
 			return
 		case inNode && inCur && nodeRev > curRev:
 			return
-		case inNode && !inCur && nodeRev > refTop:
+		case inNode && !inCur && nodeRev > ahead:
 			return
 		}
 		d.differing = append(d.differing, id)

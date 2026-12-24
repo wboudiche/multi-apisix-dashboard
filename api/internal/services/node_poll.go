@@ -56,9 +56,12 @@ type NodePoller struct {
 	// driftCounts holds, per "instance/node/type", how many consecutive syncs
 	// each settled key has differed (map[string]int); refPrev, per
 	// "instance/type", the reference listing of the previous sync (revMap),
-	// which tells a settled key from one still being written.
+	// which tells a settled key from one still being written; refSeen, per
+	// "instance/type" too, what the CP listed and no longer does (seenListing),
+	// which tells a node that missed a delete from one that is ahead (aheadOf).
 	driftCounts sync.Map
 	refPrev     sync.Map
+	refSeen     sync.Map
 	// syncLocks holds, per instance, the *sync.Mutex its syncs take one at a
 	// time (lockSync).
 	syncLocks sync.Map
@@ -68,6 +71,9 @@ type NodePoller struct {
 	// the backend started gets a poller too, and one deleted loses its own.
 	mu     sync.Mutex
 	polled map[string]context.CancelFunc
+	// stopped ends when the poller stops (Start), and with it any probe made
+	// out of turn (ProbeNodeNow). Guarded by mu too.
+	stopped context.Context
 
 	// admin and nodes check the Admin APIs of the servers of a standard
 	// cluster; nil until WithClusterAdmin, and nothing is checked then.
@@ -90,6 +96,12 @@ func (p *NodePoller) WithDNS(dns *DNSNodes) *NodePoller {
 
 // listNodes is the nodes of an instance. Those found by DNS are as they were
 // last found, unless ask has them found again.
+//
+// A lookup that failed is an error, not a list: it says nothing of the nodes.
+// Read as "no node", one DNS timeout had runPollCycle forget every node of
+// the cluster, its state, its drift counters and its Admin API's with it.
+// A name that answers with no address (dns_empty, a headless Service with no
+// pod) does have none.
 func (p *NodePoller) listNodes(ctx context.Context, instanceID string, ask bool) ([]*models.Node, error) {
 	if p.dns != nil {
 		instance, err := p.getInstance(ctx, instanceID)
@@ -97,10 +109,16 @@ func (p *NodePoller) listNodes(ctx context.Context, instanceID string, ask bool)
 			return nil, err
 		}
 		if instance.NodesFromDNS() {
+			var list NodeList
 			if ask {
-				return p.dns.Refresh(ctx, instance).Nodes, nil
+				list = p.dns.Refresh(ctx, instance)
+			} else {
+				list = p.dns.Nodes(ctx, instance)
 			}
-			return p.dns.Nodes(ctx, instance).Nodes, nil
+			if list.Problem == models.ClusterReasonDNSFailed {
+				return nil, fmt.Errorf("the DNS lookup of its nodes failed: %s", list.Detail)
+			}
+			return list.Nodes, nil
 		}
 	}
 	return listStoredNodes(ctx, p.store, instanceID)
@@ -141,6 +159,9 @@ func NewNodePoller(etcd *EtcdClient, cfg *config.Config, statusCache *cache.Node
 // too — spec v3.0 §5.5 expects the poller to cover every instance that has them.
 func (p *NodePoller) Start(ctx context.Context) {
 	ctx, p.cancel = context.WithCancel(ctx)
+	p.mu.Lock()
+	p.stopped = ctx
+	p.mu.Unlock()
 
 	// Immediate first scan, then periodic re-scan.
 	p.discoverInstances(ctx)
@@ -233,6 +254,18 @@ type NodeProber interface {
 func (p *NodePoller) ProbeNodeNow(ctx context.Context, instanceID string, node *models.Node) {
 	if !node.Enabled {
 		return
+	}
+	// It ends when the poller stops. The handlers run it detached from their
+	// request, and a sync waiting for the lock it holds kept Stop waiting
+	// until its own timeouts ran out, before the server's grace started.
+	p.mu.Lock()
+	stopped := p.stopped
+	p.mu.Unlock()
+	if stopped != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(stopped, cancel)()
 	}
 	// Between two syncs of the instance: one under way would count on from
 	// the counters it read before they were dropped.
@@ -703,6 +736,7 @@ func (p *NodePoller) syncConfig(ctx context.Context, instanceID, only string) {
 			}
 		}
 		refTop := ref.maxRevision()
+		ahead := p.aheadOf(refKey, instance, ref, referenceIsCP, counts)
 
 		for _, node := range enabled {
 			if !counts && node.ID != only {
@@ -721,7 +755,7 @@ func (p *NodePoller) syncConfig(ctx context.Context, instanceID, only string) {
 			case nodeErr != nil || refErr != nil:
 				r.state = models.ConfigSyncNA
 			default:
-				d := compareToReference(nodeList, ref, prev)
+				d := compareToReference(nodeList, ref, prev, ahead)
 				var prevCounts map[string]int
 				if v, ok := p.driftCounts.Load(countKey); ok {
 					prevCounts = v.(map[string]int)
@@ -737,9 +771,11 @@ func (p *NodePoller) syncConfig(ctx context.Context, instanceID, only string) {
 				if r.hasDiffer {
 					r.diff = diffSummary(d, ref)
 					// Hints for the drawer: a node that differs while holding
-					// older revisions is behind, one holding newer ones ahead.
+					// older revisions is behind, one holding newer ones ahead. One
+					// that missed a delete is neither: it is not ahead for holding
+					// what was deleted.
 					r.behind = r.max < refTop
-					r.ahead = r.max > refTop
+					r.ahead = r.max > ahead
 				}
 			}
 			perNode[node.ID][resourceType] = r
@@ -811,6 +847,45 @@ func (p *NodePoller) verifyAdminAPIs(ctx context.Context, instance *models.Insta
 	wg.Wait()
 }
 
+// seenListing is what is remembered of the CP's listings for one instance and
+// type: the last one, and the highest revision of the resources that left it.
+type seenListing struct {
+	adminURL string
+	last     revMap
+	gone     int64
+}
+
+// aheadOf is the revision above which a resource the reference does not list
+// was written after it was read. Not the top of the current listing alone: a
+// delete takes its resource out of the listing, so that top can fall below a
+// resource a node still holds for having missed the delete, and below
+// everything once the last resource of a type is deleted. So the resources the
+// CP was seen to delete count too.
+//
+// Those only, not all the CP ever listed: with the CP down the reference is
+// the largest group of nodes, and when that group is the one behind, a node
+// that has what the CP listed last is ahead of it. And those of one etcd only:
+// the revisions of a cluster given another Admin API start over. Kept in
+// memory by the syncs that count: a delete made before a restart is not known.
+func (p *NodePoller) aheadOf(refKey string, instance *models.Instance, ref revMap, isCP, counts bool) int64 {
+	adminURL := NormalizeAdminAPIURL(instance.AdminAPIURL)
+	var seen seenListing
+	if v, ok := p.refSeen.Load(refKey); ok && v.(seenListing).adminURL == adminURL {
+		seen = v.(seenListing)
+	}
+	if isCP {
+		for id, revision := range seen.last {
+			if _, held := ref[id]; !held {
+				seen.gone = max(seen.gone, revision)
+			}
+		}
+		if counts {
+			p.refSeen.Store(refKey, seenListing{adminURL: adminURL, last: ref, gone: seen.gone})
+		}
+	}
+	return max(ref.maxRevision(), seen.gone)
+}
+
 // forgetNode drops what is remembered of a deleted node.
 func (p *NodePoller) forgetNode(instanceID, nodeID string) {
 	p.cache.Delete(instanceID, nodeID)
@@ -824,6 +899,7 @@ func (p *NodePoller) forgetInstance(instanceID string) {
 	}
 	for _, resourceType := range syncedTypes {
 		p.refPrev.Delete(instanceID + "/" + resourceType)
+		p.refSeen.Delete(instanceID + "/" + resourceType)
 	}
 	p.syncLocks.Delete(instanceID)
 	if p.admin != nil {
