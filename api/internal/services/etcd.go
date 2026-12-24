@@ -177,6 +177,24 @@ func (e *EtcdClient) PutJSONIfAbsent(ctx context.Context, key string, value inte
 	return resp.Succeeded, nil
 }
 
+// WriteAll puts the values and deletes the keys in one transaction: all of it
+// is written, or none. A key is either put or deleted, not both.
+func (e *EtcdClient) WriteAll(ctx context.Context, put map[string]interface{}, del ...string) error {
+	ops := make([]clientv3.Op, 0, len(put)+len(del))
+	for key, value := range put {
+		data, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		ops = append(ops, clientv3.OpPut(e.key(key), string(data)))
+	}
+	for _, key := range del {
+		ops = append(ops, clientv3.OpDelete(e.key(key)))
+	}
+	_, err := e.client.Txn(ctx).Then(ops...).Commit()
+	return err
+}
+
 // ErrWriteConflict: a key kept being written while it was being updated.
 var ErrWriteConflict = errors.New("the record kept changing while it was being updated")
 

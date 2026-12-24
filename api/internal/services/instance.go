@@ -39,13 +39,20 @@ import (
 var ErrDuplicateInstanceName = errors.New("an instance with this name already exists")
 
 type InstanceService struct {
-	etcd *EtcdClient
+	etcd NodeStore
 	// nodes holds the nodes of the instances, which go with them.
 	nodes *NodeService
 }
 
 func NewInstanceService(etcd *EtcdClient, nodes *NodeService) *InstanceService {
-	return &InstanceService{etcd: etcd, nodes: nodes}
+	return NewInstanceServiceWithStore(etcd, nodes)
+}
+
+// NewInstanceServiceWithStore builds an InstanceService over any store, as
+// NewNodeServiceWithStore does: the seam the handler tests use to run an
+// update against an in-memory fake, with its nodes on the same one.
+func NewInstanceServiceWithStore(store NodeStore, nodes *NodeService) *InstanceService {
+	return &InstanceService{etcd: store, nodes: nodes}
 }
 
 // NormalizeInstanceName returns the form used to compare instance names.

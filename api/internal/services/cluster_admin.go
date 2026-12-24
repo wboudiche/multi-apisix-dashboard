@@ -78,6 +78,25 @@ func sameAdminAPI(a, b string) bool {
 	return NormalizeAdminAPIURL(a) == NormalizeAdminAPIURL(b)
 }
 
+// AdminAPIVerified says a cluster may be configured through a server: it was
+// seen holding the cluster's configuration, at the address it has now, and
+// compared with the Admin API the cluster has now. A cluster given another one
+// so has all its servers verified again, whatever was being compared or
+// written when it was.
+func AdminAPIVerified(instance *models.Instance, node *models.Node) bool {
+	return node.AdminAPIURL != "" && node.VerifiedAdminAPIURL == node.AdminAPIURL &&
+		node.VerifiedAgainst != "" && node.VerifiedAgainst == NormalizeAdminAPIURL(instance.AdminAPIURL)
+}
+
+// VerifyAdminAPI marks a server's Admin API as holding the configuration of
+// its cluster, or as not known to.
+func VerifyAdminAPI(instance *models.Instance, node *models.Node, verified bool) {
+	node.VerifiedAdminAPIURL, node.VerifiedAgainst = "", ""
+	if verified {
+		node.VerifiedAdminAPIURL, node.VerifiedAgainst = node.AdminAPIURL, NormalizeAdminAPIURL(instance.AdminAPIURL)
+	}
+}
+
 // targets are the addresses an instance can be configured through, in the
 // order they are tried (clusters spec §4.3): its own, then those of its
 // enabled and verified servers, in the order these were added. Its own comes
@@ -96,7 +115,7 @@ func (a *ClusterAdmin) targets(ctx context.Context, client *http.Client, instanc
 		switch {
 		case sameAdminAPI(node.AdminAPIURL, instance.AdminAPIURL):
 			ownIsDisabled = ownIsDisabled || !node.Enabled
-		case node.Enabled && node.AdminAPIVerified() && node.AdminKey != "":
+		case node.Enabled && AdminAPIVerified(instance, node) && node.AdminKey != "":
 			targets = append(targets, adminTarget{url: node.AdminAPIURL, key: node.AdminKey, client: a.serverClient(client.Timeout)})
 		}
 	}

@@ -92,6 +92,26 @@ func (f *fakeInstanceStore) UpdateJSON(_ context.Context, key string, update fun
 	return nil
 }
 
+func (f *fakeInstanceStore) WriteAll(_ context.Context, put map[string]interface{}, del ...string) error {
+	data := make(map[string][]byte, len(put))
+	for key, value := range put {
+		b, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		data[key] = b
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for key, b := range data {
+		f.data[key] = b
+	}
+	for _, key := range del {
+		delete(f.data, key)
+	}
+	return nil
+}
+
 func (f *fakeInstanceStore) List(_ context.Context, prefix string) (map[string][]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

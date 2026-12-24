@@ -25,6 +25,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -104,7 +105,7 @@ func testCluster(t *testing.T, urls ...string) (*models.Instance, *ClusterAdmin,
 		id := fmt.Sprintf("gw%d", i+1)
 		if err := store.PutJSON(ctx, nodeKey(instance.ID, id), models.Node{
 			ID: id, InstanceID: instance.ID, Name: id, Enabled: true, ControlAPIURL: u,
-			AdminAPIURL: u, VerifiedAdminAPIURL: u, AdminKey: serverKey(i),
+			AdminAPIURL: u, VerifiedAdminAPIURL: u, VerifiedAgainst: urls[0], AdminKey: serverKey(i),
 			CreatedAt: models.NullTime(added.Add(time.Duration(i) * time.Hour)),
 		}); err != nil {
 			t.Fatal(err)
@@ -464,8 +465,8 @@ func TestPoller_VerifiesServers(t *testing.T) {
 			t.Fatal(err)
 		}
 		status, _ := poller.cache.Get(instance.ID, "gw2")
-		if node.AdminAPIVerified() != wantVerified || status.AdminAPIState != want {
-			t.Errorf("%s: verified %v, state %s, want %v, %s", step, node.AdminAPIVerified(), status.AdminAPIState, wantVerified, want)
+		if AdminAPIVerified(instance, node) != wantVerified || status.AdminAPIState != want {
+			t.Errorf("%s: verified %v, state %s, want %v, %s", step, AdminAPIVerified(instance, node), status.AdminAPIState, wantVerified, want)
 		}
 		if status, _ := poller.cache.Get(instance.ID, "gw1"); status.AdminAPIState != models.AdminAPIStateUp {
 			t.Errorf("%s: the cluster's own reads as %s", step, status.AdminAPIState)
@@ -518,25 +519,25 @@ func TestPoller_OwnAdminAPIAnswersAgain(t *testing.T) {
 
 func TestNodeService_SetAdminAPIVerified(t *testing.T) {
 	ctx := context.Background()
-	_, _, store := testCluster(t, "http://gw1:9180", "http://gw2:9180")
+	instance, _, store := testCluster(t, "http://gw1:9180", "http://gw2:9180")
 	svc := NewNodeServiceWithStore(store, &config.Config{})
 
-	if err := svc.SetAdminAPIVerified(ctx, "inst-1", "gw2", "http://gw2:9180", false); err != nil {
+	if err := svc.SetAdminAPIVerified(ctx, instance, "gw2", "http://gw2:9180", false); err != nil {
 		t.Fatal(err)
 	}
-	if node, _ := svc.GetNode(ctx, "inst-1", "gw2"); node.AdminAPIVerified() {
+	if node, _ := svc.GetNode(ctx, "inst-1", "gw2"); AdminAPIVerified(instance, node) {
 		t.Error("still verified")
 	}
-	if err := svc.SetAdminAPIVerified(ctx, "inst-1", "gw2", "http://elsewhere:9180", true); err != nil {
+	if err := svc.SetAdminAPIVerified(ctx, instance, "gw2", "http://elsewhere:9180", true); err != nil {
 		t.Fatal(err)
 	}
-	if node, _ := svc.GetNode(ctx, "inst-1", "gw2"); node.AdminAPIVerified() {
+	if node, _ := svc.GetNode(ctx, "inst-1", "gw2"); AdminAPIVerified(instance, node) {
 		t.Error("verified at an address it no longer has")
 	}
 	if err := svc.DeleteNode(ctx, "inst-1", "gw2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SetAdminAPIVerified(ctx, "inst-1", "gw2", "http://gw2:9180", true); err != nil {
+	if err := svc.SetAdminAPIVerified(ctx, instance, "gw2", "http://gw2:9180", true); err != nil {
 		t.Fatal(err)
 	}
 	if nodes, _ := svc.ListNodes(ctx, "inst-1"); len(nodes) != 1 {
@@ -546,7 +547,7 @@ func TestNodeService_SetAdminAPIVerified(t *testing.T) {
 
 func TestNodeService_UpdateKeepsVerification(t *testing.T) {
 	ctx := context.Background()
-	_, _, store := testCluster(t, "http://gw1:9180", "http://gw2:9180")
+	instance, _, store := testCluster(t, "http://gw1:9180", "http://gw2:9180")
 	svc := NewNodeServiceWithStore(store, &config.Config{})
 
 	// Verified since the caller read it.
@@ -556,17 +557,11 @@ func TestNodeService_UpdateKeepsVerification(t *testing.T) {
 	if err := svc.UpdateNode(ctx, "inst-1", node); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := svc.GetNode(ctx, "inst-1", "gw2"); !got.AdminAPIVerified() || got.Description != "edited" {
+	if got, _ := svc.GetNode(ctx, "inst-1", "gw2"); !AdminAPIVerified(instance, got) || got.Description != "edited" {
 		t.Errorf("got %+v", got)
 	}
 
-	if err := svc.ForgetVerifiedAdminAPIs(ctx, "inst-1", false); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := svc.GetNode(ctx, "inst-1", "gw2"); got.AdminAPIVerified() || got.AdminAPIURL == "" {
-		t.Errorf("got %+v", got)
-	}
-	if err := svc.ForgetVerifiedAdminAPIs(ctx, "inst-1", true); err != nil {
+	if err := svc.DropAdminAPIs(ctx, "inst-1"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := svc.GetNode(ctx, "inst-1", "gw2"); got.AdminAPIURL != "" || got.AdminKey != "" {
@@ -703,7 +698,7 @@ func TestNodeService_EnabledAgainIsVerifiedAgain(t *testing.T) {
 			if err := enable(svc); err != nil {
 				t.Fatal(err)
 			}
-			if node, _ := svc.GetNode(ctx, instance.ID, "gw2"); !node.Enabled || node.AdminAPIVerified() {
+			if node, _ := svc.GetNode(ctx, instance.ID, "gw2"); !node.Enabled || AdminAPIVerified(instance, node) {
 				t.Errorf("got %+v", node)
 			}
 
@@ -811,4 +806,81 @@ func TestNodeService_GivesItsKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("its server added again", "newer-1")
+}
+
+// TestPoller_ClusterMovedDuringASync: a cluster is given another Admin API
+// while one of its servers is compared with the one it had. That comparison
+// says nothing of the new one: the server is not used until it is compared
+// with it, or the cluster's routes would be written to the etcd it left.
+func TestPoller_ClusterMovedDuringASync(t *testing.T) {
+	ctx := context.Background()
+	gw1, gw2 := newAdminServer(t, lists(route("r1", 7))), newAdminServer(t, lists(route("r1", 7)))
+	next := newAdminServer(t, lists(route("r9", 3)))
+	instance, admin, store := testCluster(t, gw1.URL, gw2.URL)
+	nodes := NewNodeServiceWithStore(store, &config.Config{})
+	poller := newTestPoller(t, 1<<20, 2)
+	poller.store = store
+	poller.WithClusterAdmin(admin, nodes)
+	editNode(t, store, "gw2", func(n *models.Node) { n.VerifiedAdminAPIURL = "" })
+
+	moved := *instance
+	moved.AdminAPIURL = next.URL
+	var once sync.Once
+	gw2.answer = func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() {
+			if err := store.PutJSON(ctx, models.KeyPrefixInstances+instance.ID, moved); err != nil {
+				t.Error(err)
+			}
+		})
+		lists(route("r1", 7))(w, r)
+	}
+	poller.runSyncCycle(ctx, instance.ID)
+
+	for _, target := range admin.targets(ctx, http.DefaultClient, &moved) {
+		if target.url == gw2.URL {
+			t.Error("the cluster can be configured through a server of the etcd it left")
+		}
+	}
+}
+
+// TestPoller_ClusterMovedAndBack: a server is verified against one Admin API
+// of its cluster. Given another, the cluster is not configured through it at
+// once, and its mark goes when it is seen to differ: back on the first Admin
+// API, it is compared again before it is used.
+func TestPoller_ClusterMovedAndBack(t *testing.T) {
+	ctx := context.Background()
+	gw1, gw2 := newAdminServer(t, lists(route("r1", 7))), newAdminServer(t, lists(route("r1", 7)))
+	next := newAdminServer(t, lists(route("r9", 3)))
+	instance, admin, store := testCluster(t, gw1.URL, gw2.URL)
+	nodes := NewNodeServiceWithStore(store, &config.Config{})
+	poller := newTestPoller(t, 1<<20, 2)
+	poller.store = store
+	poller.WithClusterAdmin(admin, nodes)
+
+	used := func(instance *models.Instance) bool {
+		return slices.ContainsFunc(admin.targets(ctx, http.DefaultClient, instance), func(target adminTarget) bool { return target.url == gw2.URL })
+	}
+	move := func(instance *models.Instance) {
+		if err := store.PutJSON(ctx, models.KeyPrefixInstances+instance.ID, instance); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !used(instance) {
+		t.Fatal("a verified server is used")
+	}
+	moved := *instance
+	moved.AdminAPIURL = next.URL
+	move(&moved)
+	if used(&moved) {
+		t.Error("used for an Admin API it was never compared with")
+	}
+	poller.runSyncCycle(ctx, instance.ID)
+	move(instance)
+	if used(instance) {
+		t.Error("used again without having been compared again")
+	}
+	poller.runSyncCycle(ctx, instance.ID)
+	if !used(instance) {
+		t.Error("compared again, and the same: it is used")
+	}
 }

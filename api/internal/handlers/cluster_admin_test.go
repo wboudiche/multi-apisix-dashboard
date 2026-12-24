@@ -36,6 +36,9 @@ func (f fakeComparer) Compare(context.Context, *models.Instance, *models.Node) s
 	return services.ConfigMatch(f)
 }
 
+// cluster has the Admin API of every instance of the test handler.
+var cluster = &models.Instance{ID: "inst-std", AdminAPIURL: "http://cp:9180"}
+
 // TestNodeHandler_AdminAPI — clusters spec §4.2, §4.4.
 func TestNodeHandler_AdminAPI(t *testing.T) {
 	const std, dec = "/instances/inst-std/nodes", "/instances/inst-1/nodes"
@@ -69,7 +72,7 @@ func TestNodeHandler_AdminAPI(t *testing.T) {
 				Node models.Node `json:"node"`
 			}
 			json.Unmarshal(rec.Body.Bytes(), &got)
-			if rec.Code != tt.status || got.Code != tt.code || got.Node.AdminAPIVerified() != tt.verified {
+			if rec.Code != tt.status || got.Code != tt.code || services.AdminAPIVerified(cluster, &got.Node) != tt.verified {
 				t.Errorf("got %d %s", rec.Code, rec.Body)
 			}
 			nodes, _ := h.nodeService.ListNodes(context.Background(), "inst-std")
@@ -84,7 +87,8 @@ func TestNodeHandler_UpdateAdminAPI(t *testing.T) {
 	ctx := context.Background()
 	h := newNodeTestHandler(t, 50).WithClusterAdmin(fakeComparer(services.ConfigSame))
 	node := &models.Node{Name: "gw1b", ControlAPIURL: "http://127.0.0.1:1", Enabled: true,
-		AdminAPIURL: "http://gw1b:9180", VerifiedAdminAPIURL: "http://gw1b:9180", AdminKey: "k"}
+		AdminAPIURL: "http://gw1b:9180", AdminKey: "k"}
+	services.VerifyAdminAPI(cluster, node, true)
 	if err := h.nodeService.CreateNode(ctx, "inst-std", node); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +110,7 @@ func TestNodeHandler_UpdateAdminAPI(t *testing.T) {
 		rec := callNode(t, h, http.MethodPut, "/instances/inst-std/nodes/"+node.ID, models.RoleSuperAdmin,
 			`{"name":"gw1b","control_api_url":"http://127.0.0.1:1"`+tt.field+`}`)
 		got, _ := h.nodeService.GetNode(ctx, "inst-std", node.ID)
-		if rec.Code != tt.status || got.AdminAPIURL != tt.url || got.AdminAPIVerified() != tt.verified {
+		if rec.Code != tt.status || got.AdminAPIURL != tt.url || services.AdminAPIVerified(cluster, got) != tt.verified {
 			t.Errorf("%s: %d, %+v", tt.name, rec.Code, got)
 		}
 	}
@@ -119,41 +123,41 @@ func TestApplyDeployment(t *testing.T) {
 	toDNS := nodeDNSFields{NodeDNS: new("dp.test:9090")}
 	str := func(s string) *string { return &s }
 	for _, tt := range []struct {
-		name         string
-		typ, source  string
-		nodes        bool
-		req          UpdateInstanceRequest
-		status       int
-		wantType     string
-		wantSource   string
-		drop, dropAd bool
+		name        string
+		typ, source string
+		nodes       bool
+		req         UpdateInstanceRequest
+		status      int
+		wantType    string
+		wantSource  string
+		drop        bool
 	}{
-		{"neither given", std, "", true, UpdateInstanceRequest{}, 0, std, "", false, false},
-		{"an old client saves a gateway", std, "", false, UpdateInstanceRequest{Type: str(std)}, 0, std, none, false, false},
-		{"an old client saves a standard cluster", std, "", true, UpdateInstanceRequest{Type: str(std)}, 0, std, static, false, false},
-		{"an old client saves a decoupled cluster", dec, "", true, UpdateInstanceRequest{Type: str(dec)}, 0, dec, static, false, false},
-		{"a gateway to a cluster", std, none, false, UpdateInstanceRequest{NodeSource: str(static)}, 0, std, static, false, false},
-		{"an empty cluster to a gateway", std, static, false, UpdateInstanceRequest{NodeSource: str(none)}, 0, std, none, false, false},
-		{"a cluster to a gateway", std, static, true, UpdateInstanceRequest{NodeSource: str(none)}, 409, std, static, false, false},
-		{"a cluster to a gateway, confirmed", std, static, true, UpdateInstanceRequest{NodeSource: str(none), DropStaticNodes: true}, 0, std, none, true, false},
-		{"a gateway to decoupled", std, none, false, UpdateInstanceRequest{Type: str(dec)}, 0, dec, static, false, true},
-		{"a standard cluster to decoupled", std, static, true, UpdateInstanceRequest{Type: str(dec), NodeSource: str(static)}, 0, dec, static, false, true},
-		{"decoupled to a gateway", dec, static, false, UpdateInstanceRequest{Type: str(std)}, 0, std, none, false, false},
-		{"decoupled to a standard cluster", dec, static, false, UpdateInstanceRequest{Type: str(std), NodeSource: str(static)}, 0, std, static, false, false},
-		{"decoupled with nodes to a standard cluster", dec, static, true, UpdateInstanceRequest{Type: str(std), NodeSource: str(static)}, 409, dec, static, false, false},
-		{"decoupled with nodes to a gateway, confirmed", dec, static, true, UpdateInstanceRequest{Type: str(std), NodeSource: str(none), DropStaticNodes: true}, 409, dec, static, false, false},
-		{"decoupled without a source", dec, static, false, UpdateInstanceRequest{NodeSource: str(none)}, 400, dec, static, false, false},
-		{"an unknown type", std, none, false, UpdateInstanceRequest{Type: str("x")}, 400, std, none, false, false},
-		{"an unknown source", std, none, false, UpdateInstanceRequest{NodeSource: str("x")}, 400, std, none, false, false},
-		{"a gateway to DNS", std, none, false, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS}, 0, std, dns, false, false},
-		{"a cluster to DNS", std, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS}, 409, std, static, false, false},
-		{"a cluster to DNS, confirmed", std, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS, DropStaticNodes: true}, 0, std, dns, true, false},
-		{"decoupled to DNS", dec, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS}, 409, dec, static, false, false},
-		{"decoupled to DNS, confirmed", dec, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS, DropStaticNodes: true}, 0, dec, dns, true, false},
-		{"decoupled by DNS to a standard cluster", dec, dns, false, UpdateInstanceRequest{Type: str(std), nodeDNSFields: toDNS}, 0, std, dns, false, false},
-		{"a standard cluster by DNS to decoupled", std, dns, false, UpdateInstanceRequest{Type: str(dec), nodeDNSFields: toDNS}, 0, dec, dns, false, true},
-		{"DNS to nodes by hand", dec, dns, false, UpdateInstanceRequest{NodeSource: str(static)}, 0, dec, static, false, false},
-		{"DNS to a gateway", std, dns, false, UpdateInstanceRequest{NodeSource: str(none)}, 0, std, none, false, false},
+		{"neither given", std, "", true, UpdateInstanceRequest{}, 0, std, "", false},
+		{"an old client saves a gateway", std, "", false, UpdateInstanceRequest{Type: str(std)}, 0, std, none, false},
+		{"an old client saves a standard cluster", std, "", true, UpdateInstanceRequest{Type: str(std)}, 0, std, static, false},
+		{"an old client saves a decoupled cluster", dec, "", true, UpdateInstanceRequest{Type: str(dec)}, 0, dec, static, false},
+		{"a gateway to a cluster", std, none, false, UpdateInstanceRequest{NodeSource: str(static)}, 0, std, static, false},
+		{"an empty cluster to a gateway", std, static, false, UpdateInstanceRequest{NodeSource: str(none)}, 0, std, none, false},
+		{"a cluster to a gateway", std, static, true, UpdateInstanceRequest{NodeSource: str(none)}, 409, std, static, false},
+		{"a cluster to a gateway, confirmed", std, static, true, UpdateInstanceRequest{NodeSource: str(none), DropStaticNodes: true}, 0, std, none, true},
+		{"a gateway to decoupled", std, none, false, UpdateInstanceRequest{Type: str(dec)}, 0, dec, static, false},
+		{"a standard cluster to decoupled", std, static, true, UpdateInstanceRequest{Type: str(dec), NodeSource: str(static)}, 0, dec, static, false},
+		{"decoupled to a gateway", dec, static, false, UpdateInstanceRequest{Type: str(std)}, 0, std, none, false},
+		{"decoupled to a standard cluster", dec, static, false, UpdateInstanceRequest{Type: str(std), NodeSource: str(static)}, 0, std, static, false},
+		{"decoupled with nodes to a standard cluster", dec, static, true, UpdateInstanceRequest{Type: str(std), NodeSource: str(static)}, 409, dec, static, false},
+		{"decoupled with nodes to a gateway, confirmed", dec, static, true, UpdateInstanceRequest{Type: str(std), NodeSource: str(none), DropStaticNodes: true}, 409, dec, static, false},
+		{"decoupled without a source", dec, static, false, UpdateInstanceRequest{NodeSource: str(none)}, 400, dec, static, false},
+		{"an unknown type", std, none, false, UpdateInstanceRequest{Type: str("x")}, 400, std, none, false},
+		{"an unknown source", std, none, false, UpdateInstanceRequest{NodeSource: str("x")}, 400, std, none, false},
+		{"a gateway to DNS", std, none, false, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS}, 0, std, dns, false},
+		{"a cluster to DNS", std, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS}, 409, std, static, false},
+		{"a cluster to DNS, confirmed", std, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS, DropStaticNodes: true}, 0, std, dns, true},
+		{"decoupled to DNS", dec, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS}, 409, dec, static, false},
+		{"decoupled to DNS, confirmed", dec, static, true, UpdateInstanceRequest{NodeSource: str(dns), nodeDNSFields: toDNS, DropStaticNodes: true}, 0, dec, dns, true},
+		{"decoupled by DNS to a standard cluster", dec, dns, false, UpdateInstanceRequest{Type: str(std), nodeDNSFields: toDNS}, 0, std, dns, false},
+		{"a standard cluster by DNS to decoupled", std, dns, false, UpdateInstanceRequest{Type: str(dec), nodeDNSFields: toDNS}, 0, dec, dns, false},
+		{"DNS to nodes by hand", dec, dns, false, UpdateInstanceRequest{NodeSource: str(static)}, 0, dec, static, false},
+		{"DNS to a gateway", std, dns, false, UpdateInstanceRequest{NodeSource: str(none)}, 0, std, none, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			store := newFakeInstanceStore()
@@ -167,12 +171,12 @@ func TestApplyDeployment(t *testing.T) {
 			c, _ := gin.CreateTestContext(rec)
 			c.Request = httptest.NewRequest(http.MethodPut, "/", nil)
 
-			drop, dropAd, ok := h.applyDeployment(c, instance, &tt.req)
+			drop, ok := h.applyDeployment(c, instance, &tt.req)
 			if ok != (tt.status == 0) || (!ok && rec.Code != tt.status) {
 				t.Fatalf("ok %v, answered %d %s", ok, rec.Code, rec.Body)
 			}
-			if instance.Type != tt.wantType || instance.NodeSource != tt.wantSource || drop != tt.drop || dropAd != tt.dropAd {
-				t.Errorf("got %s/%s, drop nodes %v, Admin APIs %v", instance.Type, instance.NodeSource, drop, dropAd)
+			if instance.Type != tt.wantType || instance.NodeSource != tt.wantSource || drop != tt.drop {
+				t.Errorf("got %s/%s, drop nodes %v", instance.Type, instance.NodeSource, drop)
 			}
 		})
 	}

@@ -66,6 +66,9 @@ type NodeStore interface {
 	// UpdateJSON writes what update makes of a key's current value, which
 	// nothing wrote in between (EtcdClient.UpdateJSON).
 	UpdateJSON(ctx context.Context, key string, update func(current []byte) (interface{}, error)) error
+	// WriteAll puts and deletes in one transaction: all of it, or none
+	// (EtcdClient.WriteAll).
+	WriteAll(ctx context.Context, put map[string]interface{}, del ...string) error
 	List(ctx context.Context, prefix string) (map[string][]byte, error)
 	Delete(ctx context.Context, key string) error
 	DeletePrefix(ctx context.Context, prefix string) error
@@ -273,6 +276,26 @@ func (s *NodeService) releaseIndex(ctx context.Context, instanceID, kind, value,
 	return s.store.Delete(ctx, nodeIndexKey(instanceID, kind, value))
 }
 
+// indexSlot is one uniqueness slot: a node's name, or its Control API address.
+type indexSlot struct{ kind, value string }
+
+// heldSlots gives the keys of those of these slots that nodeID holds, the only
+// ones it gives up: another node's is never freed, as in releaseIndex.
+func (s *NodeService) heldSlots(ctx context.Context, instanceID, nodeID string, slots ...indexSlot) ([]string, error) {
+	var keys []string
+	for _, slot := range slots {
+		key := nodeIndexKey(instanceID, slot.kind, slot.value)
+		var holder string
+		if err := s.store.GetJSON(ctx, key, &holder); err != nil {
+			return nil, err
+		}
+		if holder == nodeID {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
+}
+
 // CreateNode creates a new node
 func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *models.Node) error {
 	// One node written at a time, as for an edit: two creates that both
@@ -367,9 +390,11 @@ func (s *NodeService) CreateNode(ctx context.Context, instanceID string, node *m
 		return fmt.Errorf("failed to create node: %w", err)
 	}
 
-	// 6. Counted again once written: the lock above is this dashboard's, and
-	// another of the same deployment may have added a node meanwhile. Both
-	// then give theirs up, and none goes over the limit.
+	// 6. Counted again once written. Within this backend the lock above is
+	// enough: this is for a second backend on the same etcd, which the
+	// deployment does not run (one replica, deploy/kubernetes) and node
+	// supervision is not built for: its other writes are guarded within one
+	// backend only.
 	stored, err := s.StoredNodes(ctx, instanceID)
 	if err != nil || len(stored) > s.cfg.Node.MaxPerInstance {
 		undo()
@@ -532,7 +557,7 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	// poller may have written since the caller read it. A new address is as
 	// the caller found it.
 	if node.AdminAPIURL == stored.AdminAPIURL {
-		node.VerifiedAdminAPIURL = stored.VerifiedAdminAPIURL
+		node.VerifiedAdminAPIURL, node.VerifiedAgainst = stored.VerifiedAdminAPIURL, stored.VerifiedAgainst
 		if node.Enabled && !stored.Enabled {
 			forgetVerification(node)
 		}
@@ -554,14 +579,22 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 	node.UpdatedAt = models.NullTime(time.Now())
 	node.InstanceID = instanceID
 
-	if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
+	// The record, and the giving up of the name and address it no longer has,
+	// in one transaction. Given up after it, a slot whose release failed stayed
+	// this node's, and nobody's once the node was deleted: that name or address
+	// was refused to every node for good.
+	var old []indexSlot
+	for _, i := range claimed {
+		old = append(old, indexSlot{slots[i].kind, slots[i].old})
+	}
+	released, err := s.heldSlots(ctx, instanceID, node.ID, old...)
+	if err != nil {
 		giveBack()
 		return fmt.Errorf("failed to update node: %w", err)
 	}
-	// The record no longer has them. Not given up is not an error the caller
-	// can act on: the edit is saved.
-	for _, i := range claimed {
-		_ = s.releaseIndex(ctx, instanceID, slots[i].kind, slots[i].old, node.ID)
+	if err := s.store.WriteAll(ctx, map[string]interface{}{nodeKey(instanceID, node.ID): node}, released...); err != nil {
+		giveBack()
+		return fmt.Errorf("failed to update node: %w", err)
 	}
 	if node.AdminKey != "" {
 		// Saving the same edit again makes up for a failure here.
@@ -575,40 +608,47 @@ func (s *NodeService) UpdateNode(ctx context.Context, instanceID string, node *m
 // forgetVerification has the Admin API of a server enabled again compared with
 // its cluster's before it is used: disabled, it was not read, and it may have
 // been given another etcd since. The next sync does (clusters spec §4.2).
-func forgetVerification(node *models.Node) { node.VerifiedAdminAPIURL = "" }
+func forgetVerification(node *models.Node) { node.VerifiedAdminAPIURL, node.VerifiedAgainst = "", "" }
 
 // SetAdminAPIVerified records whether a server's Admin API was found to hold
-// its cluster's configuration. It does nothing when the server was deleted, or
-// given another address, since adminURL was looked at.
-func (s *NodeService) SetAdminAPIVerified(ctx context.Context, instanceID, nodeID, adminURL string, verified bool) error {
+// the configuration of its cluster, instance as it was when they were compared.
+// It does nothing when the server was deleted, or given another address, since
+// adminURL was looked at.
+func (s *NodeService) SetAdminAPIVerified(ctx context.Context, instance *models.Instance, nodeID, adminURL string, verified bool) error {
 	s.records.Lock()
 	defer s.records.Unlock()
 
-	node, err := s.storedNode(ctx, instanceID, nodeID)
+	node, err := s.storedNode(ctx, instance.ID, nodeID)
 	if errors.Is(err, ErrNodeNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if node.AdminAPIURL != adminURL || node.AdminAPIVerified() == verified {
+	if node.AdminAPIURL != adminURL {
 		return nil
 	}
-	node.VerifiedAdminAPIURL = ""
-	if verified {
-		node.VerifiedAdminAPIURL = adminURL
+	before := *node
+	VerifyAdminAPI(instance, node, verified)
+	if node.VerifiedAdminAPIURL == before.VerifiedAdminAPIURL && node.VerifiedAgainst == before.VerifiedAgainst {
+		return nil
 	}
-	return s.store.PutJSON(ctx, nodeKey(instanceID, nodeID), node)
+	return s.store.PutJSON(ctx, nodeKey(instance.ID, nodeID), node)
 }
 
-// ForgetVerifiedAdminAPIs has an instance's servers verified again before the
-// dashboard configures it through one: what they were compared to, its own
-// Admin API, changed. With dropAdminAPIs they lose their address too, as the
-// data planes of an instance made decoupled, which have none, and the key of it.
-func (s *NodeService) ForgetVerifiedAdminAPIs(ctx context.Context, instanceID string, dropAdminAPIs bool) error {
+// DropAdminAPIs takes the Admin API, and the key of it, from the nodes of a
+// decoupled instance: its data planes have none. A node with none is not
+// written: made at each update of such an instance, this writes only what a
+// failure left.
+func (s *NodeService) DropAdminAPIs(ctx context.Context, instanceID string) error {
 	s.records.Lock()
 	defer s.records.Unlock()
 
+	// Once begun, it goes on to the last node even when the caller leaves: the
+	// instance is saved, and a stop at the first left the others their Admin
+	// API, with its key.
+	ctx, cancel := writeContext(ctx)
+	defer cancel()
 	nodes, err := s.StoredNodes(ctx, instanceID)
 	if err != nil {
 		return err
@@ -617,10 +657,8 @@ func (s *NodeService) ForgetVerifiedAdminAPIs(ctx context.Context, instanceID st
 		if node.AdminAPIURL == "" {
 			continue
 		}
-		node.VerifiedAdminAPIURL = ""
-		if dropAdminAPIs {
-			node.AdminAPIURL, node.AdminKey = "", ""
-		}
+		node.AdminAPIURL, node.AdminKey = "", ""
+		forgetVerification(node)
 		if err := s.store.PutJSON(ctx, nodeKey(instanceID, node.ID), node); err != nil {
 			return err
 		}
@@ -733,15 +771,17 @@ func (s *NodeService) DeleteNode(ctx context.Context, instanceID, nodeID string)
 
 	ctx, cancel := writeContext(ctx)
 	defer cancel()
-	if err := s.store.Delete(ctx, nodeKey(instanceID, nodeID)); err != nil {
+	// The record and the slots of its name and address go in one transaction,
+	// and a delete that fails leaves the node, to be deleted again. Given up
+	// after the record, a slot whose release failed was held by a node that
+	// was gone: its name and address were refused to every node for good.
+	slots, err := s.heldSlots(ctx, instanceID, nodeID,
+		indexSlot{"name", strings.ToLower(strings.TrimSpace(node.Name))},
+		indexSlot{"url", NormalizeAdminAPIURL(node.ControlAPIURL)})
+	if err != nil {
 		return err
 	}
-
-	// Free the uniqueness slots this node held.
-	_ = s.releaseIndex(ctx, instanceID, "name", strings.ToLower(strings.TrimSpace(node.Name)), nodeID)
-	_ = s.releaseIndex(ctx, instanceID, "url", NormalizeAdminAPIURL(node.ControlAPIURL), nodeID)
-
-	return nil
+	return s.store.WriteAll(ctx, nil, append([]string{nodeKey(instanceID, nodeID)}, slots...)...)
 }
 
 // CascadeDeleteNodes deletes all nodes for an instance — the uniqueness index
@@ -750,6 +790,10 @@ func (s *NodeService) CascadeDeleteNodes(ctx context.Context, instanceID string)
 	// Not while a node's record is read to be written again: it would be back.
 	s.records.Lock()
 	defer s.records.Unlock()
+	// Made even when the caller leaves: the instance is saved or deleted
+	// already, and does not have these nodes any more.
+	ctx, cancel := writeContext(ctx)
+	defer cancel()
 	return s.store.DeletePrefix(ctx, models.KeyPrefixNodes+instanceID+"/")
 }
 

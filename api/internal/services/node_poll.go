@@ -437,7 +437,7 @@ func (p *NodePoller) probeAdminAPI(ctx context.Context, instance *models.Instanc
 		state = p.admin.check(ctx, instance, node)
 	}
 	if state == models.AdminAPIStateUp {
-		state = p.usableState(instance, node, node.AdminAPIVerified())
+		state = p.usableState(instance, node, AdminAPIVerified(instance, node))
 	}
 	p.cache.Update(instance.ID, node.ID, func(status *models.NodeStatusCache) {
 		status.AdminAPIState = state
@@ -463,7 +463,8 @@ func (p *NodePoller) verifyAdminAPI(ctx context.Context, instance *models.Instan
 		return
 	}
 	key := instance.ID + "/" + node.ID
-	verified := node.AdminAPIVerified()
+	was := AdminAPIVerified(instance, node)
+	verified := was
 	switch p.admin.compareOnce(ctx, instance, node, own) {
 	case ConfigUnknown:
 		return
@@ -480,11 +481,13 @@ func (p *NodePoller) verifyAdminAPI(ctx context.Context, instance *models.Instan
 			verified = false
 		}
 	}
-	if verified != node.AdminAPIVerified() {
-		if !verified {
+	// A mark left by another Admin API of the cluster goes too: the cluster may
+	// be given that one back.
+	if verified != was || (!verified && node.VerifiedAdminAPIURL != "") {
+		if was {
 			log.Printf("[poller] %s: the Admin API of node %s no longer has the cluster's configuration, and is not used any more", instance.ID, node.Name)
 		}
-		if err := p.nodes.SetAdminAPIVerified(ctx, instance.ID, node.ID, node.AdminAPIURL, verified); err != nil {
+		if err := p.nodes.SetAdminAPIVerified(ctx, instance, node.ID, node.AdminAPIURL, verified); err != nil {
 			log.Printf("[poller] %s: could not record whether the Admin API of node %s is verified: %v", instance.ID, node.Name, err)
 			return
 		}

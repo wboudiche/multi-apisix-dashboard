@@ -229,7 +229,8 @@ func (h *NodeHandler) refusesAdminKey(c *gin.Context, instance *models.Instance,
 // configured through it (clusters spec §4.2, §4.4). It answers the refusal,
 // and reports whether there was one.
 func (h *NodeHandler) refusesAdminAPI(c *gin.Context, instance *models.Instance, node *models.Node, adminURL string) bool {
-	node.AdminAPIURL, node.VerifiedAdminAPIURL = adminURL, ""
+	node.AdminAPIURL = adminURL
+	services.VerifyAdminAPI(instance, node, false)
 	if adminURL == "" {
 		return false
 	}
@@ -256,7 +257,7 @@ func (h *NodeHandler) refusesAdminAPI(c *gin.Context, instance *models.Instance,
 		})
 		return true
 	case services.ConfigSame:
-		node.VerifiedAdminAPIURL = adminURL
+		services.VerifyAdminAPI(instance, node, true)
 	}
 	return false
 }

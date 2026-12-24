@@ -295,6 +295,7 @@ L'essai se fera sur un Kubernetes local, après accord et contrôle de la mémoi
 |---|---|
 | `admin_api_url` | Facultatif pour l'API, exigé par le formulaire ; cluster standard avec serveurs à la main seulement |
 | `verified_admin_api_url` | Écrit par le dashboard seul. Le serveur est vérifié quand il est égal à `admin_api_url` : changer l'adresse annule donc la vérification |
+| `verified_against` | Écrit par le dashboard seul : l'Admin API du cluster avec laquelle le serveur a été comparé. Changer celle du cluster annule donc la vérification de tous ses serveurs |
 
 L'état de l'Admin API (`up`, `down`, `key_refused`, `not_verified`, `different`, `not_configured`) reste en mémoire, avec le reste de l'état du nœud.
 

@@ -565,7 +565,7 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 	if req.IsActive != nil {
 		instance.IsActive = *req.IsActive
 	}
-	dropNodes, dropAdminAPIs, ok := h.applyDeployment(c, instance, &req)
+	dropNodes, ok := h.applyDeployment(c, instance, &req)
 	if !ok {
 		return
 	}
@@ -604,7 +604,7 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 		return
 	}
 
-	if err := h.settleNodes(c.Request.Context(), instanceID, dropNodes, dropAdminAPIs, urlChanged); err != nil {
+	if err := h.settleNodes(c.Request.Context(), instanceID, dropNodes, instance.IsControlPlaneOnly()); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Instance saved, but not its nodes: " + err.Error()})
 		return
 	}
@@ -662,12 +662,11 @@ func (h *InstanceHandler) refusesAdminAPI(c *gin.Context, instance *models.Insta
 }
 
 // applyDeployment writes an update's type and node source onto an instance
-// (clusters spec §3.3), and says what is to be done of its nodes once it is
-// saved: deleted, or left without an Admin API. Not ok: the refusal was
-// answered.
-func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Instance, req *UpdateInstanceRequest) (dropNodes, dropAdminAPIs, ok bool) {
+// (clusters spec §3.3), and says whether its nodes are to be deleted once it
+// is saved. Not ok: the refusal was answered.
+func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Instance, req *UpdateInstanceRequest) (dropNodes, ok bool) {
 	if req.Type == nil && req.NodeSource == nil && req.nodeDNSFields == (nodeDNSFields{}) {
-		return false, false, true
+		return false, true
 	}
 	wasDecoupled := instance.IsControlPlaneOnly()
 	instanceType := instance.DeploymentType()
@@ -676,13 +675,13 @@ func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Insta
 	}
 	if instanceType != models.InstanceTypeStandard && instanceType != models.InstanceTypeDecoupled {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "type must be standard or decoupled"})
-		return false, false, false
+		return false, false
 	}
 
 	nodes, err := h.nodeService.StoredNodes(c.Request.Context(), instance.ID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return false, false, false
+		return false, false
 	}
 	hasNodes := len(nodes) > 0
 
@@ -696,7 +695,7 @@ func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Insta
 	source, err := nodeSourceFor(instanceType, asked)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return false, false, false
+		return false, false
 	}
 
 	becomesStandard := wasDecoupled && instanceType == models.InstanceTypeStandard
@@ -707,25 +706,30 @@ func (h *InstanceHandler) applyDeployment(c *gin.Context, instance *models.Insta
 			"error": "instance still has nodes attached; remove them first",
 			"code":  instanceHasNodesCode,
 		})
-		return false, false, false
+		return false, false
 	}
 
 	instance.Type, instance.NodeSource = instanceType, source
 	if err := req.nodeDNSFields.applyTo(instance); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return false, false, false
+		return false, false
 	}
-	return leavesNodes, !wasDecoupled && instance.IsControlPlaneOnly(), true
+	return leavesNodes, true
 }
 
-// settleNodes does what a saved instance asks of its nodes. Those of an
-// instance given another Admin API were verified against the last one.
-func (h *InstanceHandler) settleNodes(ctx context.Context, instanceID string, drop, dropAdminAPIs, urlChanged bool) error {
+// settleNodes does what a saved instance asks of its nodes: those entered by
+// hand go when it leaves them, and those of a decoupled instance have no Admin
+// API. The same request made again finishes what a failure left: the nodes to
+// drop are still there, and a decoupled instance's are read at each of its
+// updates, not only at the one that made it so, which the next one cannot tell.
+// Another Admin API asks nothing here: a server says which one it was verified
+// against (services.AdminAPIVerified).
+func (h *InstanceHandler) settleNodes(ctx context.Context, instanceID string, drop, decoupled bool) error {
 	switch {
 	case drop:
 		return h.nodeService.CascadeDeleteNodes(ctx, instanceID)
-	case dropAdminAPIs || urlChanged:
-		return h.nodeService.ForgetVerifiedAdminAPIs(ctx, instanceID, dropAdminAPIs)
+	case decoupled:
+		return h.nodeService.DropAdminAPIs(ctx, instanceID)
 	}
 	return nil
 }

@@ -250,8 +250,8 @@ func dnsScheme(instance *models.Instance) string {
 
 // names gives each address the name of its node, which is also its id: the
 // same as long as the address is, and which does not give it away (clusters
-// spec §5.4). Made from the secret of the tokens, so that the dashboards of
-// one deployment agree.
+// spec §5.4). Made from the secret of the tokens, so that a node keeps its
+// name when the backend restarts.
 func (d *DNSNodes) names(instanceID string, addresses []netip.Addr) []string {
 	digests := make([]string, len(addresses))
 	for i, address := range addresses {

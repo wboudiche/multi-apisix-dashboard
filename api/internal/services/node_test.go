@@ -96,6 +96,28 @@ func (m *memStore) UpdateJSON(_ context.Context, key string, update func(current
 	return nil
 }
 
+// WriteAll writes under the store's lock, every value marshalled first: all
+// of it or none, as in a transaction.
+func (m *memStore) WriteAll(_ context.Context, put map[string]interface{}, del ...string) error {
+	data := make(map[string][]byte, len(put))
+	for key, value := range put {
+		b, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		data[key] = b
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key, b := range data {
+		m.data[key] = b
+	}
+	for _, key := range del {
+		delete(m.data, key)
+	}
+	return nil
+}
+
 func (m *memStore) List(_ context.Context, prefix string) (map[string][]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -438,11 +460,11 @@ func TestCreateNode_ConcurrentLimit(t *testing.T) {
 	}
 }
 
-// TestCreateNode_LimitReachedByAnotherDashboard: a node another dashboard of
-// the same deployment added while this one was creating its own, which the
+// TestCreateNode_LimitReachedByAnotherBackend: a node a second backend on the
+// same etcd added while this one was creating its own, which the
 // lock of this one does not see, takes the last place: this one gives its
 // node up, and leaves nothing of it.
-func TestCreateNode_LimitReachedByAnotherDashboard(t *testing.T) {
+func TestCreateNode_LimitReachedByAnotherBackend(t *testing.T) {
 	svc, store, instanceID := newNodeTestService(t, models.InstanceTypeDecoupled, 2)
 	ctx := context.Background()
 	if err := svc.CreateNode(ctx, instanceID, nodeCreateInput("DP1", "http://dp1:9090")); err != nil {
@@ -725,6 +747,14 @@ func (f *failingNodePut) PutJSON(ctx context.Context, key string, value interfac
 	return f.memStore.PutJSON(ctx, key, value)
 }
 
+// WriteAll cannot write it either: a transaction that holds it is not made.
+func (f *failingNodePut) WriteAll(ctx context.Context, put map[string]interface{}, del ...string) error {
+	if _, ok := put[f.key]; ok {
+		return errors.New("etcd is not answering")
+	}
+	return f.memStore.WriteAll(ctx, put, del...)
+}
+
 // TestUpdateNode_FailedWriteKeepsItsSlots: an edit whose record could not be
 // written gives back the name and address it claimed, and keeps the old ones.
 func TestUpdateNode_FailedWriteKeepsItsSlots(t *testing.T) {
@@ -982,11 +1012,38 @@ func (h *hookedStore) PutJSON(ctx context.Context, key string, value interface{}
 	return h.memStore.PutJSON(ctx, key, value)
 }
 
+// WriteAll is a write of the record when it puts one, as PutJSON is.
+func (h *hookedStore) WriteAll(ctx context.Context, put map[string]interface{}, del ...string) error {
+	for key := range put {
+		if isNodeRecord(key) {
+			once(&h.beforePut)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return h.memStore.WriteAll(ctx, put, del...)
+}
+
 func (h *hookedStore) Delete(ctx context.Context, key string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return h.memStore.Delete(ctx, key)
+}
+
+func (h *hookedStore) List(ctx context.Context, prefix string) (map[string][]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return h.memStore.List(ctx, prefix)
+}
+
+func (h *hookedStore) DeletePrefix(ctx context.Context, prefix string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return h.memStore.DeletePrefix(ctx, prefix)
 }
 
 // TestNodeWrites_OutliveTheCaller: a browser closed while a node is created,
@@ -1017,6 +1074,50 @@ func TestNodeWrites_OutliveTheCaller(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 
+	for key := range mem.data {
+		if strings.HasPrefix(key, models.KeyPrefixNodes) {
+			t.Errorf("%s was left behind", key)
+		}
+	}
+}
+
+// TestSettleWrites_OutliveTheCaller: what a saved instance asks of its nodes
+// is made whole when the caller leaves. Stopped at the first node, the others
+// kept an Admin API, and its key, that a decoupled instance's do not have.
+func TestSettleWrites_OutliveTheCaller(t *testing.T) {
+	svc, mem, instanceID := newNodeTestService(t, models.InstanceTypeStandard, 50)
+	store := &hookedStore{memStore: mem}
+	svc.store = store
+	for _, id := range []string{"gw1", "gw2"} {
+		admin := "http://" + id + ":9180"
+		if err := mem.PutJSON(context.Background(), nodeKey(instanceID, id), models.Node{
+			ID: id, InstanceID: instanceID, Name: id, Enabled: true, ControlAPIURL: "http://" + id + ":9090",
+			AdminAPIURL: admin, AdminKey: "k-" + id,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ctx, leave := context.WithCancel(context.Background())
+	store.beforePut = leave
+	if err := svc.DropAdminAPIs(ctx, instanceID); err != nil {
+		t.Fatalf("Admin APIs of an instance made decoupled: %v", err)
+	}
+	nodes, err := svc.StoredNodes(context.Background(), instanceID)
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("nodes: %v, %v", nodes, err)
+	}
+	for _, node := range nodes {
+		if node.AdminAPIURL != "" || node.AdminKey != "" {
+			t.Errorf("%s still has its Admin API, or its key", node.Name)
+		}
+	}
+
+	ctx, leave = context.WithCancel(context.Background())
+	leave()
+	if err := svc.CascadeDeleteNodes(ctx, instanceID); err != nil {
+		t.Fatalf("nodes of a static cluster dropped: %v", err)
+	}
 	for key := range mem.data {
 		if strings.HasPrefix(key, models.KeyPrefixNodes) {
 			t.Errorf("%s was left behind", key)
@@ -1068,7 +1169,7 @@ func TestCascadeDeleteNodes_WaitsForAWrite(t *testing.T) {
 		// Time for it to go through, if nothing held it.
 		time.Sleep(50 * time.Millisecond)
 	}
-	if err := svc.SetAdminAPIVerified(ctx, instanceID, node.ID, node.AdminAPIURL, true); err != nil {
+	if err := svc.SetAdminAPIVerified(ctx, &models.Instance{ID: instanceID, AdminAPIURL: "http://gw1:9180"}, node.ID, node.AdminAPIURL, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-deleted; err != nil {

@@ -881,8 +881,11 @@ type Node struct {
 	// It is stored, and never sent to a browser: see WithoutSecrets.
 	AdminKey string `json:"admin_key,omitempty"`
 	// VerifiedAdminAPIURL is the AdminAPIURL found to hold the cluster's
-	// configuration, written by the dashboard alone; see AdminAPIVerified.
+	// configuration, and VerifiedAgainst the cluster's Admin API it was
+	// compared with: both written by the dashboard alone, by
+	// services.VerifyAdminAPI, and read by services.AdminAPIVerified.
 	VerifiedAdminAPIURL string    `json:"verified_admin_api_url,omitempty"`
+	VerifiedAgainst     string    `json:"verified_against,omitempty"`
 	Tags                []string  `json:"tags"`
 	Enabled             bool      `json:"enabled"` // spec v3.0 §4: disabled nodes are not probed nor counted
 	DisabledAt          *NullTime `json:"disabled_at"`
@@ -898,12 +901,6 @@ type Node struct {
 func (n Node) WithoutSecrets() Node {
 	n.AdminKey = ""
 	return n
-}
-
-// AdminAPIVerified says the cluster may be configured through this server: it
-// was seen holding the cluster's configuration, at the address it has now.
-func (n *Node) AdminAPIVerified() bool {
-	return n.AdminAPIURL != "" && n.VerifiedAdminAPIURL == n.AdminAPIURL
 }
 
 // AdminAPIState is how the Admin API of a server of a standard cluster is
