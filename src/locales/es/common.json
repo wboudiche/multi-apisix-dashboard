@@ -1800,6 +1800,7 @@
     "instance": {
       "clusterSummary": "{{active}}/{{total}} nodos · {{disabled}} deshabilitados",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} nodos",
+      "clusterSummaryAllDisabled": "{{disabled}} deshabilitados",
       "manageNodes": "Gestionar nodos",
       "disabledReminder": "Un nodo lleva mucho tiempo desactivado: compruebe que no se haya olvidado tras un mantenimiento."
     },

@@ -151,6 +151,47 @@ describe('RouteTestResults', () => {
     expect(cells[3].textContent).toBe('—');
   });
 
+  // As the backend sends a request that got no answer: omitempty leaves its
+  // status out, and a duration of 0.
+  const noAnswer: RouteTestResultItem = {
+    target: 'node',
+    node_id: 'node-2',
+    node_name: 'Node 2',
+    error: 'request failed: connect: connection refused',
+    error_code: 'unreachable',
+  };
+
+  it('a node that got no answer shows no status, and is no divergence', () => {
+    const { container } = render(<RouteTestResults results={[mockResults[0], noAnswer]} />);
+    // One failed node among 200s raised the alert.
+    expect(screen.queryByTestId('divergence-alert')).toBeNull();
+    const cells = container.querySelectorAll('tbody tr')[1].querySelectorAll('td');
+    // A dash, not an empty red badge, and the error beside it.
+    expect(cells[2].querySelector('[data-color]')).toBeNull();
+    expect(cells[2].textContent).toBe('—');
+    expect(cells[5].textContent).toBe('request failed: connect: connection refused');
+  });
+
+  it('gives a duration to what took one, and 0 ms to an answer the backend left without', () => {
+    const { container } = render(
+      <RouteTestResults
+        results={[
+          { ...noAnswer, duration_ms: 10000 },
+          noAnswer,
+          { ...mockResults[0], duration_ms: undefined },
+        ]}
+      />
+    );
+    const durations = [...container.querySelectorAll('tbody tr')].map(
+      (tr) => tr.querySelectorAll('td')[3].textContent
+    );
+    expect(durations).toEqual([
+      'form.routeTest.results.duration',
+      '—',
+      'form.routeTest.results.duration',
+    ]);
+  });
+
   it('says in words what was tested, not the code it came as', () => {
     for (const [target, key] of [
       ['instance', 'form.routeTest.targetSelector.instanceGateway'],

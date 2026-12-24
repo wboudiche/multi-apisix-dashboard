@@ -63,6 +63,16 @@ import IconRoute from '~icons/material-symbols/route-outline';
 import IconService from '~icons/material-symbols/settings-suggest-outline';
 import IconWarning from '~icons/material-symbols/warning-outline';
 
+/** A cluster with enabled nodes: the cluster column shows its state. */
+const hasClusterState = (
+  inst: InstanceHealth
+): inst is InstanceHealth & Required<Pick<InstanceHealth, 'cluster_health'>> =>
+  !!inst.cluster_health && inst.cluster_health !== 'absent';
+
+/** A cluster whose nodes are all disabled: no state, but they still count. */
+const allNodesDisabled = (inst: InstanceHealth) =>
+  inst.cluster_health === 'absent' && (inst.node_disabled_count ?? 0) > 0;
+
 /**
  * Whether a gateway's last refresh left anything to report, and what: in the
  * reader's language, from the code the backend sends rather than a sentence of
@@ -80,11 +90,15 @@ const RefreshBadge: FC<{ health: InstanceHealth }> = ({ health }) => {
   );
 };
 
-/** The Cluster card: a titled panel around the cluster view, empty for an instance with no node. */
+/**
+ * The Cluster card: a titled panel around the cluster view, empty for an
+ * instance with no node. While its cluster is read, and when it could not be,
+ * the card is there for the panel to say so: it showed nothing either way.
+ */
 const ClusterPanelCard: FC<{ instanceId: string }> = ({ instanceId }) => {
   const { t } = useTranslation();
   const { data } = useClusterQuery(instanceId);
-  if (!data || !hasCluster(data)) return null;
+  if (data && !hasCluster(data)) return null;
   return (
     <Paper className="Card-root" p="xl" data-testid="overview-cluster-card">
       <Text fw={600} size="lg" mb="sm">
@@ -346,7 +360,7 @@ const Overview = () => {
                           red would say it was (#286, #330). */}
                       {/* With nodes, this status is the Admin API's: the
                           cluster has its own column (spec v3.1 §6). */}
-                      {inst.cluster_health && inst.cluster_health !== 'absent' && (
+                      {(hasClusterState(inst) || allNodesDisabled(inst)) && (
                         <Text size="xs" c="dimmed" tt="uppercase">
                           {t('overview.adminApi')}
                         </Text>
@@ -381,7 +395,7 @@ const Overview = () => {
                       {/* One line when there is room: the cluster state, then the
                           node count in parentheses, e.g. "Healthy (2/2 nodes · 1
                           disabled)". */}
-                      {inst.cluster_health && inst.cluster_health !== 'absent' ? (
+                      {hasClusterState(inst) ? (
                         <Group gap="xs">
                           <ClusterHealthBadge health={inst.cluster_health} />
                           <Text size="xs" c="dimmed">
@@ -398,6 +412,12 @@ const Overview = () => {
                             )
                           </Text>
                         </Group>
+                      ) : allNodesDisabled(inst) ? (
+                        <Text size="xs" c="dimmed">
+                          {t('nodes.instance.clusterSummaryAllDisabled', {
+                            disabled: inst.node_disabled_count,
+                          })}
+                        </Text>
                       ) : (
                         <Text size="xs" c="dimmed">—</Text>
                       )}

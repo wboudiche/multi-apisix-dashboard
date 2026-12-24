@@ -354,7 +354,7 @@ Single-node tests allow all methods, since the operator explicitly targets one n
 
 When testing across multiple nodes, the `RouteTestResults` component compares HTTP status codes. If nodes return different status codes, an **orange divergence banner** appears at the top of the results table, warning the operator that responses differ and prompting them to review each node's result.
 
-Divergence is detected by status code only, not response body content.
+Divergence is detected by status code only, not response body content. A node that got no answer has no status (the backend leaves an empty field out, a 0 included): its row shows its error and a dash, and it is not compared.
 
 ### Test propagation from the NodeDrawer
 

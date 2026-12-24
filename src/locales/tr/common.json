@@ -1798,6 +1798,7 @@
     "instance": {
       "clusterSummary": "{{active}}/{{total}} düğüm · {{disabled}} devre dışı",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} düğüm",
+      "clusterSummaryAllDisabled": "{{disabled}} devre dışı",
       "manageNodes": "Düğümleri yönet",
       "disabledReminder": "Bir düğüm uzun süredir devre dışı: bir bakımdan sonra unutulmadığını kontrol edin."
     },

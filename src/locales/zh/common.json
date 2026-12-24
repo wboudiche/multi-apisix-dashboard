@@ -1791,6 +1791,7 @@
     "instance": {
       "clusterSummary": "{{active}}/{{total}} 节点 · {{disabled}} 已禁用",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} 节点",
+      "clusterSummaryAllDisabled": "{{disabled}} 已禁用",
       "manageNodes": "管理节点",
       "disabledReminder": "有节点已被禁用很长时间：请确认它没有在维护后被遗忘。"
     },

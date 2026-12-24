@@ -1798,6 +1798,7 @@
     "instance": {
       "clusterSummary": "{{active}}/{{total}} nodes · {{disabled}} disabled",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} nodes",
+      "clusterSummaryAllDisabled": "{{disabled}} disabled",
       "manageNodes": "Manage nodes",
       "disabledReminder": "A node has been disabled for a long time: check that it was not forgotten after maintenance."
     },

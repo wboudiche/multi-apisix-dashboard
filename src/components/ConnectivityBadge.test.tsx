@@ -66,4 +66,53 @@ describe('ConnectivityBadge of a cluster', () => {
     render(cluster({ status: 'Unknown', code: 'not_read' }));
     expect(screen.queryByTestId('admin-api-unreachable')).not.toBeInTheDocument();
   });
+
+  it('counts the healthy nodes of a cluster whose state is not known yet', () => {
+    // The backend says unknown only when no enabled node has a known state:
+    // none is healthy, and the badge read 2/2 where the overview said 0/2.
+    render(cluster({ cluster_health: 'unknown', nodes_active_count: 2, nodes_healthy: 0 }));
+    expect(
+      screen.getByText('nodes.instance.clusterSummaryNoDisabled:{"active":0,"total":2}')
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the count and the reminder of a cluster whose nodes are all disabled', () => {
+    render(
+      cluster({
+        cluster_health: 'absent',
+        nodes_active_count: 0,
+        nodes_healthy: 0,
+        node_disabled_count: 2,
+        nodes: [
+          {
+            id: 'gw1',
+            name: 'gw1',
+            enabled: false,
+            state: 'disabled',
+            control_reachable: false,
+            disabled_at: '2026-12-01T00:00:00Z',
+            disabled_reminder: true,
+          },
+        ],
+      })
+    );
+    expect(screen.getByText('instances.connected')).toBeInTheDocument();
+    expect(
+      screen.getByText('nodes.instance.clusterSummaryAllDisabled:{"disabled":2}')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('instance-disabled-reminder')).toBeInTheDocument();
+  });
+
+  it('shows the Admin API alone for a cluster with no node', () => {
+    render(
+      cluster({
+        cluster_health: 'absent',
+        nodes_active_count: 0,
+        nodes_healthy: 0,
+        node_disabled_count: 0,
+      })
+    );
+    expect(screen.getByText('instances.connected')).toBeInTheDocument();
+    expect(screen.queryByText(/clusterSummaryAllDisabled/)).toBeNull();
+  });
 });

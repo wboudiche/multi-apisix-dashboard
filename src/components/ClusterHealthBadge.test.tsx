@@ -78,6 +78,18 @@ describe('ClusterHealthBadge', () => {
     expect(badge.textContent).toContain('nodes.clusterHealth.healthy');
   });
 
+  // A newer backend may answer a state this screen does not know: the page
+  // stays up and the badge says unknown. It used to throw, and the overview
+  // was replaced by its error page.
+  it('reads a state it does not know as unknown', () => {
+    const { container } = render(
+      <ClusterHealthBadge health={'maintenance' as ClusterHealth} />
+    );
+    const badge = within(container).getByRole('status');
+    expect(badge).toHaveAttribute('aria-label', 'nodes.clusterHealth.unknown');
+    expect(badge.textContent).toContain('nodes.clusterHealth.unknown');
+  });
+
   it('includes text content for all non-absent states', () => {
     const states: ClusterHealth[] = ['unknown', 'critical', 'degraded', 'healthy'];
     

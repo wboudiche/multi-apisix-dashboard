@@ -1798,6 +1798,7 @@
     "instance": {
       "clusterSummary": "{{active}}/{{total}} Knoten · {{disabled}} deaktiviert",
       "clusterSummaryNoDisabled": "{{active}}/{{total}} Knoten",
+      "clusterSummaryAllDisabled": "{{disabled}} deaktiviert",
       "manageNodes": "Knoten verwalten",
       "disabledReminder": "Ein Knoten ist seit langer Zeit deaktiviert: Prüfen Sie, ob er nach einer Wartung vergessen wurde."
     },

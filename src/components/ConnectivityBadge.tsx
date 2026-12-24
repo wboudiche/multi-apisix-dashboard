@@ -83,9 +83,12 @@ export const ConnectivityBadge = ({
       cluster_health === 'healthy' ? t('nodes.clusterHealth.healthy') :
       t('nodes.clusterHealth.unknown');
 
-    const nodeCountText = cluster_health === 'unknown'
-      ? t('nodes.instance.clusterSummaryNoDisabled', { active: activeCount, total: activeCount })
-      : t('nodes.instance.clusterSummaryNoDisabled', { active: healthyCount, total: activeCount });
+    // Healthy among the enabled, in every state: an unknown cluster has none
+    // known healthy, and read "2/2" where the overview said 0/2.
+    const nodeCountText = t('nodes.instance.clusterSummaryNoDisabled', {
+      active: healthyCount,
+      total: activeCount,
+    });
 
     const disabledText = node_disabled_count && node_disabled_count > 0
       ? ` · ${node_disabled_count} ${t('instances.disabled').toLowerCase()}`
@@ -115,11 +118,26 @@ export const ConnectivityBadge = ({
   }
 
   // Standard instances: existing behavior unchanged
-  return (
+  const adminApiBadge = (
     <Tooltip label={reason} disabled={!reason}>
       <Badge color={connected ? 'green' : 'red'} variant="light">
         {connected ? t('instances.connected') : t('instances.unreachable')}
       </Badge>
     </Tooltip>
+  );
+
+  // A cluster whose nodes are all disabled has no state of its own (absent),
+  // but it still has its nodes: their count and their reminder stay, as the
+  // backend sends them.
+  const disabledCount = health.node_disabled_count ?? 0;
+  if (health.cluster_health !== 'absent' || disabledCount === 0) return adminApiBadge;
+  return (
+    <Group gap={6} wrap="nowrap">
+      {adminApiBadge}
+      <Badge color="gray" variant="light">
+        {t('nodes.instance.clusterSummaryAllDisabled', { disabled: disabledCount })}
+      </Badge>
+      <DisabledReminderIcon nodes={health.nodes} />
+    </Group>
   );
 };

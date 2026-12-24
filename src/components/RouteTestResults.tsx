@@ -116,8 +116,11 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
 
   // Detect divergence: different status codes across results
   const hasDivergence = useMemo(() => {
-    // A node that was not tested answered nothing to compare.
-    const statuses = new Set(results.filter((r) => !r.skipped_reason).map((r) => r.status));
+    // A node that was not tested, or got no answer, has no status to compare:
+    // its row says why. One failed node among 200s raised the alert.
+    const statuses = new Set(
+      results.filter((r) => !r.skipped_reason && r.status !== undefined).map((r) => r.status)
+    );
     return statuses.size > 1;
   }, [results]);
 
@@ -155,6 +158,9 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
               </Badge>
             );
             const reason = result.skipped_reason && skipReason(t, result.skipped_reason);
+            // A 0 is left out like an empty field: an answer in under a
+            // millisecond took 0 ms, a request that never left took none.
+            const duration = result.duration_ms ?? (result.status !== undefined ? 0 : undefined);
             return (
             <Table.Tr key={index}>
               <Table.Td>
@@ -176,6 +182,11 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
                   ) : (
                     skipped
                   )
+                ) : result.status === undefined ? (
+                  // No answer: the error says why. A badge here was an empty red one.
+                  <Text size="sm" c="dimmed">
+                    —
+                  </Text>
                 ) : (
                   <Group gap="xs">
                     <Badge color={statusColor(result.status)} size="sm">
@@ -189,9 +200,9 @@ export const RouteTestResults = ({ results, instanceId }: RouteTestResultsProps)
               </Table.Td>
               <Table.Td>
                 <Text size="sm" c="dimmed">
-                  {result.skipped_reason
+                  {result.skipped_reason || duration === undefined
                     ? '—'
-                    : t('form.routeTest.results.duration', { ms: result.duration_ms })}
+                    : t('form.routeTest.results.duration', { ms: duration })}
                 </Text>
               </Table.Td>
               <Table.Td>

@@ -28,11 +28,13 @@ export type RouteTestResultItem = {
   target: 'instance' | 'node' | 'all_nodes';
   node_id?: string;
   node_name?: string;
-  status: number;
-  status_text: string;
-  headers: Record<string, string>;
-  body: string;
-  duration_ms: number;
+  // Each left out when empty, as the backend writes them (omitempty): a request
+  // that got no answer has no status, and one that took 0 ms no duration.
+  status?: number;
+  status_text?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  duration_ms?: number;
   /** The error itself. On a node it quotes its address: the super admin's only. */
   error?: string;
   /** Why there was no answer, for every role. */

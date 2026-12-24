@@ -36,12 +36,12 @@ export const ClusterHealthBadge = ({ health }: Props) => {
     return null;
   }
 
-  const config = {
-    unknown: {
-      color: 'gray',
-      Icon: IconUnknown,
-      label: t('nodes.clusterHealth.unknown'),
-    },
+  const unknown = {
+    color: 'gray',
+    Icon: IconUnknown,
+    label: t('nodes.clusterHealth.unknown'),
+  };
+  const known: Partial<Record<string, typeof unknown>> = {
     critical: {
       color: 'red',
       Icon: IconError,
@@ -57,7 +57,10 @@ export const ClusterHealthBadge = ({ health }: Props) => {
       Icon: IconCheck,
       label: t('nodes.clusterHealth.healthy'),
     },
-  }[health];
+  };
+  // A state this screen does not know, from a newer backend, reads as
+  // unknown: looked up as it was, it threw, and took the whole page down.
+  const config = known[health] ?? unknown;
 
   return (
     <Badge color={config.color} variant="light" aria-label={config.label}>
