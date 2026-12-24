@@ -5,6 +5,7 @@
     {
       "path": "./tsconfig.node.json"
     },
+    { "path": "./tsconfig.test.json" },
     { "path": "./e2e/tsconfig.json" }
   ]
 }

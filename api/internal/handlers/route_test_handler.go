@@ -25,13 +25,16 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/services"
 
 	"github.com/gin-gonic/gin"
 )
@@ -43,25 +46,78 @@ type ownerReader interface {
 	GetOwner(ctx context.Context, instanceID, resourceType, resourceID string) (string, error)
 }
 
+// nodeReader reads nodes for targeted route tests.
+type nodeReader interface {
+	GetNode(ctx context.Context, instanceID, nodeID string) (*models.Node, error)
+	ListNodes(ctx context.Context, instanceID string) ([]*models.Node, error)
+}
+
+// configReader reads configuration values.
+type configReader interface {
+	GetNodePollConcurrency() int
+	GetNodeAllowLoopback() bool
+	GetNodePollTimeout() int
+	GetNodeBlockedCIDRs() []*net.IPNet
+	GetNodeBlockCGNAT() bool
+}
+
 // The refusals this endpoint has of its own, named so the UI can say them in
 // the operator's language rather than showing the sentence below (#311).
 const (
-	routeTestBadPathCode     = "route_test_bad_path"
-	routeTestOtherTeamCode   = "route_test_other_team"
-	routeTestNoSuchRouteCode = "route_test_no_such_route"
-	routeTestNotMatchedCode  = "route_test_path_not_matched"
-	routeTestUnverifiedCode  = "route_test_unverified"
+	routeTestBadPathCode        = "route_test_bad_path"
+	routeTestOtherTeamCode      = "route_test_other_team"
+	routeTestNoSuchRouteCode    = "route_test_no_such_route"
+	routeTestNotMatchedCode     = "route_test_path_not_matched"
+	routeTestHostNotMatchedCode = "route_test_host_not_matched"
+	routeTestUnverifiedCode     = "route_test_unverified"
 )
+
+// httpClientBuilder builds an HTTP client for route testing.
+// Production code uses the real guard; tests inject a mock that allows loopback.
+type httpClientBuilder interface {
+	BuildClient(allowLoopback bool, timeoutSec int) *http.Client
+}
+
+// realClientBuilder wraps the production node guard, with the ranges
+// NODE_BLOCK_CGNAT and NODE_BLOCKED_CIDRS add.
+type realClientBuilder struct {
+	blockCGNAT bool
+	blocked    []*net.IPNet
+}
+
+func (r *realClientBuilder) BuildClient(allowLoopback bool, timeoutSec int) *http.Client {
+	guard := services.NodeGuard{
+		AllowLoopback: allowLoopback,
+		Timeout:       time.Duration(timeoutSec) * time.Second,
+		BlockCGNAT:    r.blockCGNAT,
+		BlockedCIDRs:  r.blocked,
+		// Within the dashboard's ceiling, as the test on the instance's own
+		// gateway is (#330).
+		ProbeSlots: true,
+	}
+	return services.BuildHTTPClient(guard)
+}
 
 type RouteTestHandler struct {
 	ownershipService ownerReader
+	nodeService      nodeReader
+	config           configReader
+	clientBuilder    httpClientBuilder
 }
 
 // The instance comes from middleware.RequireResourcePermission, on the route.
 // The ownership store is read here, to answer whose route is being tested
 // (#311).
-func NewRouteTestHandler(ownershipService ownerReader) *RouteTestHandler {
-	return &RouteTestHandler{ownershipService: ownershipService}
+func NewRouteTestHandler(ownershipService ownerReader, nodeService nodeReader, config configReader) *RouteTestHandler {
+	return &RouteTestHandler{
+		ownershipService: ownershipService,
+		nodeService:      nodeService,
+		config:           config,
+		clientBuilder: &realClientBuilder{
+			blockCGNAT: config.GetNodeBlockCGNAT(),
+			blocked:    config.GetNodeBlockedCIDRs(),
+		},
+	}
 }
 
 type TestRouteRequest struct {
@@ -77,6 +133,10 @@ type TestRouteRequest struct {
 	// ever sent: a test carrying a parameter was refused where it was bound,
 	// before it could reach the gateway (#256).
 	Query map[string]string `json:"query"`
+	// Target optionally specifies where to send the test request.
+	// When nil: uses instance.gateway_url and returns legacy single-object response.
+	// When present: returns array format RouteTestResponse.
+	Target *models.RouteTestTarget `json:"target,omitempty"`
 }
 
 type TestRouteResponse struct {
@@ -89,23 +149,27 @@ type TestRouteResponse struct {
 
 // TestRoute forwards a test request to the instance's gateway URL and returns the response
 func (h *RouteTestHandler) TestRoute(c *gin.Context) {
-	// The instance RequireResourcePermission resolved on the route: read
-	// there rather than fetched again, so the two cannot disagree on which
-	// instance a request targets, nor on whether it may be used at all.
 	instance := middleware.GetInstance(c)
 	if instance == nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Instance not resolved"})
 		return
 	}
 
-	if instance.GatewayURL == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Instance has no gateway_url configured"})
-		return
-	}
-
 	var req TestRouteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// If Target is present, use new targeted testing logic
+	if req.Target != nil {
+		h.testRouteTargeted(c, instance, &req)
+		return
+	}
+
+	// Legacy path: Target is nil, use existing behavior
+	if instance.GatewayURL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Instance has no gateway_url configured"})
 		return
 	}
 
@@ -214,6 +278,9 @@ func (h *RouteTestHandler) TestRoute(c *gin.Context) {
 		})
 		return
 	}
+	if !isAdmin && refusesHost(c, instance, &req) {
+		return
+	}
 
 	// Quoted, so that a method or a path carrying a newline cannot write a line
 	// of its own into the record of who tested what.
@@ -238,10 +305,7 @@ func (h *RouteTestHandler) TestRoute(c *gin.Context) {
 		return
 	}
 
-	// Apply headers from the request
-	for key, value := range req.Headers {
-		proxyReq.Header.Set(key, value)
-	}
+	setTestHeaders(proxyReq, req.Headers)
 
 	// Execute with a 10 second timeout
 	client := &http.Client{
@@ -290,6 +354,464 @@ func (h *RouteTestHandler) TestRoute(c *gin.Context) {
 	})
 }
 
+// testRouteTargeted handles route testing with a specific target (node, instance, or all_nodes)
+func (h *RouteTestHandler) testRouteTargeted(c *gin.Context, instance *models.Instance, req *TestRouteRequest) {
+	// Validate target type
+	switch req.Target.Type {
+	case "instance", "node", "all_nodes":
+		// Valid types
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid target type, must be instance, node, or all_nodes"})
+		return
+	}
+
+	// all_nodes sends the request to every node at once: super admin only
+	// (spec v3.0 §5.3, §7.2), and safe methods only, read from an allow-list -
+	// a list of the unsafe ones let TRACE, CONNECT or any custom method fan
+	// out N times.
+	if req.Target.Type == "all_nodes" {
+		if middleware.GetRole(c) != models.RoleSuperAdmin {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": "testing a route on all nodes is reserved to the super admin",
+				"code":  models.ErrorCodeAllNodesSuperAdminOnly,
+			})
+			return
+		}
+		safeMethods := map[string]bool{
+			http.MethodGet: true, http.MethodHead: true, http.MethodOptions: true,
+		}
+		if !safeMethods[strings.ToUpper(req.Method)] {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": "unsafe method for all_nodes target",
+				"code":  models.ErrorCodeUnsafeMethodForAllNodes,
+			})
+			return
+		}
+	}
+
+	// For node target, validate node exists and is enabled BEFORE other checks
+	var targetNode *models.Node
+	if req.Target.Type == "node" {
+		if req.Target.NodeID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "node_id is required when target type is node"})
+			return
+		}
+
+		// Fetch the node
+		node, err := h.nodeService.GetNode(c.Request.Context(), instance.ID, req.Target.NodeID)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{
+				"error": "node not found",
+				"code":  models.ErrorCodeNodeNotFound,
+			})
+			return
+		}
+
+		targetNode = node
+
+		// Check if node is enabled - 409 as per spec
+		if !node.Enabled {
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "node is disabled",
+				"code":  models.ErrorCodeNodeDisabled,
+			})
+			return
+		}
+
+		// A test aimed at one node needs that node's traffic address: without
+		// one there is nothing to send to, which the caller asked for by name,
+		// so it is refused rather than answered with an empty result (spec
+		// v3.1 §7). all_nodes still lists such nodes as skipped.
+		if strings.TrimSpace(node.GatewayURL) == "" {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{
+				"error": "this node has no gateway URL to test through",
+				"code":  models.ErrorCodeNodeHasNoGateway,
+			})
+			return
+		}
+	}
+
+	// Validate and perform RBAC checks (reused from legacy path)
+	if !strings.HasPrefix(req.Path, "/") || strings.HasPrefix(req.Path, "//") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "path must be an absolute path beginning with '/'"})
+		return
+	}
+
+	// Parse path and validate
+	parsedPath, err := url.Parse(req.Path)
+	if err != nil || parsedPath.User != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid path"})
+		return
+	}
+	if invalidProxyPath(parsedPath.Path) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "path must not contain a '.', '..' or empty segment",
+			"code":  routeTestBadPathCode,
+		})
+		return
+	}
+	if parsedPath.Fragment != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "path must not carry a fragment"})
+		return
+	}
+
+	// RBAC and route ownership checks
+	scope := callerTeamScope(c)
+	isAdmin, teamID := scope.isAdmin, scope.acting
+	if scope.foreign {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": teamNotAssignedMsg,
+			"code":  teamNotAssignedCode,
+		})
+		return
+	}
+	if !isAdmin {
+		owner, err := h.ownershipService.GetOwner(c.Request.Context(), instance.ID, "routes", req.RouteID)
+		teamID = owner
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{
+				"error": couldNotVerifyMsg,
+				"code":  routeTestUnverifiedCode,
+			})
+			return
+		}
+		if !scope.mayAccess(owner) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": otherTeamMsg,
+				"code":  routeTestOtherTeamCode,
+			})
+			return
+		}
+		if !scope.mayWrite(owner) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": teamReadOnlyMsg,
+				"code":  teamReadOnlyCode,
+			})
+			return
+		}
+	}
+
+	// Read and validate route
+	route, err := h.readRoute(c.Request.Context(), instance, req.RouteID)
+	if err != nil {
+		if errors.Is(err, errRouteNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{
+				"error": "No such route on this instance",
+				"code":  routeTestNoSuchRouteCode,
+			})
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{
+			"error": couldNotVerifyMsg,
+			"code":  routeTestUnverifiedCode,
+		})
+		return
+	}
+	if !routeMatchesPath(route, parsedPath.Path) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "The path is not one this route matches",
+			"code":  routeTestNotMatchedCode,
+		})
+		return
+	}
+	if !isAdmin && refusesHost(c, instance, req) {
+		return
+	}
+
+	// Log the test
+	log.Printf("[route-test] user=%q instance=%q route=%q team=%q admin=%t target=%s %q %q",
+		middleware.GetUserID(c), instance.ID, req.RouteID, teamID, isAdmin, req.Target.Type, req.Method, parsedPath.Path)
+
+	// Dispatch based on target type
+	var results []models.RouteTestResult
+
+	switch req.Target.Type {
+	case "instance":
+		results = h.testRouteOnInstance(c.Request.Context(), instance, req, parsedPath)
+	case "node":
+		results = h.testRouteOnNode(c.Request.Context(), instance, req, parsedPath)
+	case "all_nodes":
+		results = h.testRouteOnAllNodes(c.Request.Context(), instance, req, parsedPath)
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid target type"})
+		return
+	}
+
+	// The address of a node is the super admin's to read.
+	if targetNode != nil && middleware.GetRole(c) != models.RoleSuperAdmin {
+		for i := range results {
+			hideNodeAddress(&results[i], targetNode)
+		}
+	}
+
+	c.JSON(http.StatusOK, models.RouteTestResponse{Results: results})
+}
+
+// hideNodeAddress takes a node's address out of the result of a test on it:
+// the error, which quotes it, leaving its code, and a redirect to the host the
+// request named, which is the node's own.
+func hideNodeAddress(result *models.RouteTestResult, node *models.Node) {
+	if result.Error != "" && result.ErrorCode == "" {
+		result.ErrorCode = models.RouteTestErrorUnreachable
+	}
+	result.Error = ""
+
+	location, err := url.Parse(result.Headers["Location"])
+	if err != nil {
+		delete(result.Headers, "Location")
+		return
+	}
+	gateway, err := url.Parse(node.GatewayURL)
+	if location.Host != "" && (err != nil || strings.EqualFold(location.Hostname(), gateway.Hostname())) {
+		location.Scheme, location.Host = "", ""
+		result.Headers["Location"] = location.String()
+	}
+}
+
+// routeTestErrorCode says why a request got no answer, without its address.
+func routeTestErrorCode(err error) string {
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		return models.RouteTestErrorTimeout
+	}
+	return models.RouteTestErrorUnreachable
+}
+
+// maxRouteTestBody is how much of an answer a targeted test keeps. The page
+// previews a hundred characters of it, and a test on all nodes holds one
+// answer per node.
+const maxRouteTestBody = 1 << 20 // 1 MiB
+
+// testRouteOnInstance tests the route against the instance gateway
+func (h *RouteTestHandler) testRouteOnInstance(ctx context.Context, instance *models.Instance, req *TestRouteRequest, parsedPath *url.URL) []models.RouteTestResult {
+	if instance.GatewayURL == "" {
+		return []models.RouteTestResult{{
+			Target:        "instance",
+			SkippedReason: models.ErrorCodeNoGatewayURL,
+		}}
+	}
+
+	result := h.executeRouteTest(ctx, instance.GatewayURL, req, parsedPath)
+	result.Target = "instance"
+	return []models.RouteTestResult{result}
+}
+
+// testRouteOnNode tests the route against a specific node
+// Note: validation (node exists, is enabled) is done in testRouteTargeted
+func (h *RouteTestHandler) testRouteOnNode(ctx context.Context, instance *models.Instance, req *TestRouteRequest, parsedPath *url.URL) []models.RouteTestResult {
+	// Fetch the node (already validated to exist and be enabled)
+	node, err := h.nodeService.GetNode(ctx, instance.ID, req.Target.NodeID)
+	if err != nil {
+		// Should not happen since we validated earlier, but defensive
+		return []models.RouteTestResult{{
+			Target: "node",
+			NodeID: req.Target.NodeID,
+			Error:  fmt.Sprintf("node not found: %v", err),
+		}}
+	}
+
+	// Check if node has gateway_url
+	if node.GatewayURL == "" {
+		return []models.RouteTestResult{{
+			Target:        "node",
+			NodeID:        node.ID,
+			NodeName:      node.Name,
+			SkippedReason: models.ErrorCodeNoGatewayURL,
+		}}
+	}
+
+	result := h.executeRouteTest(ctx, node.GatewayURL, req, parsedPath)
+	result.Target = "node"
+	result.NodeID = node.ID
+	result.NodeName = node.Name
+	return []models.RouteTestResult{result}
+}
+
+// testRouteOnAllNodes tests the route against all enabled nodes with gateway_url,
+// and lists the enabled ones without it as skipped (spec v3.0 §7, rule 5).
+// Note: method safety validation is done in testRouteTargeted
+func (h *RouteTestHandler) testRouteOnAllNodes(ctx context.Context, instance *models.Instance, req *TestRouteRequest, parsedPath *url.URL) []models.RouteTestResult {
+	// Fetch all nodes
+	nodes, err := h.nodeService.ListNodes(ctx, instance.ID)
+	if err != nil {
+		return []models.RouteTestResult{{
+			Target: "all_nodes",
+			Error:  fmt.Sprintf("failed to list nodes: %v", err),
+		}}
+	}
+
+	// Left out of the results, an untested node would read as one that passed.
+	var targetNodes []*models.Node
+	var skipped []models.RouteTestResult
+	for _, node := range nodes {
+		switch {
+		case !node.Enabled:
+		case node.GatewayURL != "":
+			targetNodes = append(targetNodes, node)
+		default:
+			skipped = append(skipped, models.RouteTestResult{
+				Target:        "node",
+				NodeID:        node.ID,
+				NodeName:      node.Name,
+				SkippedReason: models.ErrorCodeNoGatewayURL,
+			})
+		}
+	}
+
+	if len(targetNodes) == 0 {
+		return []models.RouteTestResult{{
+			Target:        "all_nodes",
+			SkippedReason: models.ErrorCodeNoTestableNode,
+		}}
+	}
+
+	// Fan out to all nodes with concurrency control
+	concurrency := h.config.GetNodePollConcurrency()
+	sem := make(chan struct{}, concurrency)
+	resultsChan := make(chan models.RouteTestResult, len(targetNodes))
+	var wg sync.WaitGroup
+
+	for _, node := range targetNodes {
+		wg.Add(1)
+		sem <- struct{}{} // Acquire
+		go func(n *models.Node) {
+			defer wg.Done()
+			defer func() { <-sem }() // Release
+
+			result := h.executeRouteTest(ctx, n.GatewayURL, req, parsedPath)
+			result.Target = "node"
+			result.NodeID = n.ID
+			result.NodeName = n.Name
+			resultsChan <- result
+		}(node)
+	}
+
+	// Close resultsChan after all goroutines complete
+	go func() {
+		wg.Wait()
+		close(resultsChan)
+	}()
+
+	// Collect results
+	var results []models.RouteTestResult
+	for result := range resultsChan {
+		results = append(results, result)
+	}
+
+	return append(results, skipped...)
+}
+
+// executeRouteTest performs the actual HTTP request to a gateway URL
+func (h *RouteTestHandler) executeRouteTest(ctx context.Context, gatewayURL string, req *TestRouteRequest, parsedPath *url.URL) models.RouteTestResult {
+	// Construct target URL from the stored address's scheme, host and path
+	// prefix only: a query or fragment kept in an older record must not shift
+	// the path the test requests (spec v3.0 §5.4.2).
+	baseURL, err := services.NodeBaseURL(gatewayURL)
+	if err != nil {
+		return models.RouteTestResult{
+			Error: fmt.Sprintf("invalid gateway_url: %v", err),
+		}
+	}
+	base, err := url.Parse(baseURL)
+	if err != nil {
+		return models.RouteTestResult{
+			Error: fmt.Sprintf("invalid gateway_url: %v", err),
+		}
+	}
+
+	// The path as it was typed, escapes included. Decoded here, it was decoded
+	// once more by the gateway: "%252e%252e" passed the checks above as a name
+	// and left as "..", which reaches a route that is not the caller's (#311).
+	fullURL, err := url.Parse(baseURL + parsedPath.EscapedPath())
+	if err != nil || fullURL.Scheme != base.Scheme || fullURL.Host != base.Host || fullURL.User != nil {
+		return models.RouteTestResult{
+			Error: "failed to construct target URL",
+		}
+	}
+
+	// Merge query parameters
+	fullURL.RawQuery = queryFor(parsedPath.Query(), req.Query)
+	targetURL := fullURL.String()
+
+	// Build request body
+	var bodyReader io.Reader
+	if req.Body != "" {
+		bodyReader = bytes.NewBufferString(req.Body)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, req.Method, targetURL, bodyReader)
+	if err != nil {
+		return models.RouteTestResult{
+			Error: fmt.Sprintf("failed to create request: %v", err),
+		}
+	}
+
+	setTestHeaders(httpReq, req.Headers)
+
+	// Build HTTP client with node guard
+	client := h.clientBuilder.BuildClient(
+		h.config.GetNodeAllowLoopback(),
+		h.config.GetNodePollTimeout(),
+	)
+
+	// Execute request
+	start := time.Now()
+	resp, err := client.Do(httpReq)
+	durationMs := time.Since(start).Milliseconds()
+
+	if err != nil {
+		return models.RouteTestResult{
+			DurationMs: durationMs,
+			Error:      fmt.Sprintf("request failed: %v", err),
+			ErrorCode:  routeTestErrorCode(err),
+		}
+	}
+	defer resp.Body.Close()
+
+	// Read response body
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxRouteTestBody))
+	if err != nil {
+		return models.RouteTestResult{
+			Status:     resp.StatusCode,
+			StatusText: http.StatusText(resp.StatusCode),
+			DurationMs: durationMs,
+			Error:      fmt.Sprintf("failed to read response body: %v", err),
+			ErrorCode:  routeTestErrorCode(err),
+		}
+	}
+
+	// Collect response headers
+	headers := make(map[string]string)
+	for key, values := range resp.Header {
+		if len(values) > 0 {
+			headers[key] = values[0]
+		}
+	}
+
+	return models.RouteTestResult{
+		Status:     resp.StatusCode,
+		StatusText: http.StatusText(resp.StatusCode),
+		DurationMs: durationMs,
+		Headers:    headers,
+		Body:       string(respBody),
+	}
+}
+
+// setTestHeaders puts the headers of a route test on its request. A Host
+// header becomes the request's Host: Go's client never sends Header["Host"],
+// it sends r.Host, or else the host of the URL, which is the gateway's address
+// (an IP or an internal name for a node). A route bound to a host then
+// answered 404 on every node, which read as a route not propagated.
+func setTestHeaders(r *http.Request, headers map[string]string) {
+	for key, value := range headers {
+		if strings.EqualFold(key, "Host") {
+			r.Host = value
+			continue
+		}
+		r.Header.Set(key, value)
+	}
+}
+
 // queryFor is the query string of a test: what its path already carries, plus
 // the parameters it was given, each escaped so a value cannot reshape the URL
 // it lands in. A parameter replaces one of the same name in the path.
@@ -326,12 +848,7 @@ func (h *RouteTestHandler) readRoute(ctx context.Context, instance *models.Insta
 	ctx, cancel := context.WithTimeout(ctx, routeLookupTimeout)
 	defer cancel()
 
-	req, err := newAdminRequest(ctx, instance, "/routes/"+url.PathEscape(routeID))
-	if err != nil {
-		return apisixRoute{}, err
-	}
-
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, instance, "/routes/"+url.PathEscape(routeID))
 	if err != nil {
 		return apisixRoute{}, err
 	}
@@ -355,6 +872,67 @@ func (h *RouteTestHandler) readRoute(ctx context.Context, instance *models.Insta
 		return *body.Value, nil
 	}
 	return body.apisixRoute, nil
+}
+
+// refusesHost answers the request, and reports true, when a Host header of the
+// test is not one the route answers for. The gateway chooses the route by its
+// host as well as by its path: with the same path on two hosts, the Host of a
+// test sent it at the route of another team, which is what the check of the
+// path closes for paths (#311). For a non-admin only: an admin may test any
+// route.
+func refusesHost(c *gin.Context, instance *models.Instance, req *TestRouteRequest) bool {
+	var asked []string
+	for key, value := range req.Headers {
+		// Every spelling of it: setTestHeaders keeps any one of them. An empty
+		// one leaves the gateway's own address.
+		if strings.EqualFold(key, "Host") && value != "" {
+			asked = append(asked, value)
+		}
+	}
+	if len(asked) == 0 {
+		return false
+	}
+	// Its own hosts, or its service's when it has none.
+	route, err := readRoute(c.Request.Context(), instance, req.RouteID)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{
+			"error": couldNotVerifyMsg,
+			"code":  routeTestUnverifiedCode,
+		})
+		return true
+	}
+	for _, host := range asked {
+		if !hostMatches(route.Hosts, host) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": "The Host header is not a host this route answers for",
+				"code":  routeTestHostNotMatchedCode,
+			})
+			return true
+		}
+	}
+	return false
+}
+
+// hostMatches reports whether a Host header names one of the hosts, read as
+// APISIX reads them: whatever the case and the port, and "*.example.com" for
+// any name under example.com, at any depth.
+func hostMatches(hosts []string, header string) bool {
+	name, port, _ := strings.Cut(strings.ToLower(header), ":")
+	// Only what every reader after this one takes for the same host.
+	if strings.Trim(port, "0123456789") != "" || strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-._") != "" {
+		return false
+	}
+	for _, host := range hosts {
+		host = strings.ToLower(host)
+		if suffix, wildcard := strings.CutPrefix(host, "*"); wildcard {
+			if len(name) > len(suffix) && strings.HasSuffix(name, suffix) {
+				return true
+			}
+		} else if name == host {
+			return true
+		}
+	}
+	return false
 }
 
 // routeMatchesPath reports whether path is one the route accepts.

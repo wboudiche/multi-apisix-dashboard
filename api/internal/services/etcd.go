@@ -18,6 +18,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -174,6 +175,68 @@ func (e *EtcdClient) PutJSONIfAbsent(ctx context.Context, key string, value inte
 		return false, err
 	}
 	return resp.Succeeded, nil
+}
+
+// WriteAll puts the values and deletes the keys in one transaction: all of it
+// is written, or none. A key is either put or deleted, not both.
+func (e *EtcdClient) WriteAll(ctx context.Context, put map[string]interface{}, del ...string) error {
+	ops := make([]clientv3.Op, 0, len(put)+len(del))
+	for key, value := range put {
+		data, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		ops = append(ops, clientv3.OpPut(e.key(key), string(data)))
+	}
+	for _, key := range del {
+		ops = append(ops, clientv3.OpDelete(e.key(key)))
+	}
+	_, err := e.client.Txn(ctx).Then(ops...).Commit()
+	return err
+}
+
+// ErrWriteConflict: a key kept being written while it was being updated.
+var ErrWriteConflict = errors.New("the record kept changing while it was being updated")
+
+// updateAttempts is how many times UpdateJSON reads a key again that was
+// written between its reading and its writing.
+const updateAttempts = 5
+
+// UpdateJSON writes what update makes of a key's JSON value, only if the key
+// was not written since it was read, and reads it again when it was: an edit
+// made meanwhile is updated, not undone. current is nil when the key does not
+// exist; update returns nil to leave the key as it is.
+func (e *EtcdClient) UpdateJSON(ctx context.Context, key string, update func(current []byte) (interface{}, error)) error {
+	for range updateAttempts {
+		resp, err := e.client.Get(ctx, e.key(key))
+		if err != nil {
+			return err
+		}
+		var current []byte
+		var revision int64 // 0 compares as a key that does not exist
+		if len(resp.Kvs) > 0 {
+			current, revision = resp.Kvs[0].Value, resp.Kvs[0].ModRevision
+		}
+		next, err := update(current)
+		if err != nil || next == nil {
+			return err
+		}
+		data, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		txn, err := e.client.Txn(ctx).
+			If(clientv3.Compare(clientv3.ModRevision(e.key(key)), "=", revision)).
+			Then(clientv3.OpPut(e.key(key), string(data))).
+			Commit()
+		if err != nil {
+			return err
+		}
+		if txn.Succeeded {
+			return nil
+		}
+	}
+	return ErrWriteConflict
 }
 
 // CheckConnection tests the connection to etcd

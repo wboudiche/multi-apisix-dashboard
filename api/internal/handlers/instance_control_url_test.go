@@ -34,7 +34,7 @@ func TestInstanceControlAPIURL(t *testing.T) {
 			t.Fatalf("unmarshal: %v", err)
 		}
 
-		applyControlAPIURL(instance, req.ControlAPIURL)
+		applyAddress(&instance.ControlAPIURL, req.ControlAPIURL)
 
 		if instance.ControlAPIURL != "http://gw:9090" {
 			t.Errorf("control_api_url = %q, want it untouched by an update that "+
@@ -45,8 +45,7 @@ func TestInstanceControlAPIURL(t *testing.T) {
 	// The reason for a pointer. A gateway can stop exposing its control API -
 	// a port closed, an address moved - and the record has to be able to say
 	// so. With a plain string an empty value is indistinguishable from an
-	// omitted one, which is why gateway_url next to it cannot be cleared at
-	// all.
+	// omitted one.
 	t.Run("an empty address clears the one held", func(t *testing.T) {
 		instance := &models.Instance{ControlAPIURL: "http://gw:9090"}
 		var req UpdateInstanceRequest
@@ -54,7 +53,7 @@ func TestInstanceControlAPIURL(t *testing.T) {
 			t.Fatalf("unmarshal: %v", err)
 		}
 
-		applyControlAPIURL(instance, req.ControlAPIURL)
+		applyAddress(&instance.ControlAPIURL, req.ControlAPIURL)
 
 		if instance.ControlAPIURL != "" {
 			t.Errorf("control_api_url = %q, want it cleared", instance.ControlAPIURL)
@@ -68,10 +67,32 @@ func TestInstanceControlAPIURL(t *testing.T) {
 			t.Fatalf("unmarshal: %v", err)
 		}
 
-		applyControlAPIURL(instance, req.ControlAPIURL)
+		applyAddress(&instance.ControlAPIURL, req.ControlAPIURL)
 
 		if instance.ControlAPIURL != "http://other:9090" {
 			t.Errorf("control_api_url = %q, want the new address", instance.ControlAPIURL)
 		}
 	})
+}
+
+// A cluster can be tested through its nodes alone, so its load balancer's
+// address is optional: emptying the field has to remove the one held.
+func TestInstanceGatewayURLUpdate(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"name":"renamed"}`:                "http://lb:9080",
+		`{"gateway_url":""}`:                "",
+		`{"gateway_url":"http://new:9080"}`: "http://new:9080",
+	} {
+		instance := &models.Instance{GatewayURL: "http://lb:9080"}
+		var req UpdateInstanceRequest
+		if err := json.Unmarshal([]byte(body), &req); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+
+		applyAddress(&instance.GatewayURL, req.GatewayURL)
+
+		if instance.GatewayURL != want {
+			t.Errorf("%s: gateway_url = %q, want %q", body, instance.GatewayURL, want)
+		}
+	}
 }

@@ -1,0 +1,18 @@
+{
+  // The unit tests next to the code (*.test.ts, *.test.tsx), which
+  // tsconfig.app.json leaves out so that what only tests use (jest-dom's
+  // matchers, loaded by vitest.setup.ts) is not typed into the app. `tsc -b`
+  // checks them here, with the app's settings and paths.
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "lib": ["ES2021", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "src/**/*.d.ts",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "vitest.setup.ts"
+  ],
+  "exclude": []
+}

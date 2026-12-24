@@ -1,0 +1,36 @@
+#
+# Configuration pour le Control Plane (CP) en mode decoupled
+# - Admin API activée (pour la gestion de la configuration)
+# - Control API désactivée et aucun trafic servi : c'est le rôle des DPs
+# - etcd partagé avec les Data Planes
+#
+# `deployment` est une clé de premier niveau : imbriquée sous `apisix`, APISIX
+# l'ignore et démarre en mode traditionnel, avec un etcd sur 127.0.0.1.
+#
+apisix:
+  node_listen: 9080
+  enable_ipv6: false
+  enable_control: false
+
+nginx_config:
+  # `auto` lance un worker par cœur ; la démo le limite à 1 (APISIX_WORKERS).
+  worker_processes: ${{APISIX_WORKERS:=auto}}
+
+deployment:
+  role: control_plane
+  role_control_plane:
+    config_provider: etcd
+  admin:
+    # Réseau interne uniquement : ne publiez pas l'Admin API.
+    allow_admin:
+      - 0.0.0.0/0
+    admin_key:
+      - name: admin
+        key: edd1c9f034335f136f87ad84b625c8f1
+        role: admin
+  etcd:
+    host:
+      - http://etcd:2379
+    # Le même préfixe que les DPs.
+    prefix: /apisix_cp
+    timeout: 30

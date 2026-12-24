@@ -45,7 +45,7 @@ import {
   assertJsonBody,
   MalformedResponseError,
 } from '@/utils/response-shape';
-import { teamRefusal } from '@/utils/team-refusal';
+import { teamRefusal, WRITE_OUTCOME_UNKNOWN } from '@/utils/team-refusal';
 
 /**
  * Marks a PUT as a create that must not overwrite anything.
@@ -344,6 +344,18 @@ req.interceptors.response.use(
           );
         }
         endSession();
+        return Promise.reject(err);
+      }
+
+      // A 502 of its own: the gateway was reached, and what became of the
+      // change is what has to be read. It stays until it is closed.
+      if (res.data?.code === WRITE_OUTCOME_UNKNOWN) {
+        notifications.show({
+          id: 'req-error-write-outcome-unknown',
+          message: i18n.t('error.writeOutcomeUnknown'),
+          color: 'orange',
+          autoClose: false,
+        });
         return Promise.reject(err);
       }
 

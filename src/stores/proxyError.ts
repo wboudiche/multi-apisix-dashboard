@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { atom } from 'jotai';
+import { atom, type WritableAtom } from 'jotai';
 
 export type ProxyError = {
   instanceId: string;
@@ -27,4 +27,4 @@ export type ProxyError = {
 // call to an APISIX instance returns 502/504 (the dashboard backend reached
 // us but couldn't reach the gateway). Cleared on retry/dismiss and on the
 // next successful proxy response.
-export const proxyErrorAtom = atom<ProxyError>(null);
+export const proxyErrorAtom = atom<ProxyError>(null) as WritableAtom<ProxyError, [ProxyError], void>;

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,6 +46,34 @@ func (s stubOwners) GetOwner(_ context.Context, instanceID, resourceType, resour
 		return "", s.err
 	}
 	return s.owners[instanceID+"/"+resourceType+"/"+resourceID], nil
+}
+
+type stubNodeService struct{}
+
+func (s stubNodeService) GetNode(_ context.Context, instanceID, nodeID string) (*models.Node, error) {
+	return nil, errors.New("not implemented in test")
+}
+
+func (s stubNodeService) ListNodes(_ context.Context, instanceID string) ([]*models.Node, error) {
+	return nil, errors.New("not implemented in test")
+}
+
+type stubConfig struct{}
+
+func (s stubConfig) GetNodePollConcurrency() int {
+	return 10
+}
+
+func (s stubConfig) GetNodeBlockedCIDRs() []*net.IPNet { return nil }
+
+func (s stubConfig) GetNodeBlockCGNAT() bool { return false }
+
+func (s stubConfig) GetNodeAllowLoopback() bool {
+	return true
+}
+
+func (s stubConfig) GetNodePollTimeout() int {
+	return 10
 }
 
 // adminAPI answers a route detail read, and a gateway answers the test itself.
@@ -99,7 +128,7 @@ func callTestRouteForTeam(t *testing.T, owners ownerReader, instance *models.Ins
 		c.Set(middleware.UserInstanceKey, ui)
 	}
 
-	NewRouteTestHandler(owners).TestRoute(c)
+	NewRouteTestHandler(owners, stubNodeService{}, stubConfig{}).TestRoute(c)
 	return w
 }
 

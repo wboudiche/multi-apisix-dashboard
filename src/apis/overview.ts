@@ -69,6 +69,10 @@ const isInstanceHealth = (value: unknown): value is InstanceHealth =>
   isRecord(value) &&
   typeof value.instance_id === 'string' &&
   typeof value.name === 'string' &&
+  // type is rendered in the instance-type column, so it must be a string when
+  // present. Absent is allowed - an older backend sends none, and the column
+  // then shows a dash - so it is not required here.
+  (value.type === undefined || typeof value.type === 'string') &&
   typeof value.status === 'string' &&
   typeof value.last_check === 'string' &&
   (value.code === undefined || typeof value.code === 'string') &&

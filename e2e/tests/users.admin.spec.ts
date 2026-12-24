@@ -80,7 +80,11 @@ test('creates a user via the Add User modal', async ({ page }) => {
   // Targeted by placeholder: the page now also renders a "Temporary password"
   // field for the reset flow, so a label match on 'Password' finds both, and
   // this one is marked required so its label renders as "Password *".
-  await page.getByPlaceholder('Enter secure password').fill(PASSWORD);
+  const password = page.getByPlaceholder('Enter secure password');
+  // The new user's password: the browser must not fill in the one it saved
+  // for the signed-in admin.
+  await expect(password).toHaveAttribute('autocomplete', 'new-password');
+  await password.fill(PASSWORD);
   // Global Role defaults to "User (Assign per-instance roles below)".
   await page.getByRole('button', { name: 'Create User' }).click();
 

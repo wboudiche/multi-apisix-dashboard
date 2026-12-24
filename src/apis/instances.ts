@@ -20,6 +20,7 @@ import axios from 'axios';
 import { parseRecordList } from '@/utils/list-shape';
 
 import { apiClient } from './client';
+import type { AdminApiState, ClusterHealth } from './nodes';
 
 export type Instance = {
   id: string;
@@ -44,7 +45,61 @@ export type Instance = {
    * answer. Never present on a listed instance.
    */
   connection_warning?: string;
+  /**
+   * Deployment type: standard (single gateway or traditional) or decoupled
+   * (Control Plane + Data Plane nodes). Default 'standard' for backward
+   * compatibility.
+   */
+  type: 'standard' | 'decoupled';
+  /**
+   * Where the nodes come from: none for a gateway on its own, static for a
+   * cluster whose nodes are entered by hand, dns for one whose nodes are found
+   * by DNS. Absent from an older backend.
+   */
+  node_source?: NodeSource;
+} & Partial<NodeDns>;
+
+export type NodeSource = 'none' | 'static' | 'dns';
+
+/** How nodes are found by DNS: the super admin's to read. */
+export type NodeDns = {
+  /** The name and port, `host:port`, whose addresses are the Control APIs. */
+  node_dns: string;
+  node_dns_scheme: 'http' | 'https';
+  /** The port each node serves traffic on; 0 or absent when it is not given. */
+  node_dns_gateway_port: number;
 };
+
+/** The nodes of an instance are found by DNS, so they are not to be edited. */
+export const nodesFromDNS = (instance?: { node_source?: NodeSource }): boolean =>
+  instance?.node_source === 'dns';
+
+/** What kind of deployment an instance is. */
+export type Deployment = 'standard' | 'standardCluster' | 'decoupled';
+
+/** Undefined for an answer without a type, from an older backend. */
+export const deploymentOf = (instance: {
+  type?: 'standard' | 'decoupled';
+  node_source?: NodeSource;
+}): Deployment | undefined => {
+  switch (instance.type) {
+    case 'decoupled':
+      return 'decoupled';
+    case 'standard':
+      return (instance.node_source ?? 'none') === 'none' ? 'standard' : 'standardCluster';
+    default:
+      return undefined;
+  }
+};
+
+/** What is sent to make an instance one, with the nodes of a cluster found by DNS or not. */
+export const deploymentFields = (
+  deployment: Deployment,
+  byDNS = false
+): Required<Pick<CreateInstanceRequest, 'type' | 'node_source'>> => ({
+  type: deployment === 'decoupled' ? 'decoupled' : 'standard',
+  node_source: deployment === 'standard' ? 'none' : byDNS ? 'dns' : 'static',
+});
 
 /**
  * What still references an instance, reported by the backend when a delete is
@@ -58,6 +113,8 @@ export type InstanceDependencies = {
   stream_routes: number;
   user_assignments: number;
   ownership_records: number;
+  /** The nodes entered by hand, deleted with the instance. */
+  nodes: number;
   reachable: boolean;
   /** Why the gateway could not be counted; present only when reachable is false. */
   error?: string;
@@ -68,6 +125,9 @@ export const INSTANCE_CONFLICT = {
   duplicateName: 'duplicate_instance_name',
   duplicateAdminAPIURL: 'duplicate_admin_api_url',
   hasDependencies: 'instance_has_dependencies',
+  hasNodes: 'instance_has_nodes',
+  adminApiInUse: 'admin_api_in_use',
+  adminApiNotANode: 'admin_api_not_a_node',
 } as const;
 
 export type InstanceConflict = {
@@ -91,6 +151,12 @@ export const getInstanceConflict = (error: unknown): InstanceConflict | null => 
 export type InstanceHealth = {
   instance_id: string;
   name: string;
+  // Deployment type: standard (single/traditional gateway) or decoupled
+  // (Control Plane + Data Plane nodes). The overview renders it as a friendly
+  // label in the instance-type column. Absent from an older backend.
+  type?: 'standard' | 'decoupled';
+  // As an instance's. Absent from an older backend.
+  node_source?: NodeSource;
   // Unknown: the refresh did not get to this gateway - it ran out of the
   // budget for the round - so nothing is known about it. Not the same as
   // reached and unwell (#330).
@@ -102,6 +168,41 @@ export type InstanceHealth = {
   code?: string;
   // The probe's own error, sent to a super_admin only.
   error?: string;
+  // Cluster health fields for decoupled instances (Phase 2)
+  nodes_active_count?: number;
+  node_disabled_count?: number;
+  nodes_healthy?: number;
+  nodes_degraded?: number;
+  nodes_unreachable?: number;
+  nodes_unknown?: number;
+  cluster_health?: ClusterHealth;
+  // How many more nodes DNS found than an instance may have.
+  nodes_left_out?: number;
+  // Why the cluster is critical or degraded: one of ClusterReason.
+  // A string, so a newer backend's code is not a type lie; clusterReasonLabel
+  // turns it into words.
+  cluster_reason?: string;
+  // Per-node states for the overview's expandable CP row (spec v3.0 §6.9):
+  // read-only, states only — no URLs, no actions.
+  nodes?: InstanceNodeHealth[];
+};
+
+export type InstanceNodeHealth = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  state: string;
+  degraded_reason?: string;
+  gateway_state?: string;
+  control_reachable: boolean;
+  config_state?: string;
+  plugins_state?: string;
+  disabled_at: string | null;
+  disabled_reminder: boolean;
+  // The Admin API of a server of a standard cluster: for the super admin, in
+  // the health of the instance list only.
+  admin_api_url?: string;
+  admin_api_state?: AdminApiState;
 };
 
 export type CreateInstanceRequest = {
@@ -112,6 +213,13 @@ export type CreateInstanceRequest = {
   gateway_url?: string;
   control_api_url?: string;
   is_active?: boolean;
+  type?: 'standard' | 'decoupled';
+  node_source?: NodeSource;
+} & Partial<NodeDns>;
+
+/** On an update, `drop_static_nodes` confirms that the nodes are to go. */
+export type UpdateInstanceRequest = Partial<CreateInstanceRequest> & {
+  drop_static_nodes?: boolean;
 };
 
 /** A role a team member holds: per team, since #394. */
@@ -162,6 +270,11 @@ export type SetUserRoleRequest = {
   team_roles?: Record<string, TeamRole>;
 };
 
+// One instance's path. Its id is one segment of it, as in nodeApi: the nodes
+// page passes the router's $id, which comes decoded, and a slash in it would
+// send the call to another endpoint of the API.
+const instanceUrl = (id: string) => `/api/v1/instances/${encodeURIComponent(id)}`;
+
 export const instanceApi = {
   // List all instances
   list: async (): Promise<Instance[]> => {
@@ -171,7 +284,7 @@ export const instanceApi = {
 
   // Get a specific instance
   get: async (id: string): Promise<Instance> => {
-    const response = await apiClient.get<Instance>(`/api/v1/instances/${id}`);
+    const response = await apiClient.get<Instance>(instanceUrl(id));
     return response.data;
   },
 
@@ -186,10 +299,10 @@ export const instanceApi = {
   // Update an instance. `force` confirms past a duplicate Admin API URL.
   update: async (
     id: string,
-    data: Partial<CreateInstanceRequest>,
+    data: UpdateInstanceRequest,
     force = false
   ): Promise<Instance> => {
-    const response = await apiClient.put<Instance>(`/api/v1/instances/${id}`, data, {
+    const response = await apiClient.put<Instance>(instanceUrl(id), data, {
       params: force ? { force: true } : undefined,
     });
     return response.data;
@@ -197,22 +310,20 @@ export const instanceApi = {
 
   // What still references an instance — shown before confirming a delete
   dependencies: async (id: string): Promise<InstanceDependencies> => {
-    const response = await apiClient.get<InstanceDependencies>(
-      `/api/v1/instances/${id}/dependencies`
-    );
+    const response = await apiClient.get<InstanceDependencies>(`${instanceUrl(id)}/dependencies`);
     return response.data;
   },
 
   // Delete an instance. `force` confirms past the dependency check.
   delete: async (id: string, force = false): Promise<void> => {
-    await apiClient.delete(`/api/v1/instances/${id}`, {
+    await apiClient.delete(instanceUrl(id), {
       params: force ? { force: true } : undefined,
     });
   },
 
   // Test connection to an instance
   testConnection: async (id: string): Promise<{ status: string }> => {
-    const response = await apiClient.get(`/api/v1/instances/${id}/test`);
+    const response = await apiClient.get(`${instanceUrl(id)}/test`);
     return response.data;
   },
 

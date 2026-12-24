@@ -21,24 +21,108 @@ import (
 	"time"
 )
 
+// Instance type constants
+const (
+	InstanceTypeStandard  = "standard"
+	InstanceTypeDecoupled = "decoupled"
+
+	// NodeSourceNone: a gateway on its own.
+	NodeSourceNone = "none"
+	// NodeSourceStatic: a cluster whose nodes are entered by hand.
+	NodeSourceStatic = "static"
+	// NodeSourceDNS: a cluster whose nodes are found by DNS.
+	NodeSourceDNS = "dns"
+
+	NodeDNSSchemeHTTP  = "http"
+	NodeDNSSchemeHTTPS = "https"
+)
+
 // Instance represents an APISIX instance configuration
 type Instance struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	AdminAPIURL string `json:"admin_api_url"` // e.g., http://localhost:9180
-	AdminKey    string `json:"admin_key"`
-	GatewayURL  string `json:"gateway_url"` // e.g., http://localhost:9080
+	// AdminKey is the key of the Admin API at AdminAPIURL, and of no other. In
+	// a standard cluster of servers entered by hand, that Admin API is one of
+	// theirs, and this its key (Node.AdminKey).
+	AdminKey   string `json:"admin_key"`
+	GatewayURL string `json:"gateway_url"` // e.g., http://localhost:9080
 	// Where this gateway serves APISIX's Control API, e.g.
 	// http://localhost:9090. Optional, and empty for most gateways: APISIX
 	// binds it to loopback inside the process by default, so exposing it is a
 	// deliberate act. Health is read from it (#281), and a gateway without one
 	// is a gateway whose health this dashboard cannot know - which is a
 	// different thing from a gateway that is unwell.
-	ControlAPIURL string   `json:"control_api_url"`
-	IsActive      bool     `json:"is_active"`
-	CreatedAt     NullTime `json:"created_at"`
-	UpdatedAt     NullTime `json:"updated_at"`
+	ControlAPIURL string `json:"control_api_url"`
+	IsActive      bool   `json:"is_active"`
+	Type          string `json:"type"` // standard or decoupled
+	// NodeSource is where the instance's nodes come from: one of the
+	// NodeSource* constants. Empty on a record written before it existed; read
+	// it through Source.
+	NodeSource string `json:"node_source,omitempty"`
+	// NodeDNS is the name and port, host:port, whose addresses are the Control
+	// APIs of the nodes, with NodeSourceDNS alone; NodeDNSScheme one of the
+	// NodeDNSScheme* constants; NodeDNSGatewayPort the port each node serves
+	// traffic on, 0 when it is not given.
+	NodeDNS            string   `json:"node_dns,omitempty"`
+	NodeDNSScheme      string   `json:"node_dns_scheme,omitempty"`
+	NodeDNSGatewayPort int      `json:"node_dns_gateway_port,omitempty"`
+	CreatedAt          NullTime `json:"created_at"`
+	UpdatedAt          NullTime `json:"updated_at"`
+}
+
+// NodesFromDNS says the instance's nodes are found by DNS.
+func (i *Instance) NodesFromDNS() bool {
+	return i != nil && i.NodeSource == NodeSourceDNS
+}
+
+// HideNodeDNS takes away where the instance's nodes are found, which is their
+// addresses to whoever can ask: they are the super admin's to read.
+func (i *Instance) HideNodeDNS() {
+	i.NodeDNS, i.NodeDNSScheme, i.NodeDNSGatewayPort = "", "", 0
+}
+
+// Source is where the instance's nodes come from. A record that does not say
+// is a cluster when it can only be one, or when it already has nodes, which
+// would otherwise go from the pages (clusters spec §7.1).
+func (i *Instance) Source(hasNodes bool) string {
+	switch {
+	case i.NodeSource != "":
+		return i.NodeSource
+	case i.IsControlPlaneOnly() || hasNodes:
+		return NodeSourceStatic
+	}
+	return NodeSourceNone
+}
+
+// IsCluster says the instance is several gateways: a decoupled one always is,
+// a standard one when it is declared so.
+func (i *Instance) IsCluster(hasNodes bool) bool {
+	return i.Source(hasNodes) != NodeSourceNone
+}
+
+// IsControlPlaneOnly says the instance serves no traffic of its own: it is the
+// control plane of a decoupled deployment, and the data planes are its nodes.
+// The nodes of a standard cluster are full gateways sharing one etcd prefix,
+// the registered one included.
+func (i *Instance) IsControlPlaneOnly() bool {
+	return i != nil && i.Type == InstanceTypeDecoupled
+}
+
+// DeploymentType is the instance's type. A record that does not say, one
+// written before types existed, is a standard one (spec v3.0 §3.7).
+func (i *Instance) DeploymentType() string {
+	if i.Type == "" {
+		return InstanceTypeStandard
+	}
+	return i.Type
+}
+
+// HasDeclaredServers says the instance is a standard cluster whose servers are
+// entered by hand. Each has an Admin API, the instance's own being one's.
+func (i *Instance) HasDeclaredServers() bool {
+	return !i.IsControlPlaneOnly() && i.NodeSource == NodeSourceStatic
 }
 
 // NullTime is a timestamp a record may not have.
@@ -486,6 +570,7 @@ const (
 	KeyPrefixTeams         = "/teams/"
 	KeyPrefixOwnership     = "/ownership/"
 	KeyPrefixLabels        = "/labels/"
+	KeyPrefixNodes         = "/nodes/"
 	KeyPrefixIdPs          = "/idps/"
 	KeyPrefixIdPClients    = "/idp_clients/"
 )
@@ -518,16 +603,153 @@ const (
 
 // InstanceHealth represents the connectivity status of an instance
 type InstanceHealth struct {
-	InstanceID string    `json:"instance_id"`
-	Name       string    `json:"name"`
-	Status     string    `json:"status"` // Connected, Disconnected, Unknown
-	LastCheck  time.Time `json:"last_check"`
+	InstanceID string `json:"instance_id"`
+	Name       string `json:"name"`
+	// Deployment type: standard or decoupled (spec v3.0 §3.7). The frontend
+	// renders it as a friendly label in the overview's instance-type column.
+	Type string `json:"type"`
+	// CreatedAt lets the overview sort its rows in registration order, the
+	// same order the instances list is read in. Omitted for answers that do
+	// not carry it (an older backend), where the overview falls back to id.
+	CreatedAt NullTime  `json:"created_at,omitempty"`
+	Status    string    `json:"status"` // Connected, Disconnected, Unknown
+	LastCheck time.Time `json:"last_check"`
 	// Code is set whenever Status is not Connected: one of the HealthCode*
 	// constants.
 	Code string `json:"code,omitempty"`
 	// Error is the probe's own error, for a super_admin only: it quotes the
 	// Admin API address (#309). Everyone else reads Code.
 	Error string `json:"error,omitempty"`
+	// NodeSource is the instance's, resolved: with Type, what kind of
+	// deployment it is.
+	NodeSource string `json:"node_source"`
+	// Cluster health fields (added for decoupled instances)
+	NodesActiveCount  int           `json:"nodes_active_count,omitempty"`
+	NodeDisabledCount int           `json:"node_disabled_count,omitempty"`
+	NodesHealthy      int           `json:"nodes_healthy,omitempty"`
+	NodesDegraded     int           `json:"nodes_degraded,omitempty"`
+	NodesUnreachable  int           `json:"nodes_unreachable,omitempty"`
+	NodesUnknown      int           `json:"nodes_unknown,omitempty"`
+	NodesLeftOut      int           `json:"nodes_left_out,omitempty"`
+	ClusterHealth     ClusterHealth `json:"cluster_health,omitempty"`
+	ClusterReason     ClusterReason `json:"cluster_reason,omitempty"`
+	// Nodes lists each supervised node with its current state, for the
+	// overview's expandable CP row (spec v3.0 §6.9 — all roles). It carries
+	// states only: no URLs, no actions (§5.3 — the topology stays
+	// super_admin-only).
+	Nodes []InstanceNodeHealth `json:"nodes,omitempty"`
+}
+
+// WithoutNodes returns a copy of h without its cluster fields and node
+// list: what the overview shows a user who is not a super admin.
+func (h InstanceHealth) WithoutNodes() InstanceHealth {
+	h.NodesActiveCount = 0
+	h.NodeDisabledCount = 0
+	h.NodesHealthy = 0
+	h.NodesDegraded = 0
+	h.NodesUnreachable = 0
+	h.NodesUnknown = 0
+	h.ClusterHealth = ""
+	h.ClusterReason = ""
+	h.NodesLeftOut = 0
+	h.Nodes = nil
+	return h
+}
+
+// SetCluster gives h the cluster fields of its instance.
+func (h *InstanceHealth) SetCluster(s ClusterSummary) {
+	h.NodesActiveCount = s.NodesActiveCount
+	h.NodeDisabledCount = s.NodeDisabledCount
+	h.NodesHealthy = s.NodesHealthy
+	h.NodesDegraded = s.NodesDegraded
+	h.NodesUnreachable = s.NodesUnreachable
+	h.NodesUnknown = s.NodesUnknown
+	h.NodesLeftOut = s.NodesLeftOut
+	h.ClusterHealth = s.ClusterHealth
+	h.ClusterReason = s.ClusterReason
+}
+
+// WithoutNodes returns a copy of d whose instances carry no cluster fields
+// nor nodes. d itself is left alone: it is the overview every reader shares.
+func (d *OverviewData) WithoutNodes() *OverviewData {
+	if d == nil {
+		return nil
+	}
+	out := *d
+	if d.CurrentInstance != nil {
+		current := d.CurrentInstance.WithoutNodes()
+		out.CurrentInstance = &current
+	}
+	out.AllInstances = make([]InstanceHealth, len(d.AllInstances))
+	for i, h := range d.AllInstances {
+		out.AllInstances[i] = h.WithoutNodes()
+	}
+	return &out
+}
+
+// InstanceNodeHealth is the overview's read-only snapshot of one node.
+type InstanceNodeHealth struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	State   string `json:"state"`
+	// DegradedReason explains a degraded state: control_api_down,
+	// gateway_down or gateway_tls_error (spec v3.0 §3.2).
+	DegradedReason   string    `json:"degraded_reason,omitempty"`
+	GatewayState     string    `json:"gateway_state,omitempty"`
+	ControlReachable bool      `json:"control_reachable"`
+	ConfigState      string    `json:"config_state,omitempty"`
+	PluginsState     string    `json:"plugins_state,omitempty"`
+	DisabledAt       *NullTime `json:"disabled_at"`
+	DisabledReminder bool      `json:"disabled_reminder"`
+	// The Admin API of a server of a standard cluster and how it is. Only in
+	// the instance list's answer to the super admin (clusters spec §7.2):
+	// nowhere else may an address be read.
+	AdminAPIURL   string        `json:"admin_api_url,omitempty"`
+	AdminAPIState AdminAPIState `json:"admin_api_state,omitempty"`
+}
+
+// ClusterSummary is the cluster line of an instance with supervised nodes:
+// its state, the reason for a critical or degraded state, and the node
+// counters. Disabled nodes count apart and in no other counter.
+type ClusterSummary struct {
+	ClusterHealth     ClusterHealth `json:"cluster_health"`
+	ClusterReason     ClusterReason `json:"cluster_reason,omitempty"`
+	NodesActiveCount  int           `json:"nodes_active_count"`
+	NodeDisabledCount int           `json:"node_disabled_count"`
+	NodesHealthy      int           `json:"nodes_healthy"`
+	NodesDegraded     int           `json:"nodes_degraded"`
+	NodesUnreachable  int           `json:"nodes_unreachable"`
+	NodesUnknown      int           `json:"nodes_unknown"`
+	// NodesLeftOut is how many more nodes DNS found than an instance may have.
+	NodesLeftOut int `json:"nodes_left_out,omitempty"`
+}
+
+// ClusterNode is one node as GET /instances/:id/cluster shows it to every
+// role on the instance: states only. It never carries an address or
+// last_error, which reveal the internal network (spec v3.1 §5.3, #309).
+type ClusterNode struct {
+	InstanceNodeHealth
+	// HasGateway says the node has a traffic address, so a route test can
+	// target it - without saying what the address is.
+	HasGateway     bool       `json:"has_gateway"`
+	RoutesState    string     `json:"routes_state,omitempty"`
+	ServicesState  string     `json:"services_state,omitempty"`
+	UpstreamsState string     `json:"upstreams_state,omitempty"`
+	DriftTypes     []string   `json:"drift_types,omitempty"`
+	LastCheckAt    *time.Time `json:"last_check_at,omitempty"`
+}
+
+// InstanceCluster is the answer of GET /instances/:id/cluster.
+type InstanceCluster struct {
+	InstanceID string `json:"instance_id"`
+	Type       string `json:"type"`
+	// HasGateway says the instance has a traffic address of its own, for a
+	// cluster its load balancer's, so a route test can go through it - without
+	// saying what the address is.
+	HasGateway bool `json:"has_gateway"`
+	ClusterSummary
+	Nodes []ClusterNode `json:"nodes"`
 }
 
 // InstanceDependencies describes everything that still references an instance.
@@ -554,6 +776,8 @@ type InstanceDependencies struct {
 	// OwnershipRecords counts /ownership/<instanceID>/... records that would be
 	// orphaned by the deletion.
 	OwnershipRecords int `json:"ownership_records"`
+	// Nodes counts the nodes entered by hand, deleted with the instance.
+	Nodes int `json:"nodes"`
 
 	// Reachable reports whether every gateway count could be established. When
 	// false the counts above are unknown, not zero.
@@ -582,7 +806,7 @@ func (d InstanceDependencies) RequiresConfirmation() bool {
 	if !d.Reachable {
 		return true
 	}
-	return d.TotalGatewayResources() > 0 || d.UserAssignments > 0 || d.OwnershipRecords > 0
+	return d.TotalGatewayResources() > 0 || d.UserAssignments > 0 || d.OwnershipRecords > 0 || d.Nodes > 0
 }
 
 // ResourceStats contains counts for APISIX resources
@@ -641,3 +865,240 @@ func DefaultPasswordPolicy() PasswordPolicy {
 		LockoutWindowMinutes: 15,
 	}
 }
+
+// Node represents a data plane node in a decoupled APISIX instance
+type Node struct {
+	ID            string `json:"id"`
+	InstanceID    string `json:"instance_id"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	GatewayURL    string `json:"gateway_url"`
+	ControlAPIURL string `json:"control_api_url"`
+	// AdminAPIURL is where this server of a standard cluster can be
+	// configured, for when the cluster's own Admin API is down. Optional.
+	AdminAPIURL string `json:"admin_api_url,omitempty"`
+	// AdminKey is the key of this server's Admin API: each server has its own.
+	// It is stored, and never sent to a browser: see WithoutSecrets.
+	AdminKey string `json:"admin_key,omitempty"`
+	// VerifiedAdminAPIURL is the AdminAPIURL found to hold the cluster's
+	// configuration, and VerifiedAgainst the cluster's Admin API it was
+	// compared with: both written by the dashboard alone, by
+	// services.VerifyAdminAPI, and read by services.AdminAPIVerified.
+	VerifiedAdminAPIURL string    `json:"verified_admin_api_url,omitempty"`
+	VerifiedAgainst     string    `json:"verified_against,omitempty"`
+	Tags                []string  `json:"tags"`
+	Enabled             bool      `json:"enabled"` // spec v3.0 §4: disabled nodes are not probed nor counted
+	DisabledAt          *NullTime `json:"disabled_at"`
+	CreatedAt           NullTime  `json:"created_at"`
+	UpdatedAt           NullTime  `json:"updated_at"`
+	// TLSName is the name the certificate of a node found by DNS is for: its
+	// address has none. Never stored, like the node.
+	TLSName string `json:"-"`
+}
+
+// WithoutSecrets is a copy of the node as it is answered, without its admin
+// key.
+func (n Node) WithoutSecrets() Node {
+	n.AdminKey = ""
+	return n
+}
+
+// AdminAPIState is how the Admin API of a server of a standard cluster is
+// (clusters spec §4.1). Empty until it is first checked.
+type AdminAPIState string
+
+const (
+	AdminAPIStateUp            AdminAPIState = "up"
+	AdminAPIStateDown          AdminAPIState = "down"
+	AdminAPIStateKeyRefused    AdminAPIState = "key_refused"
+	AdminAPIStateNotVerified   AdminAPIState = "not_verified"
+	AdminAPIStateDifferent     AdminAPIState = "different"
+	AdminAPIStateNotConfigured AdminAPIState = "not_configured"
+)
+
+// NodeState represents the overall state of a node
+type NodeState string
+
+const (
+	NodeStateUnknown     NodeState = "unknown"
+	NodeStateHealthy     NodeState = "healthy"
+	NodeStateDegraded    NodeState = "degraded"
+	NodeStateUnreachable NodeState = "unreachable"
+	NodeStateDisabled    NodeState = "disabled"
+)
+
+// Why a node is degraded: exactly one of its two channels fails (spec v3.0
+// §3.2).
+const (
+	// DegradedReasonControlAPIDown: the Control API does not answer 2xx, the
+	// gateway does.
+	DegradedReasonControlAPIDown = "control_api_down"
+	// DegradedReasonGatewayDown: the gateway gives no HTTP response.
+	DegradedReasonGatewayDown = "gateway_down"
+	// DegradedReasonGatewayTLSError: the gateway's TLS handshake failed; the
+	// listener may well run, with no certificate for the address used.
+	DegradedReasonGatewayTLSError = "gateway_tls_error"
+)
+
+// ConfigSyncState represents configuration synchronization state
+type ConfigSyncState string
+
+const (
+	ConfigSyncUnknown      ConfigSyncState = "unknown"
+	ConfigSyncInSync       ConfigSyncState = "in_sync"
+	ConfigSyncDriftPending ConfigSyncState = "drift_pending"
+	ConfigSyncDrift        ConfigSyncState = "drift"
+	ConfigSyncTooLarge     ConfigSyncState = "too_large"
+	ConfigSyncNA           ConfigSyncState = "na"
+)
+
+// GatewayState represents the traffic channel state
+type GatewayState string
+
+const (
+	GatewayStateUp            GatewayState = "up"
+	GatewayStateDown          GatewayState = "down"
+	GatewayStateTLSError      GatewayState = "tls_error"
+	GatewayStateNotConfigured GatewayState = "not_configured"
+	GatewayStateUnknown       GatewayState = "unknown"
+)
+
+// PluginSyncState represents plugin schema synchronization state
+type PluginSyncState string
+
+const (
+	PluginSyncSame      PluginSyncState = "same"
+	PluginSyncDifferent PluginSyncState = "different"
+	PluginSyncNA        PluginSyncState = "na"
+	PluginSyncUnknown   PluginSyncState = "unknown"
+)
+
+// ClusterHealth represents the overall health state of a node cluster
+type ClusterHealth string
+
+const (
+	ClusterHealthAbsent   ClusterHealth = "absent"
+	ClusterHealthUnknown  ClusterHealth = "unknown"
+	ClusterHealthCritical ClusterHealth = "critical"
+	ClusterHealthDegraded ClusterHealth = "degraded"
+	ClusterHealthHealthy  ClusterHealth = "healthy"
+)
+
+// ClusterReason says why a cluster is critical or degraded.
+type ClusterReason string
+
+const (
+	// ClusterReasonNoTraffic: no active node has its traffic channel up.
+	ClusterReasonNoTraffic ClusterReason = "no_traffic"
+	// ClusterReasonNodeDown: at least one active node is degraded or
+	// unreachable.
+	ClusterReasonNodeDown ClusterReason = "node_down"
+	// ClusterReasonDrift: every node is up, but one holds a confirmed drift.
+	ClusterReasonDrift ClusterReason = "drift"
+	// ClusterReasonDNSFailed: the name the nodes are found from does not
+	// exist, or DNS does not answer.
+	ClusterReasonDNSFailed ClusterReason = "dns_failed"
+	// ClusterReasonDNSEmpty: that name exists, and has no address.
+	ClusterReasonDNSEmpty ClusterReason = "dns_empty"
+)
+
+// ConfigDiff is how one resource type of a node differs from the reference:
+// the first ids (at most 20, sorted) and how many differ in all.
+type ConfigDiff struct {
+	IDs   []string `json:"ids"`
+	Total int      `json:"total"`
+	// Held is how many of the first IDs the reference still holds: those can
+	// be opened. The others are left over on the node, deleted at the
+	// reference.
+	Held int `json:"held"`
+}
+
+// NodeStatusCache represents the cached status of a single node
+type NodeStatusCache struct {
+	State          NodeState `json:"state"`
+	DegradedReason string    `json:"degraded_reason,omitempty"`
+	// LastCheckAt is absent for a node never checked, one declared disabled.
+	LastCheckAt time.Time `json:"last_check_at,omitzero"`
+	LastError   string    `json:"last_error,omitempty"`
+	ControlAPI  struct {
+		Reachable bool  `json:"reachable"`
+		LatencyMs int64 `json:"latency_ms"`
+	} `json:"control_api"`
+	Gateway struct {
+		State      GatewayState `json:"state"`
+		HTTPStatus int          `json:"http_status,omitempty"`
+		LatencyMs  int64        `json:"latency_ms"`
+	} `json:"gateway"`
+	Config struct {
+		State             ConfigSyncState `json:"state"`
+		RoutesState       ConfigSyncState `json:"routes_state"`
+		ServicesState     ConfigSyncState `json:"services_state"`
+		UpstreamsState    ConfigSyncState `json:"upstreams_state"`
+		DriftTypes        []string        `json:"drift_types,omitempty"`
+		DriftCycles       int             `json:"drift_cycles"`
+		MaxIndexRoutes    int64           `json:"max_index_routes"`
+		MaxIndexServices  int64           `json:"max_index_services"`
+		MaxIndexUpstreams int64           `json:"max_index_upstreams"`
+		Behind            bool            `json:"behind,omitempty"`
+		Ahead             bool            `json:"ahead,omitempty"`
+		// Diff lists, per resource type, the ids the node holds otherwise
+		// than the reference (spec v3.1 §3.7), for the super admin's drawer.
+		Diff map[string]ConfigDiff `json:"diff,omitempty"`
+	} `json:"config"`
+	Plugins struct {
+		State             PluginSyncState `json:"state"`
+		SchemaFingerprint string          `json:"schema_fingerprint,omitempty"`
+	} `json:"plugins"`
+	AdminAPIState    AdminAPIState `json:"admin_api_state,omitempty"`
+	DisabledReminder bool          `json:"disabled_reminder"`
+}
+
+// RouteTestTarget specifies where to send the test request
+type RouteTestTarget struct {
+	Type   string `json:"type"`              // instance, node, all_nodes
+	NodeID string `json:"node_id,omitempty"` // required when type=node
+}
+
+// RouteTestResponse contains results from targeted route tests
+type RouteTestResponse struct {
+	Results []RouteTestResult `json:"results"`
+}
+
+// RouteTestResult contains the result of a single route test
+type RouteTestResult struct {
+	Target        string            `json:"target"`                   // "instance" or "node"
+	NodeID        string            `json:"node_id,omitempty"`        // populated when target=node
+	NodeName      string            `json:"node_name,omitempty"`      // populated when target=node
+	Status        int               `json:"status,omitempty"`         // HTTP status code
+	StatusText    string            `json:"status_text,omitempty"`    // HTTP status text
+	Headers       map[string]string `json:"headers,omitempty"`        // response headers
+	Body          string            `json:"body,omitempty"`           // response body (may be truncated)
+	DurationMs    int64             `json:"duration_ms,omitempty"`    // request duration
+	Error         string            `json:"error,omitempty"`          // error message if request failed; for a node, the super admin's only
+	ErrorCode     string            `json:"error_code,omitempty"`     // one of RouteTestError*, whenever the request failed
+	SkippedReason string            `json:"skipped_reason,omitempty"` // reason if not executed (e.g., no_gateway_url)
+}
+
+// Why a route test got no answer, for those who may not read the error itself:
+// it quotes the address that was dialled.
+const (
+	RouteTestErrorTimeout     = "timeout"
+	RouteTestErrorUnreachable = "unreachable"
+)
+
+// Error codes for route testing
+const (
+	ErrorCodeNodeNotFound            = "node_not_found"
+	ErrorCodeNodeDisabled            = "node_disabled"
+	ErrorCodeUnsafeMethodForAllNodes = "unsafe_method_for_all_nodes"
+	// ErrorCodeAllNodesSuperAdminOnly: only a super admin may fan a test out
+	// to every node (spec v3.0 §5.3, §7.2).
+	ErrorCodeAllNodesSuperAdminOnly = "all_nodes_requires_super_admin"
+	ErrorCodeNoGatewayURL           = "no_gateway_url"
+	// ErrorCodeNoTestableNode: a test on all nodes, of an instance none of
+	// whose enabled nodes has a traffic address.
+	ErrorCodeNoTestableNode = "no_testable_node"
+	// ErrorCodeNodeHasNoGateway: a test aimed at one node that has no traffic
+	// address (spec v3.1 §7, 422).
+	ErrorCodeNodeHasNoGateway = "node_has_no_gateway"
+)

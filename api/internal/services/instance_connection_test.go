@@ -96,7 +96,7 @@ func TestConnectionRequiresAnAdminAPIAnswer(t *testing.T) {
 		}))
 		defer gateway.Close()
 
-		err := NewInstanceService(nil).TestConnection(
+		err := NewInstanceService(nil, nil).TestConnection(
 			context.Background(),
 			&models.Instance{AdminAPIURL: gateway.URL},
 		)
@@ -126,7 +126,7 @@ func TestConnectionRequiresAnAdminAPIAnswer(t *testing.T) {
 			}))
 			defer gateway.Close()
 
-			err := NewInstanceService(nil).TestConnection(
+			err := NewInstanceService(nil, nil).TestConnection(
 				context.Background(),
 				&models.Instance{AdminAPIURL: gateway.URL},
 			)

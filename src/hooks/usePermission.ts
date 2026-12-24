@@ -33,11 +33,11 @@ export type Role = 'super_admin' | 'instance_admin' | 'developer' | 'viewer';
 // by URL still explains itself; it is no longer offered (#172).
 const DEVELOPER_RESOURCES = new Set([
   '/routes', '/services', '/upstreams', '/consumers', '/consumer_groups',
-  '/stream_routes', '/overview',
+  '/stream_routes', '/overview', '/nodes',
 ]);
 
 // Resources that require super_admin
-const SUPER_ADMIN_ONLY = new Set(['/users', '/instances', '/teams']);
+const SUPER_ADMIN_ONLY = new Set(['/users', '/instances', '/teams', '/instances/:id/nodes']);
 
 // Resources an admin of the current instance reaches too: settings holds the
 // OIDC clients of that instance next to what only a super admin may change.

@@ -21,11 +21,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/config"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/handlers"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
@@ -40,7 +43,10 @@ const (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("Failed to load configuration: %v", err)
+	}
 
 	if cfg.JWT.Secret == "" || cfg.JWT.Secret == legacyDefaultJWTSecret {
 		log.Fatal("JWT_SECRET is required and must not be the documented default. Generate one with: openssl rand -hex 32")
@@ -59,7 +65,8 @@ func main() {
 
 	// Initialize services
 	authService := services.NewAuthService(etcdClient, *cfg)
-	instanceService := services.NewInstanceService(etcdClient)
+	nodeService := services.NewNodeService(etcdClient, cfg)
+	instanceService := services.NewInstanceService(etcdClient, nodeService)
 	teamService := services.NewTeamService(etcdClient)
 	ownershipService := services.NewOwnershipService(etcdClient)
 	// Once per etcd, before anything is served: plugin configs, SSLs and protos
@@ -83,18 +90,42 @@ func main() {
 	overviewService := services.NewOverviewService(instanceService, ownershipService)
 	policyService := services.NewPolicyService(etcdClient)
 
+	// Initialize node polling infrastructure
+	nodeStatusCache := cache.NewNodeStatusCache()
+	// A state whose last check is older than three poll intervals reads as
+	// unknown (spec v3.0 §3.2): a stuck poller must not leave a stale
+	// "healthy" on screen. The interval was validated by config.Load.
+	if pollInterval, err := time.ParseDuration(cfg.Node.PollInterval); err == nil {
+		nodeStatusCache.SetStaleAfter(3 * pollInterval)
+	}
+	// The servers of a standard cluster, through which it is configured when
+	// its own Admin API does not answer.
+	clusterAdmin := services.NewClusterAdmin(etcdClient, cfg)
+	services.UseClusterAdmin(clusterAdmin)
+	nodePoller := services.NewNodePoller(etcdClient, cfg, nodeStatusCache).WithClusterAdmin(clusterAdmin, nodeService).WithDNS(nodeService.DNS())
+
+	// The overview reads the poller's cache for the decoupled instances'
+	// cluster fields (spec v3.0 §6.9) — wired here, where both sides exist.
+	overviewService.WithNodeSupervision(nodeService, nodeStatusCache)
+
+	// Start poller in background
+	pollerCtx, cancelPoller := context.WithCancel(context.Background())
+	defer cancelPoller()
+	go nodePoller.Start(pollerCtx)
+
 	// Initialize handlers
 	authHandler := handlers.NewAuthHandler(authService, teamService, policyService)
+	nodeHandler := handlers.NewNodeHandler(nodeService, instanceService, cfg, nodeStatusCache, nodePoller).WithClusterAdmin(clusterAdmin)
 	teamHandler := handlers.NewTeamHandler(teamService, ownershipService, authService)
 	overviewHandler := handlers.NewOverviewHandler(overviewService)
 	upstreamHandler := handlers.NewUpstreamHandler()
-	routeTestHandler := handlers.NewRouteTestHandler(ownershipService)
+	routeTestHandler := handlers.NewRouteTestHandler(ownershipService, nodeService, cfg)
 	labelHandler := handlers.NewLabelHandler(labelService, authService)
 	wsdlHandler := handlers.NewWsdlHandler()
 	settingsHandler := handlers.NewSettingsHandler(policyService)
 	maintenanceHandler := handlers.NewMaintenanceHandler(maintenanceService)
 	idpService := services.NewIdPService(etcdClient)
-	instanceHandler := handlers.NewInstanceHandler(instanceService, authService, teamService, idpService)
+	instanceHandler := handlers.NewInstanceHandler(instanceService, authService, teamService, nodeService, nodeStatusCache, idpService)
 	proxyHandler := handlers.NewProxyHandler(instanceService, ownershipService, idpService)
 	readRouteHosts, listRoutes := handlers.NewIdPRouteReaders()
 	// One Keycloak client per connection, so its service-account token is
@@ -113,7 +144,7 @@ func main() {
 	}
 
 	// Setup router
-	router := setupRouter(authService, instanceService, authHandler, instanceHandler, teamHandler, overviewHandler, proxyHandler, upstreamHandler, routeTestHandler, labelHandler, wsdlHandler, settingsHandler, maintenanceHandler, idpHandler, cfg.Server.UIDir)
+	router := setupRouter(authService, instanceService, authHandler, instanceHandler, nodeHandler, teamHandler, overviewHandler, proxyHandler, upstreamHandler, routeTestHandler, labelHandler, wsdlHandler, settingsHandler, maintenanceHandler, idpHandler, cfg.Server.UIDir)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -133,12 +164,49 @@ func main() {
 		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       2 * time.Minute,
 	}
-	if err := srv.ListenAndServe(); err != nil {
+
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	stopPoller := func() {
+		cancelPoller()
+		nodePoller.Stop()
+	}
+	if err := serve(srv, signals, stopPoller, shutdownGrace); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
 }
 
-func setupRouter(authService *services.AuthService, instanceService *services.InstanceService, authHandler *handlers.AuthHandler, instanceHandler *handlers.InstanceHandler, teamHandler *handlers.TeamHandler, overviewHandler *handlers.OverviewHandler, proxyHandler *handlers.ProxyHandler, upstreamHandler *handlers.UpstreamHandler, routeTestHandler *handlers.RouteTestHandler, labelHandler *handlers.LabelHandler, wsdlHandler *handlers.WsdlHandler, settingsHandler *handlers.SettingsHandler, maintenanceHandler *handlers.MaintenanceHandler, idpHandler *handlers.IdPHandler, uiDir string) *gin.Engine {
+// shutdownGrace is how long the requests under way have to finish once the
+// process is asked to stop: within the 30 s Kubernetes gives a pod by default.
+const shutdownGrace = 25 * time.Second
+
+// serve runs srv until a signal comes, then stops what stop stops and lets
+// the requests under way finish, for grace at most. It returns once they
+// have: ListenAndServe returns as soon as the listener is closed, and main
+// returning then ended the requests the shutdown was there to wait for. The
+// error is the server's, when it could not start.
+func serve(srv *http.Server, signals <-chan os.Signal, stop func(), grace time.Duration) error {
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		<-signals
+		log.Println("Shutting down gracefully...")
+		stop()
+		ctx, cancel := context.WithTimeout(context.Background(), grace)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("Requests still under way after %s were cut short: %v", grace, err)
+		}
+	}()
+
+	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+		return err
+	}
+	<-stopped
+	return nil
+}
+
+func setupRouter(authService *services.AuthService, instanceService *services.InstanceService, authHandler *handlers.AuthHandler, instanceHandler *handlers.InstanceHandler, nodeHandler *handlers.NodeHandler, teamHandler *handlers.TeamHandler, overviewHandler *handlers.OverviewHandler, proxyHandler *handlers.ProxyHandler, upstreamHandler *handlers.UpstreamHandler, routeTestHandler *handlers.RouteTestHandler, labelHandler *handlers.LabelHandler, wsdlHandler *handlers.WsdlHandler, settingsHandler *handlers.SettingsHandler, maintenanceHandler *handlers.MaintenanceHandler, idpHandler *handlers.IdPHandler, uiDir string) *gin.Engine {
 	router := gin.Default()
 
 	// CORS
@@ -227,6 +295,11 @@ func setupRouter(authService *services.AuthService, instanceService *services.In
 			// Route testing via gateway
 			protected.POST("/test-route", rbac, mayWriteRoutes, limitProbes, routeTestHandler.TestRoute)
 
+			// Cluster and node states of one instance, for every role on it (spec
+			// v3.1 §5.2): no address, no last_error. The handler holds the path's
+			// instance to the one rbac checked.
+			protected.GET("/instances/:id/cluster", rbac, nodeHandler.GetCluster)
+
 			// WSDL fetch (server-side, SSRF-guarded) for the WSDL importer
 			protected.GET("/wsdl/fetch", rbac, mayWriteRoutes, limitWsdl, wsdlHandler.Fetch)
 
@@ -270,6 +343,15 @@ func setupRouter(authService *services.AuthService, instanceService *services.In
 				admin.GET("/instances/:id/dependencies", instanceHandler.GetInstanceDependencies)
 				admin.DELETE("/instances/:id", instanceHandler.DeleteInstance)
 				admin.GET("/instances/:id/test", instanceHandler.TestConnection)
+
+				// Node management
+				admin.GET("/instances/:id/nodes", nodeHandler.ListNodes)
+				admin.POST("/instances/:id/nodes", nodeHandler.CreateNode)
+				admin.GET("/instances/:id/nodes/:nodeId", nodeHandler.GetNode)
+				admin.PUT("/instances/:id/nodes/:nodeId", nodeHandler.UpdateNode)
+				admin.DELETE("/instances/:id/nodes/:nodeId", nodeHandler.DeleteNode)
+				admin.POST("/instances/:id/nodes/:nodeId/test", nodeHandler.TestNodeConnection)
+				admin.POST("/nodes/resolve", nodeHandler.ResolveNodes)
 
 				// Identity provider connections (each handler checks super_admin)
 				admin.GET("/idps", idpHandler.ListIdPs)

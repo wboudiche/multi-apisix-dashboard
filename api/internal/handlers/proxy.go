@@ -45,6 +45,9 @@ var proxyClient = &http.Client{
 	},
 }
 
+// writeOutcomeUnknownCode: a write was sent to APISIX, which did not answer.
+const writeOutcomeUnknownCode = "write_outcome_unknown"
+
 // teamScopedResources: see models.TeamScopedResources, which the maintenance
 // sweep of orphaned ownership records reads too.
 var teamScopedResources = models.TeamScopedResources
@@ -248,11 +251,7 @@ func pluginClientIDs(body []byte) []string {
 // client ids its plugins name: none when it does not exist. An answer it
 // cannot read is an error: the caller fails closed.
 func (h *ProxyHandler) storedClientIDs(ctx context.Context, instance *models.Instance, path string) ([]string, error) {
-	req, err := newAdminRequest(ctx, instance, path)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, instance, path)
 	if err != nil {
 		return nil, err
 	}
@@ -682,31 +681,16 @@ func NewProxyHandler(instanceService *services.InstanceService, ownershipService
 	}
 }
 
+// adminGet reads a path of an instance's Admin API.
+func adminGet(ctx context.Context, instance *models.Instance, path string) (*http.Response, error) {
+	return services.CallAdminAPI(ctx, proxyClient, instance, services.AdminCall{Path: path})
+}
+
 // resourceExists asks the instance's Admin API whether the resource at path is
 // already there. Used to tell a creating PUT apart from a write against an
 // existing but unassigned resource.
-// newAdminRequest builds a GET against an instance's Admin API: the base URL
-// trimmed the one way, the admin key under the one header name. Three places
-// had their own copy of both (#311).
-func newAdminRequest(ctx context.Context, instance *models.Instance, path string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		strings.TrimRight(instance.AdminAPIURL, "/")+"/apisix/admin"+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	if instance.AdminKey != "" {
-		req.Header.Set("X-API-Key", instance.AdminKey)
-	}
-	return req, nil
-}
-
 func (h *ProxyHandler) resourceExists(ctx context.Context, instance *models.Instance, path string) (bool, error) {
-	req, err := newAdminRequest(ctx, instance, path)
-	if err != nil {
-		return false, err
-	}
-
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, instance, path)
 	if err != nil {
 		return false, err
 	}
@@ -1008,9 +992,9 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 	}
 
 	// 2. Prepare and execute proxy request
-	targetURL := strings.TrimRight(instance.AdminAPIURL, "/") + "/apisix/admin" + path
+	target := path
 	if len(query) > 0 {
-		targetURL += "?" + query.Encode()
+		target += "?" + query.Encode()
 	}
 
 	// The dashboard injects its own fields into GET responses (see step 4). A
@@ -1053,7 +1037,7 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		}
 	}
 
-	proxyReq, _ := http.NewRequest(c.Request.Method, targetURL, bytes.NewReader(bodyBytes))
+	header := http.Header{}
 	for key, values := range c.Request.Header {
 		// If-None-Match is a contract between the dashboard and this proxy
 		// (see createOnlyRequested); APISIX has no business acting on it.
@@ -1061,16 +1045,22 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		// redacted - so it is asked for in an encoding this proxy reads, which
 		// the transport negotiates and decodes on its own.
 		if key != "Host" && key != "Authorization" && key != "If-None-Match" && key != "Accept-Encoding" {
-			for _, v := range values {
-				proxyReq.Header.Add(key, v)
-			}
+			header[key] = values
 		}
 	}
-	if instance.AdminKey != "" {
-		proxyReq.Header.Set("X-API-Key", instance.AdminKey)
-	}
 
-	resp, err := proxyClient.Do(proxyReq)
+	// Not the caller's context: a write under way is not cut short because the
+	// page that sent it was closed.
+	resp, err := services.CallAdminAPI(context.WithoutCancel(c.Request.Context()), proxyClient, instance, services.AdminCall{
+		Method: c.Request.Method,
+		Path:   target,
+		Header: header,
+		Body:   bodyBytes,
+	})
+	if errors.Is(err, services.ErrWriteOutcomeUnknown) {
+		refuse(c, http.StatusBadGateway, err.Error(), writeOutcomeUnknownCode)
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to connect to APISIX: " + err.Error()})
 		return
@@ -1367,9 +1357,10 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 						case err == nil:
 							reading = upstreamHealthReading{Health: answer}
 							h.upstreamHealth.put(instanceID, reading)
-						case errors.Is(err, errNoControlAPI):
+						case errors.Is(err, errNoControlAPI), errors.Is(err, errNodesSupervised):
 							// Not an incident: most gateways expose no control
-							// API. Cached as a failure so the next page does
+							// API, and a control plane's is not read (spec v3.1
+							// §3.3). Cached as a failure so the next page does
 							// not ask again either, and no warning is raised.
 							reading = upstreamHealthReading{Failed: true}
 							h.upstreamHealth.put(instanceID, reading)
@@ -1677,16 +1668,7 @@ func (h *ProxyHandler) ReassignOwnership(c *gin.Context) {
 // service carrying its upstream inline is recorded as such: it has no id to
 // match, but its routes do reach a backend.
 func fetchServiceUpstreams(ctx context.Context, instance *models.Instance) (serviceUpstreams, error) {
-	url := strings.TrimRight(instance.AdminAPIURL, "/") + "/apisix/admin/services"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	if instance.AdminKey != "" {
-		req.Header.Set("X-API-Key", instance.AdminKey)
-	}
-
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, instance, "/services")
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,199 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# The dashboard and the etcd it keeps its own data in: users, teams, instances
+# and their admin keys. APISIX has another etcd.
+#
+# Needs the Secret "dashboard", see README.md.
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard
+  namespace: apisix-dashboard
+spec:
+  selector:
+    app.kubernetes.io/name: dashboard
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard
+  namespace: apisix-dashboard
+spec:
+  # One only: each replica would supervise every APISIX pod.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard
+  template:
+    metadata:
+      labels:
+        # The NetworkPolicies let the dashboard in by this label.
+        app.kubernetes.io/name: dashboard
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dashboard
+          image: ghcr.io/wboudiche/multi-apisix-dashboard:latest
+          env:
+            - name: ETCD_ENDPOINTS
+              value: http://dashboard-etcd:2379
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: dashboard
+                  key: jwt-secret
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dashboard
+                  key: admin-password
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard-etcd
+  namespace: apisix-dashboard
+spec:
+  selector:
+    app.kubernetes.io/name: dashboard-etcd
+  ports:
+    - name: client
+      port: 2379
+      targetPort: client
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dashboard-etcd
+  namespace: apisix-dashboard
+spec:
+  # Not to be raised: this etcd runs on its own.
+  replicas: 1
+  serviceName: dashboard-etcd
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard-etcd
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dashboard-etcd
+    spec:
+      automountServiceAccountToken: false
+      # etcd reads every variable whose name starts with ETCD_.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: etcd
+          image: quay.io/coreos/etcd:v3.5.36
+          command:
+            - etcd
+            - --name=dashboard-etcd
+            - --data-dir=/var/lib/etcd/data
+            - --listen-client-urls=http://0.0.0.0:2379
+            - --advertise-client-urls=http://dashboard-etcd:2379
+            - --listen-metrics-urls=http://0.0.0.0:2381
+          ports:
+            - name: client
+              containerPort: 2379
+            - name: metrics
+              containerPort: 2381
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: metrics
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/etcd
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
+---
+# This etcd has no password and holds the admin keys: only the dashboard may
+# reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dashboard-etcd
+  namespace: apisix-dashboard
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard-etcd
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: dashboard
+      ports:
+        - port: 2379

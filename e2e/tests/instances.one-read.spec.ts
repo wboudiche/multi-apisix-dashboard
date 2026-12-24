@@ -54,8 +54,13 @@ test('is read once for a page that guards on it and shows it in the header', asy
   });
 
   // The fixture has already loaded a page, and its own read of the list must
-  // not be counted against this one.
+  // not be counted against this one. Neither must the read of the page opened
+  // here: page.goto returns at the load event, before the app has asked for
+  // the list, and a read still on its way when the counter is reset is
+  // counted, then cancelled by the reload. The header shows its selector once
+  // it has the list, so the count starts after that.
   await page.goto('/ui/routes');
+  await expect(adminPom.headerInstanceSelect(page)).toBeVisible({ timeout: 20000 });
   reads.length = 0;
   await page.reload();
   // The guarded page has rendered, so both readers have had what they needed.
@@ -80,6 +85,8 @@ test('and once more for the page that used to read it a third time', async ({ pa
 
   await adminPom.toInstances(page);
   await adminPom.isInstancesPage(page);
+  // As above: not before this page has its list.
+  await expect(adminPom.headerInstanceSelect(page)).toBeVisible();
   reads.length = 0;
   await page.reload();
   await adminPom.isInstancesPage(page);

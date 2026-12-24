@@ -33,6 +33,7 @@ import IconGroup from '~icons/material-symbols/group';
 import IconGroups from '~icons/material-symbols/groups';
 import IconChevronLeft from '~icons/material-symbols/keyboard-arrow-left';
 import IconChevronRight from '~icons/material-symbols/keyboard-arrow-right';
+import IconLan from '~icons/material-symbols/lan';
 import IconLayers from '~icons/material-symbols/layers';
 import IconPassword from '~icons/material-symbols/password';
 import IconPerson from '~icons/material-symbols/person';
@@ -51,6 +52,7 @@ const iconMap: Record<string, React.ReactNode> = {
   dns: <IconDns />,
   group: <IconGroup />,
   groups: <IconGroups />,
+  lan: <IconLan />,
   'vpn-key': <IconVpnKey />,
   rule: <IconRule />,
   extension: <IconExtension />,

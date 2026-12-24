@@ -201,6 +201,14 @@ describe('a refusal the backend names by a code', () => {
     expect(message).not.toBe(sentence);
   });
 
+  it('a write with no answer is said as one, not as a gateway that is down', async () => {
+    const message = await shownAfter(
+      refusedWith(502, { error: 'x', error_msg: 'x', code: 'write_outcome_unknown' })
+    );
+    expect(message).toBe(i18n.t('error.writeOutcomeUnknown'));
+    expect(store().get(proxyErrorAtom)).toBeNull();
+  });
+
   it('team_required says to ask an admin when the account has no team to choose', async () => {
     // One code to the backend, two situations to the reader: told to choose a
     // team in the header, an account with none finds none there.

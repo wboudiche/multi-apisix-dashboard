@@ -23,6 +23,7 @@ import {
   useNavigate,
   useParams,
 } from '@tanstack/react-router';
+import { useAtomValue } from 'jotai';
 import { useCallback, useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -60,7 +61,9 @@ import { RouteTestDrawer } from '@/components/page/RouteTestDrawer';
 import { API_ROUTES } from '@/config/constant';
 import { req } from '@/config/req';
 import { usePermission } from '@/hooks/usePermission';
+import { currentInstanceIdAtom } from '@/stores/instance';
 import { type APISIXType } from '@/types/schema/apisix';
+import { testHostOf } from '@/utils/route-test-target';
 import { extractSoapAction } from '@/utils/soap-route';
 import { proxyFailureText } from '@/utils/team-refusal';
 import IconCode from '~icons/material-symbols/code';
@@ -189,6 +192,7 @@ export const RouteDetail = (props: RouteDetailProps) => {
   const { t } = useTranslation();
   const [readOnly, setReadOnly] = useBoolean(true);
   const { isAdmin, canWriteResource, canWriteOwner } = usePermission();
+  const instanceId = useAtomValue(currentInstanceIdAtom);
   // The backend keeps the route test for those who can write routes on the
   const [jsonDrawerOpen, setJsonDrawerOpen] = useBoolean(false);
   const [testDrawerOpen, setTestDrawerOpen] = useBoolean(false);
@@ -199,7 +203,7 @@ export const RouteDetail = (props: RouteDetailProps) => {
   const rawJson = routeQuery.data?.value ?? null;
   const routeUri = rawJson?.uri as string || (rawJson?.uris as string[])?.[0] || '/';
   const routeMethod = (rawJson?.methods as string[])?.[0] || 'GET';
-  const routeHost = rawJson?.host as string || (rawJson?.hosts as string[])?.[0] || undefined;
+  const routeHost = testHostOf(rawJson);
   const routeSoapAction = extractSoapAction(rawJson?.vars);
   const currentTeamId = (rawJson as Record<string, unknown> | null)?.__team_id as string | undefined;
   // The role that counts is the one in the route's team, not the instance's.
@@ -298,6 +302,7 @@ export const RouteDetail = (props: RouteDetailProps) => {
         loading={jsonSaving}
       />
       <RouteTestDrawer
+        instanceId={instanceId}
         opened={testDrawerOpen}
         onClose={() => setTestDrawerOpen(false)}
         routeId={id}

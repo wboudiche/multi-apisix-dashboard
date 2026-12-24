@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
@@ -37,11 +38,7 @@ func readAdminObject(ctx context.Context, inst *models.Instance, path string, de
 	ctx, cancel := context.WithTimeout(ctx, routeLookupTimeout)
 	defer cancel()
 
-	req, err := newAdminRequest(ctx, inst, path)
-	if err != nil {
-		return false, err
-	}
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, inst, path)
 	if err != nil {
 		return false, err
 	}
@@ -72,7 +69,9 @@ type hostFields struct {
 	Host       string   `json:"host"`
 	CreateTime float64  `json:"create_time"`
 	Hosts      []string `json:"hosts"`
-	ServiceID  any      `json:"service_id"`
+	// ServiceID is raw: APISIX takes an id as a string or as a number, and a
+	// number read as a float is written 1.2345678e+07.
+	ServiceID json.RawMessage `json:"service_id"`
 }
 
 func (f hostFields) all() []string {
@@ -100,11 +99,8 @@ func readRoute(ctx context.Context, inst *models.Instance, routeID string) (rout
 		return routeFacts{}, err
 	}
 	facts := routeFacts{Hosts: route.all(), CreateTime: int64(route.CreateTime), Found: true}
-	if len(facts.Hosts) > 0 || route.ServiceID == nil {
-		return facts, nil
-	}
-	serviceID := fmt.Sprint(route.ServiceID)
-	if serviceID == "" {
+	serviceID := strings.Trim(string(route.ServiceID), `"`)
+	if len(facts.Hosts) > 0 || serviceID == "" || serviceID == "null" {
 		return facts, nil
 	}
 	var service hostFields
@@ -138,11 +134,7 @@ func listInstanceRoutes(ctx context.Context, inst *models.Instance) ([]map[strin
 	ctx, cancel := context.WithTimeout(ctx, idpRouteListTimeout)
 	defer cancel()
 
-	req, err := newAdminRequest(ctx, inst, "/routes")
-	if err != nil {
-		return nil, err
-	}
-	resp, err := proxyClient.Do(req)
+	resp, err := adminGet(ctx, inst, "/routes")
 	if err != nil {
 		return nil, err
 	}

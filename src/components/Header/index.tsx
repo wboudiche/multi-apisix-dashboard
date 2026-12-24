@@ -36,7 +36,7 @@ import type { FC } from 'react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { instanceApi, type InstanceHealth } from '@/apis/instances';
+import type { InstanceHealth } from '@/apis/instances';
 import {
   instancesQueryOptions,
   teamsQueryOptions,
@@ -45,9 +45,11 @@ import {
 import { type Team } from '@/apis/teams';
 import apisixLogo from '@/assets/apisix-logo.svg';
 import { BuildIdentity } from '@/components/BuildIdentity';
+import { ClusterHealthDot } from '@/components/ClusterHealthDot';
 import { queryClient } from '@/config/global';
 import { healthReason } from '@/config/health-reason';
 import { roleLabel } from '@/config/role-labels';
+import { useInstancesHealth } from '@/hooks/useInstancesHealth';
 import { usePermission } from '@/hooks/usePermission';
 import { currentUserAtom, logoutActionAtom, userInstancesAtom } from '@/stores/auth';
 import { currentInstanceIdAtom, instancesAtom, setInstancesAtom } from '@/stores/instance';
@@ -58,9 +60,6 @@ import IconMenuOpen from '~icons/material-symbols/menu-open';
 
 import { LanguageMenu } from './LanguageMenu';
 import { ThemeMenu } from './ThemeMenu';
-
-/** How often the header re-probes every gateway it is allowed to see. */
-const HEALTH_POLL_INTERVAL_MS = 30_000;
 
 const Logo = () => {
   const { t } = useTranslation();
@@ -91,8 +90,13 @@ const HealthDot: FC<{ health?: InstanceHealth }> = ({ health }) => {
           : t('header.healthUnknown')
         : t('header.healthChecking');
 
+  // An instance with nodes has a second dot for its data planes, so this one
+  // says which it is: the Admin API's (spec v3.1 §6).
+  const hasNodes = !!health?.cluster_health && health.cluster_health !== 'absent';
+  const tooltip = hasNodes ? t('header.adminApiState', { state: label }) : label;
+
   return (
-    <Tooltip label={label} withArrow>
+    <Tooltip label={tooltip} withArrow>
       <Box
         component="span"
         style={{
@@ -300,38 +304,7 @@ export const Header: FC<HeaderProps> = (props) => {
     enabled: !!currentUser,
   });
 
-  // Identity of the list rather than the array, which is a new reference on
-  // every load even when nothing changed.
-  const instanceIds = instances
-    .map((inst) => inst.id)
-    .sort()
-    .join(',');
-
-  // Health is polled rather than pushed, so it belongs to the data layer like
-  // every other server read. Running it here as an effect meant calling the
-  // fetcher synchronously on mount, which set state during the effect and
-  // cascaded a render on every change to the instance list.
-  const { data: healthMap = {} } = useQuery({
-    // Scoped to the user: the endpoint answers within the caller's own
-    // assignments, so a cached map must not outlive the session that read it.
-    //
-    // Keyed by the list too, because `enabled` only gates the first run. The
-    // instances page writes the same atom this reads, so registering a gateway
-    // there used to leave its dot grey on "Checking…" until the timer next came
-    // round, and deleting one left the removed id in the map.
-    queryKey: ['instance-health', currentUser?.id, instanceIds],
-    queryFn: async () => {
-      const healthData = await instanceApi.listHealth();
-      return Object.fromEntries(
-        healthData.map((h) => [h.instance_id, h])
-      ) as Record<string, InstanceHealth>;
-    },
-    enabled: instances.length > 0,
-    refetchInterval: HEALTH_POLL_INTERVAL_MS,
-    // Health is supplemental: a failed probe leaves the dots on "Checking…"
-    // rather than interrupting whatever the operator is doing.
-    retry: false,
-  });
+  const { data: healthMap = {} } = useInstancesHealth();
 
   const activeUserInstance = userInstances.find(ui => ui.instance_id === currentInstanceId);
   const currentTeam = teams.find((team) => team.id === activeUserInstance?.team_id);
@@ -405,6 +378,7 @@ export const Header: FC<HeaderProps> = (props) => {
           {instances.length > 0 && (
             <Group gap={6} wrap="nowrap">
               <HealthDot health={currentHealth} />
+              <ClusterHealthDot health={currentHealth} />
               <Select
                 data-testid="instance-switcher"
                 aria-label={t('header.selectInstance')}
