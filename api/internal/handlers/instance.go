@@ -1144,8 +1144,9 @@ func healthErrorDetail(probeErr error, isSuperAdmin bool) string {
 // on from server to server (CheckConnected fails over, 5 s an address): three
 // silent servers made 15 s of one instance, on a request the header sends every
 // 30 s. Within it, a cluster of three servers and an address of its own is read
-// to the end.
-const healthBudget = 20 * time.Second
+// to the end: four times services.AdminCheckTimeout, and some to spare, as a
+// check cut short reads Unknown and not Disconnected.
+const healthBudget = 25 * time.Second
 
 // errNotRead: the budget ran out before the check could say anything.
 var errNotRead = errors.New("not checked within the budget")

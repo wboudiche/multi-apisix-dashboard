@@ -455,13 +455,17 @@ func (s *InstanceService) TestConnection(ctx context.Context, instance *models.I
 	return probeOutcome(resp, err, instance)
 }
 
+// AdminCheckTimeout is how long CheckConnected waits for each Admin API it
+// tries.
+const AdminCheckTimeout = 5 * time.Second
+
 // CheckConnected tests whether the instance can be configured: through its own
 // Admin API, or another server's for a standard cluster.
 func (s *InstanceService) CheckConnected(ctx context.Context, instance *models.Instance) error {
 	if instance.AdminAPIURL == "" {
 		return fmt.Errorf("admin API URL is empty")
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: AdminCheckTimeout}
 	resp, err := CallAdminAPI(ctx, client, instance, AdminCall{Path: adminProbePath})
 	return probeOutcome(resp, err, instance)
 }

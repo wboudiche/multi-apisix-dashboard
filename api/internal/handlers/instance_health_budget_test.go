@@ -27,6 +27,7 @@ import (
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/probe"
+	"github.com/wboudiche/multi-apisix-dashboard/api/internal/services"
 )
 
 // The instances of /instances/health are checked side by side: one after
@@ -218,5 +219,17 @@ func TestConnectivityOf_NotOnTheOverviewsSlots(t *testing.T) {
 	check := func(context.Context, *models.Instance) error { return nil }
 	if err := connectivityOf(ctx, new(singleflight.Group), []*models.Instance{{ID: "a"}}, 300*time.Millisecond, check)[0]; err != nil {
 		t.Errorf("%v, want connected with every slot of the overview taken", err)
+	}
+}
+
+// A cluster of three servers and an address of its own, none answering, is
+// Disconnected and not Unknown: the budget leaves the time to try the four,
+// and ends before the header asks again, 30 s later.
+func TestHealthBudget_FourSilentAddresses(t *testing.T) {
+	if silent := 4 * services.AdminCheckTimeout; healthBudget <= silent {
+		t.Errorf("a budget of %v cuts short a check of %v", healthBudget, silent)
+	}
+	if healthBudget >= 30*time.Second {
+		t.Errorf("a budget of %v outlasts the 30 s between two reads", healthBudget)
 	}
 }
