@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ClusterNode, InstanceCluster } from '@/apis/cluster';
 
-import { defaultTargetOf } from './route-test-target';
+import { defaultTargetOf, testHostOf } from './route-test-target';
 
 const node = (id: string, over: Partial<ClusterNode> = {}) =>
   ({ id, name: id, enabled: true, has_gateway: true, ...over }) as ClusterNode;
@@ -39,5 +39,23 @@ describe('defaultTargetOf', () => {
   it('is left to the backend to refuse when nothing can be tested', () => {
     expect(defaultTargetOf(cluster(false, [node('bare', { has_gateway: false })]))).toBeNull();
     expect(defaultTargetOf(undefined)).toBeNull();
+  });
+});
+
+describe('testHostOf', () => {
+  it('is the first host that can be sent as it is', () => {
+    expect(testHostOf({ host: 'a.example.com' })).toBe('a.example.com');
+    expect(testHostOf({ hosts: ['*.example.com', 'b.example.org'] })).toBe('b.example.org');
+  });
+
+  it('is the wildcard of a route that has nothing else', () => {
+    expect(testHostOf({ host: '*.example.com' })).toBe('*.example.com');
+    expect(testHostOf({ hosts: ['*.example.com', '*.example.org'] })).toBe('*.example.com');
+  });
+
+  it('is nothing for a route bound to no host', () => {
+    expect(testHostOf({})).toBeUndefined();
+    expect(testHostOf({ host: '', hosts: [] })).toBeUndefined();
+    expect(testHostOf(null)).toBeUndefined();
   });
 });

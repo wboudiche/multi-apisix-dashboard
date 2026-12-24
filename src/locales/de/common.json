@@ -940,6 +940,7 @@
       "noSuchRoute": "Diese Route existiert auf dieser Instanz nicht mehr.",
       "pathNotMatched": "Dieser Pfad passt nicht zu dieser Route.",
       "hostNotMatched": "Der Host-Header ist kein Host, auf den diese Route antwortet.",
+      "hostNeeded": "Diese Route antwortet auf {{host}}: Geben Sie im Host-Header einen vollständigen Hostnamen an.",
       "unverified": "Das Dashboard konnte nicht prüfen, wem diese Route gehört, und hat die Anfrage daher nicht gesendet.",
       "title": "Route testen",
       "send": "Senden",

@@ -942,6 +942,7 @@
       "noSuchRoute": "Esta ruta ya no existe en esta instancia.",
       "pathNotMatched": "Esa ruta de acceso no coincide con esta ruta.",
       "hostNotMatched": "La cabecera Host no es un host al que responda esta ruta.",
+      "hostNeeded": "Esta ruta responde a {{host}}: indique un nombre de host completo en la cabecera Host.",
       "unverified": "El panel no pudo comprobar de quién es esta ruta, así que no envió la solicitud.",
       "title": "Probar ruta",
       "send": "Enviar",

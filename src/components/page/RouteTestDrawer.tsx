@@ -49,7 +49,7 @@ import { RouteTestTargetSelector } from '@/components/RouteTestTargetSelector';
 import { useClusterQuery } from '@/hooks/useClusterQuery';
 import { presetTargetFor, routeTestPresetAtom } from '@/stores/route-test';
 import { probeLimitKey } from '@/utils/api-error';
-import { defaultTargetOf } from '@/utils/route-test-target';
+import { defaultTargetOf, isWildcardHost } from '@/utils/route-test-target';
 import IconAdd from '~icons/material-symbols/add';
 import IconDelete from '~icons/material-symbols/close';
 import IconSend from '~icons/material-symbols/send';
@@ -78,6 +78,8 @@ const ROUTE_TEST_REFUSALS = {
 
 type HeaderRow = { key: string; value: string };
 
+const isHostRow = (row: HeaderRow): boolean => row.key.trim().toLowerCase() === 'host';
+
 type RouteTestDrawerProps = {
   opened: boolean;
   onClose: () => void;
@@ -87,6 +89,7 @@ type RouteTestDrawerProps = {
   instanceId: string;
   defaultPath?: string;
   defaultMethod?: string;
+  /** A host of the route. For a wildcard, the drawer asks a name under it. */
   defaultHost?: string;
   // For SOAP routes that match per-operation on the SOAPAction header
   // (e.g. WSDL-imported routes), the value APISIX compares against — passed
@@ -177,7 +180,10 @@ export const RouteTestDrawer = ({
           value: defaultSoapAction ? 'text/xml' : 'application/json',
         },
       ];
-      if (defaultHost) seeded.push({ key: 'Host', value: defaultHost });
+      if (defaultHost) {
+        // A wildcard is no host to send: its row waits for a name.
+        seeded.push({ key: 'Host', value: isWildcardHost(defaultHost) ? '' : defaultHost });
+      }
       if (defaultSoapAction) {
         seeded.push({ key: 'SOAPAction', value: defaultSoapAction });
       }
@@ -185,11 +191,20 @@ export const RouteTestDrawer = ({
     }
   }
 
+  const wildcardHost = isWildcardHost(defaultHost) ? defaultHost : undefined;
+
   const handleSend = useCallback(async () => {
-    setLoading(true);
     setError(null);
     setResponse(null);
     setMultiResponse(null);
+    // Sent empty, the Host would be the gateway's own address, which the route
+    // does not answer for. Without the row, that is what was asked for.
+    if (wildcardHost && headers.some((h) => isHostRow(h) && !h.value.trim())) {
+      setActiveTab('headers');
+      setError(t('form.routeTest.hostNeeded', { host: wildcardHost }));
+      return;
+    }
+    setLoading(true);
     try {
       const headerMap: Record<string, string> = {};
       for (const h of headers) {
@@ -244,7 +259,7 @@ export const RouteTestDrawer = ({
     } finally {
       setLoading(false);
     }
-  }, [routeId, method, path, headers, body, queryParams, target, t]);
+  }, [routeId, method, path, headers, body, queryParams, target, wildcardHost, t]);
 
   const addHeader = () => setHeaders((prev) => [...prev, { key: '', value: '' }]);
   const removeHeader = (i: number) => setHeaders((prev) => prev.filter((_, idx) => idx !== i));
@@ -340,6 +355,7 @@ export const RouteTestDrawer = ({
                     <TextInput
                       value={h.value}
                       onChange={(e) => updateHeader(i, 'value', e.target.value)}
+                      placeholder={isHostRow(h) ? wildcardHost : undefined}
                       size="xs"
                       style={{ flex: 2 }}
                     />

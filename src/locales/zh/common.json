@@ -934,6 +934,7 @@
       "noSuchRoute": "该路由在此实例上已不存在。",
       "pathNotMatched": "该路径与此路由不匹配。",
       "hostNotMatched": "Host 请求头不是此路由响应的主机。",
+      "hostNeeded": "此路由响应 {{host}}：请在 Host 请求头中填写完整的主机名。",
       "unverified": "仪表板无法确认该路由的归属，因此未发送请求。",
       "title": "测试路由",
       "send": "发送",

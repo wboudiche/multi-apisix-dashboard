@@ -68,6 +68,7 @@ import { pageSearchSchema } from '@/types/schema/pageSearch';
 import { withoutDashboardFields } from '@/utils/dashboard-fields';
 import { downloadOpenAPI, routesToOpenAPI } from '@/utils/openapi-export';
 import { ownerOf } from '@/utils/owner';
+import { testHostOf } from '@/utils/route-test-target';
 import { extractSoapAction } from '@/utils/soap-route';
 import { isResourceEnabled } from '@/utils/status';
 import { useOverflowX } from '@/utils/useOverflowX';
@@ -248,7 +249,7 @@ export const RouteList = (props: RouteListProps) => {
   const handleTestRoute = (record: Record<string, unknown>) => {
     const uri = (record.uri as string) || (record.uris as string[])?.[0] || '/';
     const method = (record.methods as string[])?.[0] || 'GET';
-    const host = (record.host as string) || (record.hosts as string[])?.[0] || undefined;
+    const host = testHostOf(record);
     setTestDrawerRoute({
       // Converted, not cast: APISIX's id schema accepts a number, and a
       // number would be sent as one and refused by the binding.

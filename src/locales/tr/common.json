@@ -940,6 +940,7 @@
       "noSuchRoute": "Bu rota artık bu örnekte yok.",
       "pathNotMatched": "Bu yol, bu rotanın eşleştiği yollardan biri değil.",
       "hostNotMatched": "Host başlığı, bu rotanın yanıt verdiği bir ana bilgisayar değil.",
+      "hostNeeded": "Bu rota {{host}} için yanıt verir: Host başlığına tam bir ana bilgisayar adı girin.",
       "unverified": "Panel bu rotanın kime ait olduğunu doğrulayamadı, bu yüzden isteği göndermedi.",
       "title": "Rotayı test et",
       "send": "Gönder",
