@@ -89,6 +89,7 @@ func main() {
 	maintenanceService := services.NewMaintenanceService(etcdClient)
 	overviewService := services.NewOverviewService(instanceService, ownershipService)
 	policyService := services.NewPolicyService(etcdClient)
+	groupingService := services.NewInstanceGroupingService(etcdClient, instanceService)
 
 	// Initialize node polling infrastructure
 	nodeStatusCache := cache.NewNodeStatusCache()
@@ -122,10 +123,10 @@ func main() {
 	routeTestHandler := handlers.NewRouteTestHandler(ownershipService, nodeService, cfg)
 	labelHandler := handlers.NewLabelHandler(labelService, authService)
 	wsdlHandler := handlers.NewWsdlHandler()
-	settingsHandler := handlers.NewSettingsHandler(policyService)
+	settingsHandler := handlers.NewSettingsHandler(policyService, groupingService)
 	maintenanceHandler := handlers.NewMaintenanceHandler(maintenanceService)
 	idpService := services.NewIdPService(etcdClient)
-	instanceHandler := handlers.NewInstanceHandler(instanceService, authService, teamService, nodeService, nodeStatusCache, idpService)
+	instanceHandler := handlers.NewInstanceHandler(instanceService, authService, teamService, nodeService, nodeStatusCache, idpService, groupingService)
 	proxyHandler := handlers.NewProxyHandler(instanceService, ownershipService, idpService)
 	readRouteHosts, listRoutes := handlers.NewIdPRouteReaders()
 	// One Keycloak client per connection, so its service-account token is
@@ -306,6 +307,9 @@ func setupRouter(authService *services.AuthService, instanceService *services.In
 			// Password policy (readable by any authenticated user)
 			protected.GET("/settings/password-policy", settingsHandler.GetPasswordPolicy)
 
+			// How the instances are grouped (readable by any authenticated user)
+			protected.GET("/settings/instance-grouping", settingsHandler.GetInstanceGrouping)
+
 			// Connections linked to an instance: its admins and developers.
 			protected.GET("/instances/:id/idps", rbac, idpHandler.ListLinkedIdPs)
 			protected.POST("/idps/:id/clients", rbac, idpHandler.CreateClient)
@@ -374,6 +378,9 @@ func setupRouter(authService *services.AuthService, instanceService *services.In
 
 				// Password policy (super_admin only write)
 				admin.PUT("/settings/password-policy", settingsHandler.UpdatePasswordPolicy)
+
+				// Departments and regions (super_admin only write)
+				admin.PUT("/settings/instance-grouping", settingsHandler.UpdateInstanceGrouping)
 
 				// Data nothing refers to any more: a dry run, and a purge of
 				// exactly the keys it is sent

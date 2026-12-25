@@ -17,16 +17,19 @@
 import { Container, Paper, Tabs, Text, Title } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
 
 import { IdentityProvidersTab } from '@/components/page-slice/settings/IdentityProvidersTab';
+import { InstanceGroupingTab } from '@/components/page-slice/settings/InstanceGroupingTab';
 import { OidcClientsTab } from '@/components/page-slice/settings/OidcClientsTab';
 import { PasswordPolicyTab } from '@/components/page-slice/settings/PasswordPolicyTab';
-import { settingsTabsFor } from '@/components/page-slice/settings/tabs';
+import { openingTab, settingsTabsFor } from '@/components/page-slice/settings/tabs';
 import { usePermission } from '@/hooks/usePermission';
 
 const Settings = () => {
   const { t } = useTranslation();
   const { role, isAdmin } = usePermission();
+  const { tab } = Route.useSearch();
   const tabs = settingsTabsFor(role);
 
   if (!isAdmin) {
@@ -42,7 +45,7 @@ const Settings = () => {
   return (
     <Container size="lg">
       <Title order={2} mb="lg">{t('sources.settings')}</Title>
-      <Tabs defaultValue={tabs[0]} keepMounted={false}>
+      <Tabs defaultValue={openingTab(tabs, tab)} keepMounted={false}>
         <Tabs.List mb="md">
           {tabs.includes('password-policy') && (
             <Tabs.Tab value="password-policy">{t('settings.passwordPolicy')}</Tabs.Tab>
@@ -52,6 +55,9 @@ const Settings = () => {
           )}
           {tabs.includes('oidc-clients') && (
             <Tabs.Tab value="oidc-clients">{t('settings.oidcClients.title')}</Tabs.Tab>
+          )}
+          {tabs.includes('clusters-grouping') && (
+            <Tabs.Tab value="clusters-grouping">{t('settings.grouping.title')}</Tabs.Tab>
           )}
         </Tabs.List>
         {tabs.includes('password-policy') && (
@@ -71,6 +77,13 @@ const Settings = () => {
             <OidcClientsTab />
           </Tabs.Panel>
         )}
+        {tabs.includes('clusters-grouping') && (
+          <Tabs.Panel value="clusters-grouping">
+            <Container size="sm" p={0} ml={0}>
+              <InstanceGroupingTab />
+            </Container>
+          </Tabs.Panel>
+        )}
       </Tabs>
     </Container>
   );
@@ -78,4 +91,6 @@ const Settings = () => {
 
 export const Route = createFileRoute('/settings/')({
   component: Settings,
+  // The tab a link opens the page on.
+  validateSearch: z.object({ tab: z.coerce.string().optional() }),
 });

@@ -15,8 +15,8 @@ These are static mockups in plain HTML and CSS, not application code. Open any `
 
 ## Decisions
 
-- **Regions are the only grouping.** An instance belongs to one region (and a city, shown as detail). There is no department or other grouping axis.
-- **Grouped by region by default**, with a switch to a flat list ("By region" / "All instances") on the Overview and the Instances page.
+- **One grouping at a time: departments or regions.** The super admin chooses which in the settings, for the whole dashboard; departments are the default. An instance belongs to one department and to one region, of which the screens show the one chosen. The city is a detail of the regions, not shown with the departments. This replaces "regions are the only grouping", which the mockups were drawn with: see [the spec](../../spec-regroupement-clusters.md). Where a mockup says "region", read "department" when that is the grouping chosen.
+- **Grouped by default**, with a switch to a flat list ("By department" or "By region" / "All instances") on the Overview and the Instances page.
 - **No alert banners on the Overview.** A problem is shown where it is: on its instance card (state badge plus a one-line cause), in the rings, and in the region header ("1 needs attention").
 - **Instances show as horizontal cards**, one per line, columns aligned from card to card. A "Cards / Table" switch keeps the table for long lists.
 - **A cluster's nodes are cards in the same design**: the control plane first (marked "Reference"), then data planes by name. A failing node carries its diagnosis inside its card, with "Check now" and "Disable".

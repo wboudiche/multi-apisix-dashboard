@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/cache"
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/middleware"
@@ -59,12 +60,13 @@ type InstanceHandler struct {
 	nodeService     *services.NodeService
 	nodeStatusCache *cache.NodeStatusCache
 	idpService      *services.IdPService
+	groupingService *services.InstanceGroupingService
 	// healthChecks is the checks of /instances/health under way, one for each
 	// instance whoever asks (connectivityOf).
 	healthChecks singleflight.Group
 }
 
-func NewInstanceHandler(instanceService *services.InstanceService, authService *services.AuthService, teamService *services.TeamService, nodeService *services.NodeService, nodeStatusCache *cache.NodeStatusCache, idpService *services.IdPService) *InstanceHandler {
+func NewInstanceHandler(instanceService *services.InstanceService, authService *services.AuthService, teamService *services.TeamService, nodeService *services.NodeService, nodeStatusCache *cache.NodeStatusCache, idpService *services.IdPService, groupingService *services.InstanceGroupingService) *InstanceHandler {
 	return &InstanceHandler{
 		instanceService: instanceService,
 		authService:     authService,
@@ -72,6 +74,7 @@ func NewInstanceHandler(instanceService *services.InstanceService, authService *
 		nodeService:     nodeService,
 		nodeStatusCache: nodeStatusCache,
 		idpService:      idpService,
+		groupingService: groupingService,
 	}
 }
 
@@ -105,6 +108,7 @@ type CreateInstanceRequest struct {
 	// which the last two make a cluster; a decoupled one is always a cluster.
 	NodeSource string `json:"node_source"`
 	nodeDNSFields
+	groupFields
 	// A pointer so that an omitted is_active can be defaulted rather than read
 	// as false. An inactive instance cannot be proxied to at all (see
 	// ProxyRequest), so registering one without saying otherwise used to
@@ -139,6 +143,56 @@ type UpdateInstanceRequest struct {
 	NodeSource      *string `json:"node_source"`
 	DropStaticNodes bool    `json:"drop_static_nodes"`
 	nodeDNSFields
+	groupFields
+}
+
+// groupFields is where an instance is, in a request: see models.Instance. nil
+// leaves what the instance has, and an empty value takes it away.
+type groupFields struct {
+	DepartmentID *string `json:"department_id"`
+	RegionID     *string `json:"region_id"`
+	City         *string `json:"city"`
+}
+
+// applyGroups writes the groups and the city of a request onto an instance. It
+// answers false once it has refused them.
+func (h *InstanceHandler) applyGroups(c *gin.Context, instance *models.Instance, f groupFields) bool {
+	for _, group := range []struct {
+		mode      string
+		held, new *string
+	}{
+		{models.GroupingModeDepartment, &instance.DepartmentID, f.DepartmentID},
+		{models.GroupingModeRegion, &instance.RegionID, f.RegionID},
+	} {
+		// The group held is not checked: it may be no more, which must not
+		// stop an edit of something else that sends it back.
+		if group.new == nil || *group.new == *group.held {
+			continue
+		}
+		if *group.new != "" {
+			if err := h.groupingService.CheckGroup(c.Request.Context(), group.mode, *group.new); err != nil {
+				var refused *services.GroupingError
+				if errors.As(err, &refused) {
+					c.JSON(http.StatusBadRequest, groupingRefusal(refused))
+				} else {
+					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load the groups"})
+				}
+				return false
+			}
+		}
+		*group.held = *group.new
+	}
+	if f.City != nil {
+		city := strings.TrimSpace(*f.City)
+		if utf8.RuneCountInString(city) > services.MaxCityLength {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": fmt.Sprintf("city must be at most %d characters", services.MaxCityLength),
+			})
+			return false
+		}
+		instance.City = city
+	}
+	return true
 }
 
 // nodeDNSFields is how the nodes of an instance are found by DNS, in a request:
@@ -368,6 +422,10 @@ func (h *InstanceHandler) CreateInstance(c *gin.Context) {
 		return
 	}
 
+	if !h.applyGroups(c, instance, req.groupFields) {
+		return
+	}
+
 	// Refused outright, so reported before the warning below: confirming past
 	// that one would not save it.
 	if h.refusesAdminAPI(c, instance) {
@@ -570,6 +628,9 @@ func (h *InstanceHandler) UpdateInstance(c *gin.Context) {
 	applyAddress(&instance.ControlAPIURL, req.ControlAPIURL)
 	if req.IsActive != nil {
 		instance.IsActive = *req.IsActive
+	}
+	if !h.applyGroups(c, instance, req.groupFields) {
+		return
 	}
 	dropNodes, ok := h.applyDeployment(c, instance, &req)
 	if !ok {

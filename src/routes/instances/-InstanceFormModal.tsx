@@ -35,6 +35,13 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  CITY_MAX,
+  getGroupingRefusal,
+  groupIdOf,
+  groupsOf,
+  type InstanceGrouping,
+} from '@/apis/instance-grouping';
+import {
   type CreateInstanceRequest,
   type Deployment,
   deploymentFields,
@@ -43,11 +50,13 @@ import {
   type Instance,
   INSTANCE_CONFLICT,
   instanceApi,
+  type InstancePlace,
   type NodeDns,
   nodesFromDNS,
   type UpdateInstanceRequest,
 } from '@/apis/instances';
 import { getNodeConflict, NODE_CONFLICT, nodeApi } from '@/apis/nodes';
+import { RouteAnchor } from '@/components/Btn';
 import { nodeRefusal } from '@/config/node-refusal';
 import { describeError } from '@/utils/api-error';
 import { NODE_DNS_EXAMPLES, nodeDnsError } from '@/utils/node-dns';
@@ -95,6 +104,12 @@ type Props = {
   onSaved: () => void;
   /** The instance to edit; none to add one. */
   editing?: Instance;
+  /** What the instances are grouped by; none while it is not read. */
+  grouping?: InstanceGrouping;
+  /** It could not be read. */
+  groupingFailed?: boolean;
+  /** The group chosen is no more: the grouping is to be read again. */
+  onGroupGone?: () => void;
 };
 
 /**
@@ -103,7 +118,15 @@ type Props = {
  * page. Its state is what it was opened with: the caller gives it a new key
  * each time it opens it.
  */
-export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) => {
+export const InstanceFormModal = ({
+  opened,
+  onClose,
+  onSaved,
+  editing,
+  grouping,
+  groupingFailed,
+  onGroupGone,
+}: Props) => {
   const { t } = useTranslation();
   const [deployment, setDeployment] = useState<Deployment>(
     (editing && deploymentOf(editing)) ?? 'standard'
@@ -120,6 +143,10 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
     control_api_url: editing?.control_api_url ?? '',
     is_active: editing?.is_active ?? true,
   });
+  // Null until one is picked: the grouping may be read after the form opens.
+  const [pickedGroup, setPickedGroup] = useState<string | null>(null);
+  const [groupError, setGroupError] = useState<string | null>(null);
+  const [city, setCity] = useState(editing?.city ?? '');
   const [server, setServer] = useState<Server>({
     name: '',
     control_api_url: '',
@@ -156,6 +183,24 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   // A cluster of servers entered by hand has no key of its own: each server
   // has one, entered with it, and the cluster's Admin API is one server's.
   const keysOnNodes = !!editing && deployment === 'standardCluster' && !byDNS;
+
+  const byRegion = grouping?.mode === 'region';
+  const groups = grouping ? groupsOf(grouping, grouping.mode) : [];
+  // A new instance is proposed the default one. One that exists shows what it
+  // has: with none, it is not given one without a word.
+  const wantedGroup =
+    pickedGroup ??
+    (editing && grouping
+      ? groupIdOf(editing, grouping.mode)
+      : groups.find((group) => group.default)?.id);
+  // One deleted since is none.
+  const groupId = groups.find((group) => group.id === wantedGroup)?.id ?? '';
+
+  /** What is asked is sent, and nothing else: the other mode's is kept as it is. */
+  const place = (): InstancePlace => ({
+    ...(groups.length > 0 && (byRegion ? { region_id: groupId } : { department_id: groupId })),
+    ...(byRegion && { city: city.trim() }),
+  });
 
   const editServer = (change: Partial<Server>) => {
     setServer((s) => ({ ...s, ...change }));
@@ -301,6 +346,11 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
   };
 
   const reportInstanceError = (error: unknown, confirmed: Confirmed) => {
+    if (getGroupingRefusal(error)?.code === 'unknown_group') {
+      setGroupError(byRegion ? t('instances.regionGone') : t('instances.departmentGone'));
+      onGroupGone?.();
+      return;
+    }
     const conflict = getInstanceConflict(error);
     switch (conflict?.code) {
       case INSTANCE_CONFLICT.duplicateName:
@@ -341,6 +391,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         // A new cluster's is its first server's.
         control_api_url: founding ? server.control_api_url : formData.control_api_url,
       }),
+      ...place(),
       ...deploymentFields(deployment, byDNS),
       ...(findsNodes && { ...nodeDns, node_dns: nodeDns.node_dns.trim() }),
       // Not asked of a control plane, so not sent: the address held is kept,
@@ -553,6 +604,57 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         ? t('instances.fieldAdminKeyHintEdit')
         : t('instances.fieldAdminKeyHintNew');
 
+  /** Where the instance belongs: it, and none of its nodes (grouping spec §2.2). */
+  const placeFields = (
+    <>
+      {groupingFailed && !grouping && (
+        <Alert variant="light" color="yellow">{t('instances.groupingUnread')}</Alert>
+      )}
+      {grouping && groups.length > 0 && (
+        <Select
+          label={byRegion ? t('instances.fieldRegion') : t('instances.fieldDepartment')}
+          description={
+            byRegion ? t('instances.fieldRegionHint') : t('instances.fieldDepartmentHint')
+          }
+          placeholder={t('instances.unassigned')}
+          clearable
+          data={groups.map(({ id, name }) => ({ value: id, label: name }))}
+          value={groupId || null}
+          error={groupError}
+          onChange={(value) => {
+            setGroupError(null);
+            setPickedGroup(value ?? '');
+          }}
+        />
+      )}
+      {grouping && groups.length === 0 && (
+        <Text size="sm" c="dimmed">
+          {byRegion ? t('instances.noRegion') : t('instances.noDepartment')}{' '}
+          {/* In a tab of its own, for what is typed here not to be lost. Back
+              on this one, the grouping is read again, with what was added. */}
+          <RouteAnchor
+            to="/settings"
+            search={{ tab: 'clusters-grouping' }}
+            target="_blank"
+            size="sm"
+          >
+            {byRegion ? t('instances.addRegions') : t('instances.addDepartments')}
+          </RouteAnchor>
+        </Text>
+      )}
+      {byRegion && (
+        <TextInput
+          label={t('instances.fieldCity')}
+          description={t('instances.fieldCityHint')}
+          placeholder={t('instances.fieldCityPlaceholder')}
+          maxLength={CITY_MAX}
+          value={city}
+          onChange={(e) => setCity(e.target.value)}
+        />
+      )}
+    </>
+  );
+
   const instanceFields = (
     <>
       <TextInput
@@ -568,6 +670,7 @@ export const InstanceFormModal = ({ opened, onClose, onSaved, editing }: Props) 
         }}
         data-autofocus
       />
+      {placeFields}
       <Textarea
         label={t('instances.fieldDescription')}
         placeholder={t('instances.fieldDescriptionPlaceholder')}

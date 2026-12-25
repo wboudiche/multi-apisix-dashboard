@@ -49,7 +49,7 @@ import {
   type InstanceDependencies,
   nodesFromDNS,
 } from '@/apis/instances';
-import { instancesQueryOptions } from '@/apis/queries';
+import { instanceGroupingQueryOptions, instancesQueryOptions } from '@/apis/queries';
 import { AddressText } from '@/components/AddressText';
 import { RouteActionIconBtn } from '@/components/Btn';
 import { ConnectivityBadge } from '@/components/ConnectivityBadge';
@@ -209,6 +209,13 @@ const InstancesPage = () => {
     enabled: !!currentUser,
     refetchInterval: REFRESH_MS,
   });
+  // For the form, which proposes the groups: read with the page, so that they
+  // are there when it opens.
+  const {
+    data: grouping,
+    isError: groupingFailed,
+    refetch: reloadGrouping,
+  } = useQuery(instanceGroupingQueryOptions(currentUser?.id));
   const [currentInstanceId, setCurrentInstanceId] = useAtom(currentInstanceIdAtom);
   const [scrollRef, overflowing] = useOverflowX<HTMLDivElement>();
   // A new key each time the form is opened: its state is what it opened with.
@@ -626,6 +633,9 @@ const InstancesPage = () => {
         onClose={() => setForm((f) => ({ ...f, opened: false }))}
         onSaved={() => { reloadInstances(); reloadHealth(); }}
         editing={form.editing}
+        grouping={grouping}
+        groupingFailed={groupingFailed}
+        onGroupGone={reloadGrouping}
       />
 
       <Modal

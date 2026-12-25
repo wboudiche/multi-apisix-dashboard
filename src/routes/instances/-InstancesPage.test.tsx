@@ -21,6 +21,7 @@ import { getDefaultStore } from 'jotai';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { User } from '@/apis/auth';
+import { instanceGroupingApi } from '@/apis/instance-grouping';
 import {
   type Instance,
   instanceApi,
@@ -41,8 +42,9 @@ vi.mock('react-i18next', async (original) => {
 });
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ isSuperAdmin: true }) }));
-// The link to the nodes page needs a router, which this list does not.
-vi.mock('@/components/Btn', () => ({ RouteActionIconBtn: () => null }));
+// The links to the nodes page and to the settings need a router, which this
+// list does not.
+vi.mock('@/components/Btn', () => ({ RouteActionIconBtn: () => null, RouteAnchor: () => null }));
 
 const instance = (id: string, more: Partial<Instance> = {}) =>
   ({
@@ -79,6 +81,12 @@ beforeEach(() => {
   getDefaultStore().set(currentUserAtom, { id: 'u1', username: 'admin' } as User);
   getDefaultStore().set(instancesAtom, list);
   vi.spyOn(instanceApi, 'list').mockResolvedValue(list);
+  vi.spyOn(instanceGroupingApi, 'get').mockResolvedValue({
+    mode: 'department',
+    departments: [],
+    regions: [],
+    revision: 0,
+  });
   vi.spyOn(instanceApi, 'listHealth').mockResolvedValue([
     healthOf('prod', 'gw1b', 'gw1'),
     healthOf('staging', 'st1'),

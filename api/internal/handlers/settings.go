@@ -27,11 +27,12 @@ import (
 )
 
 type SettingsHandler struct {
-	policyService *services.PolicyService
+	policyService   *services.PolicyService
+	groupingService *services.InstanceGroupingService
 }
 
-func NewSettingsHandler(policyService *services.PolicyService) *SettingsHandler {
-	return &SettingsHandler{policyService: policyService}
+func NewSettingsHandler(policyService *services.PolicyService, groupingService *services.InstanceGroupingService) *SettingsHandler {
+	return &SettingsHandler{policyService: policyService, groupingService: groupingService}
 }
 
 // GetPasswordPolicy returns the effective password policy (any authenticated user).
@@ -75,4 +76,62 @@ func (h *SettingsHandler) UpdatePasswordPolicy(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, p)
+}
+
+// GetInstanceGrouping returns how the instances are grouped (any authenticated
+// user: the overview groups them for everyone).
+func (h *SettingsHandler) GetInstanceGrouping(c *gin.Context) {
+	g, err := h.groupingService.Load(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load the groups"})
+		return
+	}
+	c.JSON(http.StatusOK, g)
+}
+
+// UpdateInstanceGrouping replaces the mode and both lists (super_admin only).
+func (h *SettingsHandler) UpdateInstanceGrouping(c *gin.Context) {
+	if middleware.GetRole(c) != models.RoleSuperAdmin {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+	var g models.InstanceGrouping
+	if err := c.ShouldBindJSON(&g); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	saved, err := h.groupingService.Save(c.Request.Context(), g)
+	if err != nil {
+		var refused *services.GroupingError
+		if !errors.As(err, &refused) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save the groups"})
+			return
+		}
+		status := http.StatusUnprocessableEntity
+		if refused.Code == services.GroupingCodeInUse || refused.Code == services.GroupingCodeChanged {
+			status = http.StatusConflict
+		}
+		c.JSON(status, groupingRefusal(refused))
+		return
+	}
+	c.JSON(http.StatusOK, saved)
+}
+
+// groupingRefusal is the body of a refused grouping: the code for the screen,
+// the sentence for anything else reading this API, and what it is about.
+func groupingRefusal(e *services.GroupingError) gin.H {
+	body := gin.H{"error": e.Error(), "code": e.Code}
+	if e.Mode != "" {
+		body["mode"] = e.Mode
+	}
+	if e.Name != "" {
+		body["name"] = e.Name
+	}
+	if e.Limit != 0 {
+		body["limit"] = e.Limit
+	}
+	if len(e.Instances) > 0 {
+		body["instances"] = e.Instances
+	}
+	return body
 }
