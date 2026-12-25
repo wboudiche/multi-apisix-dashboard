@@ -198,6 +198,11 @@ export const InstanceGroupingTab = () => {
     setHeldKey(null);
     setDraft(null);
   };
+  /** What was typed goes once there is something newer to show, not before. */
+  const reload = async () => {
+    const { isSuccess } = await refetch();
+    if (isSuccess) discard();
+  };
 
   const add = () => {
     added.current += 1;
@@ -359,15 +364,18 @@ export const InstanceGroupingTab = () => {
             <Alert color="yellow" variant="light">
               <Stack gap="sm" align="flex-start">
                 <Text size="sm">{t('settings.grouping.changed')}</Text>
+                {isError && (
+                  <Box>
+                    <Text size="sm" fw={500} c="red">{t('settings.grouping.loadFailed')}</Text>
+                    <Text size="sm">{describeError(error, '')}</Text>
+                  </Box>
+                )}
                 <Button
                   variant="light"
                   color="yellow"
                   size="xs"
                   loading={isFetching}
-                  onClick={() => {
-                    discard();
-                    refetch();
-                  }}
+                  onClick={reload}
                 >
                   {t('settings.grouping.reload')}
                 </Button>

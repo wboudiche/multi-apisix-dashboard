@@ -16,20 +16,20 @@ Cette spec complète la [spec des clusters](spec-clusters.md) et la [spec de sup
 
 | Le ticket dit | La spec retient | Pourquoi |
 |---|---|---|
-| Les régions sont le seul regroupement, pas de département | Département **ou** région, un seul à la fois pour tout le dashboard, au choix dans Settings | Discuté avec Walid après la rédaction du ticket. Les écrans restent simples, ce que le ticket demande |
-| Question ouverte : région en texte libre ou en liste ? | Une liste tenue dans Settings | Décidé avec Walid. Une liste évite aussi « Europe West » et « europe-west » côte à côte |
+| Les régions sont le seul regroupement, pas de département | Département **ou** région, un seul à la fois pour tout le dashboard, au choix dans Settings | Discuté après la rédaction du ticket. Les écrans restent simples, ce que le ticket demande |
+| Question ouverte : région en texte libre ou en liste ? | Une liste tenue dans Settings | Décidé après la rédaction du ticket. Une liste évite aussi « Europe West » et « europe-west » côte à côte |
 | La table garde ses colonnes actuelles, plus City | Les colonnes de la maquette (§4.1) | Le ticket et sa maquette se contredisent. Celles de la maquette tiennent à l'écran et ne perdent aucune information |
 | Chaque carte est un lien | Seule la carte d'un cluster est un lien, vers sa page Nodes | Une gateway seule n'a pas de page à elle (§4.4) |
 
-Le ticket et le README des maquettes sont à mettre à jour. Walid doit confirmer le premier et les deux derniers points.
+Le ticket est à mettre à jour ; le README des maquettes l'est depuis la PR 1. Le premier et les deux derniers points sont à confirmer.
 
 ### Choix
 
 | # | Question | Réponse | État |
 |---|---|---|---|
-| 1 | Comment regrouper ? | Un seul regroupement pour tout le dashboard, choisi dans Settings, département par défaut | Retenu, à confirmer par Walid |
+| 1 | Comment regrouper ? | Un seul regroupement pour tout le dashboard, choisi dans Settings, département par défaut | Retenu, à confirmer |
 | 2 | Un cluster dont un nœud a une configuration différente est-il « Healthy » ou « Degraded » ? | « Degraded », comme dans le code actuel (spec v3.0 §3.4). La maquette montre « Healthy » pour `cluster-standard` | Retenu |
-| 3 | Où mène la carte d'une gateway seule ? Elle n'a pas de page à elle | Nulle part : elle n'est pas cliquable et n'a pas de flèche à droite, comme aujourd'hui | Retenu, à confirmer par Walid |
+| 3 | Où mène la carte d'une gateway seule ? Elle n'a pas de page à elle | Nulle part : elle n'est pas cliquable et n'a pas de flèche à droite, comme aujourd'hui | Retenu, à confirmer |
 | 4 | Le groupe est-il obligatoire à l'ajout ? | Non : il est rempli d'office, et peut être changé ou vidé. L'instance va alors dans « Unassigned » | Retenu |
 | 5 | Garde-t-on la ville ? | Oui, en mode région seulement, en texte libre et facultative | Retenu |
 
@@ -61,7 +61,7 @@ Nouvel onglet **Clusters grouping**, réservé au super admin :
 - Un nom est obligatoire, fait 64 caractères au plus et est unique dans sa liste, sans tenir compte des majuscules ni des espaces autour. Une liste contient 100 groupes au plus.
 - Renommer un groupe ne touche à aucune instance : elles retiennent son identifiant, pas son nom.
 - Un groupe qui contient des instances ne se supprime pas. L'écran nomme ces instances, à déplacer d'abord.
-- Si un autre admin a enregistré entre-temps, l'enregistrement est refusé et l'écran propose de recharger.
+- Si un autre admin a enregistré entre-temps, l'enregistrement est refusé et l'écran propose de recharger. Ce qui a été saisi reste à l'écran tant que le rechargement n'a pas réussi ; s'il échoue, l'écran le dit.
 
 ### 2.2 Le formulaire d'une instance
 
@@ -69,6 +69,7 @@ Nouvel onglet **Clusters grouping**, réservé au super admin :
 - **En mode région seulement**, un champ **City** le suit (texte, 64 caractères au plus, facultatif). En mode département, la ville n'est ni demandée ni affichée, sur aucun écran. Celle déjà enregistrée est conservée et revient avec le mode région.
 - À l'ajout, le groupe par défaut est déjà choisi. On peut en choisir un autre ou vider le champ.
 - À la modification, le champ montre ce qui est enregistré. Une instance sans groupe reste sans groupe : le formulaire n'en ajoute pas un sans le dire.
+- À la modification, le groupe et la ville ne sont envoyés que s'ils ont été changés. Le groupe enregistré peut avoir été ajouté par un autre admin et ne pas être encore connu du formulaire : renvoyé tel qu'il s'affiche, il serait effacé.
 - Seul le super admin ajoute une instance aujourd'hui. C'est donc lui qui choisit le groupe, et cela ne change pas.
 - Tant que la liste est vide, le champ est remplacé par un lien vers Settings, et l'ajout reste possible.
 - « Add an instance in Payments » ouvre le même formulaire, avec ce groupe déjà choisi.
@@ -289,14 +290,15 @@ Aucune migration : une instance sans groupe dans le mode choisi, ou dont le grou
 |---|---|---|
 | `GET /api/v1/settings/instance-grouping` | Tout utilisateur connecté | Le mode et les deux listes |
 | `PUT /api/v1/settings/instance-grouping` | Super admin | Remplace le tout. Un groupe sans `id` est créé, un groupe absent est supprimé. `default` désigne le groupe par défaut, même s'il vient d'être ajouté |
-| `POST` et `PUT /api/v1/instances` | Super admin | Acceptent `department_id`, `region_id` et `city`. À la création, un champ absent reste vide : seul le formulaire propose le groupe par défaut. Le formulaire n'envoie que les champs du mode choisi. À la modification, un champ absent ne change rien et une valeur vide efface |
+| `POST` et `PUT /api/v1/instances` | Super admin | Acceptent `department_id`, `region_id` et `city`. À la création, un champ absent reste vide : seul le formulaire propose le groupe par défaut. Le formulaire n'envoie que les champs du mode choisi, et à la modification que ceux qui ont été changés. À la modification, un champ absent ne change rien et une valeur vide efface |
 
 | Code d'erreur | Statut | Cas |
 |---|---|---|
 | `group_name_required`, `group_name_too_long`, `group_name_duplicate`, `too_many_groups`, `invalid_grouping_mode` | 422 | Liste refusée ; la réponse dit laquelle |
 | `group_in_use` | 409 | Suppression d'un groupe qui contient des instances ; la réponse les nomme |
 | `grouping_changed` | 409 | `revision` n'est plus la bonne |
-| `unknown_group` | 400 | `department_id` ou `region_id` inconnu. Vérifié seulement quand il change |
+| `unknown_group` | 400 | Sur une instance : `department_id` ou `region_id` inconnu. Vérifié seulement quand il change |
+| `unknown_group` | 422 | Dans le `PUT` du regroupement : un groupe envoyé avec un `id` qui n'est pas dans la liste enregistrée, ou qui y est deux fois |
 
 ### 5.3 Ce qui manque aujourd'hui
 
@@ -327,7 +329,7 @@ Quatre PR, dans cet ordre, chacune depuis `main` à jour et livrable seule. Seul
 
 **Tests**
 - Go : doublon à la casse près, même nom permis dans les deux listes, groupe par défaut supprimé, changement de mode aller et retour sans perte (ville comprise), renommage, ordre conservé, groupe utilisé, deux enregistrements en même temps, groupe inconnu, ancien enregistrement sans groupe, refus pour les autres rôles.
-- Vitest : onglet, champ City présent en mode région et absent en mode département, formulaire prérempli à l'ajout et non à la modification, formulaire sans aucun groupe, onglet absent pour un admin d'instance.
+- Vitest : onglet, champ City présent en mode région et absent en mode département, formulaire prérempli à l'ajout et non à la modification, groupe non touché conservé à la modification même s'il est inconnu du formulaire ou si le mode change entre-temps, échec d'un rechargement, formulaire sans aucun groupe, onglet absent pour un admin d'instance.
 - Playwright : créer un département, le voir proposé à l'ajout, en changer, échouer à supprimer celui qui sert, le renommer, passer en mode région puis revenir.
 
 ### PR 2 – La page Instances

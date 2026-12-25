@@ -210,12 +210,16 @@ const InstancesPage = () => {
     refetchInterval: REFRESH_MS,
   });
   // For the form, which proposes the groups: read with the page, so that they
-  // are there when it opens.
+  // are there when it opens, and again with the instances, which may be in a
+  // group added since.
   const {
     data: grouping,
     isError: groupingFailed,
     refetch: reloadGrouping,
-  } = useQuery(instanceGroupingQueryOptions(currentUser?.id));
+  } = useQuery({
+    ...instanceGroupingQueryOptions(currentUser?.id),
+    refetchInterval: REFRESH_MS,
+  });
   const [currentInstanceId, setCurrentInstanceId] = useAtom(currentInstanceIdAtom);
   const [scrollRef, overflowing] = useOverflowX<HTMLDivElement>();
   // A new key each time the form is opened: its state is what it opened with.

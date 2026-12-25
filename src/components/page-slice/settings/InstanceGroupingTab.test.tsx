@@ -224,6 +224,26 @@ describe('the grouping of the clusters', () => {
     await waitFor(() => expect(names()).toEqual(['Theirs']));
     expect(screen.queryByText(`${G}.changed`)).toBeNull();
   });
+
+  it('says that the reload failed, and keeps what was typed until one succeeds', async () => {
+    update.mockRejectedValue(refused(409, { code: 'grouping_changed' }));
+    await show();
+    rename(1, 'Shops');
+    save();
+    await screen.findByText(`${G}.changed`);
+    expect(screen.queryByText(`${G}.loadFailed`)).toBeNull();
+
+    // A 4xx is not retried by itself.
+    get.mockRejectedValueOnce(refused(403, { error: 'no' }));
+    press(`${G}.reload`);
+    expect(await screen.findByText(`${G}.loadFailed`)).toBeInTheDocument();
+    expect(screen.getByText(`${G}.changed`)).toBeInTheDocument();
+    expect(names()).toEqual(['Payments', 'Shops']);
+
+    press(`${G}.reload`);
+    await waitFor(() => expect(names()).toEqual(['Payments', 'Retail']));
+    expect(screen.queryByText(`${G}.loadFailed`)).toBeNull();
+  });
 });
 
 it('says that the groups could not be read, and reads them again', async () => {

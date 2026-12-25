@@ -38,6 +38,7 @@ import {
   CITY_MAX,
   getGroupingRefusal,
   groupIdOf,
+  type GroupingMode,
   groupsOf,
   type InstanceGrouping,
 } from '@/apis/instance-grouping';
@@ -144,9 +145,12 @@ export const InstanceFormModal = ({
     is_active: editing?.is_active ?? true,
   });
   // Null until one is picked: the grouping may be read after the form opens.
-  const [pickedGroup, setPickedGroup] = useState<string | null>(null);
+  // With its mode, which may change while the form is open: a department is no
+  // region.
+  const [picked, setPicked] = useState<{ mode: GroupingMode; id: string } | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
-  const [city, setCity] = useState(editing?.city ?? '');
+  // Null until it is typed.
+  const [typedCity, setTypedCity] = useState<string | null>(null);
   const [server, setServer] = useState<Server>({
     name: '',
     control_api_url: '',
@@ -186,6 +190,7 @@ export const InstanceFormModal = ({
 
   const byRegion = grouping?.mode === 'region';
   const groups = grouping ? groupsOf(grouping, grouping.mode) : [];
+  const pickedGroup = picked && picked.mode === grouping?.mode ? picked.id : undefined;
   // A new instance is proposed the default one. One that exists shows what it
   // has: with none, it is not given one without a word.
   const wantedGroup =
@@ -193,14 +198,25 @@ export const InstanceFormModal = ({
     (editing && grouping
       ? groupIdOf(editing, grouping.mode)
       : groups.find((group) => group.default)?.id);
-  // One deleted since is none.
+  // Shown as none when it is not in the list: deleted since, or added by
+  // someone else and not read yet.
   const groupId = groups.find((group) => group.id === wantedGroup)?.id ?? '';
 
-  /** What is asked is sent, and nothing else: the other mode's is kept as it is. */
-  const place = (): InstancePlace => ({
-    ...(groups.length > 0 && (byRegion ? { region_id: groupId } : { department_id: groupId })),
-    ...(byRegion && { city: city.trim() }),
-  });
+  /**
+   * What is asked is sent, and nothing else: the other mode's is kept as it is.
+   * On an edit, only what was changed: sent back as it is shown, a group that is
+   * not in the list would be taken from the instance without a word.
+   */
+  const place = (): InstancePlace => {
+    // One picked is sent as it is, even deleted since: the backend says so.
+    const group = pickedGroup ?? (editing ? undefined : groupId);
+    return {
+      ...(groups.length > 0 &&
+        group !== undefined &&
+        (byRegion ? { region_id: group } : { department_id: group })),
+      ...(byRegion && typedCity !== null && { city: typedCity.trim() }),
+    };
+  };
 
   const editServer = (change: Partial<Server>) => {
     setServer((s) => ({ ...s, ...change }));
@@ -623,7 +639,7 @@ export const InstanceFormModal = ({
           error={groupError}
           onChange={(value) => {
             setGroupError(null);
-            setPickedGroup(value ?? '');
+            setPicked({ mode: grouping.mode, id: value ?? '' });
           }}
         />
       )}
@@ -648,8 +664,8 @@ export const InstanceFormModal = ({
           description={t('instances.fieldCityHint')}
           placeholder={t('instances.fieldCityPlaceholder')}
           maxLength={CITY_MAX}
-          value={city}
-          onChange={(e) => setCity(e.target.value)}
+          value={typedCity ?? editing?.city ?? ''}
+          onChange={(e) => setTypedCity(e.target.value)}
         />
       )}
     </>

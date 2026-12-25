@@ -70,17 +70,18 @@ const updateInstance = vi.spyOn(instanceApi, 'update');
 const createNode = vi.spyOn(nodeApi, 'create');
 const resolveNodes = vi.spyOn(nodeApi, 'resolve');
 
-const show = (props: Partial<Parameters<typeof InstanceFormModal>[0]> = {}) =>
-  render(
-    <MantineProvider env="test">
-      <InstanceFormModal
-        opened
-        onClose={onClose}
-        onSaved={onSaved}
-        {...props}
-      />
-    </MantineProvider>
-  );
+type Props = Partial<Parameters<typeof InstanceFormModal>[0]>;
+const form = (props: Props = {}) => (
+  <MantineProvider env="test">
+    <InstanceFormModal
+      opened
+      onClose={onClose}
+      onSaved={onSaved}
+      {...props}
+    />
+  </MantineProvider>
+);
+const show = (props?: Props) => render(form(props));
 
 const type = (label: string, value: string, within_: HTMLElement = document.body) =>
   fireEvent.change(within(within_).getByRole('textbox', { name: new RegExp(`^${label}\\b`) }), {
@@ -733,11 +734,7 @@ describe('the group of an instance', () => {
   it('is proposed even when the groups are read after the form opens', () => {
     const { rerender } = show();
     expect(field('instances.fieldDepartment')).toBeNull();
-    rerender(
-      <MantineProvider env="test">
-        <InstanceFormModal opened onClose={onClose} onSaved={onSaved} grouping={byDepartment} />
-      </MantineProvider>
-    );
+    rerender(form({ grouping: byDepartment }));
     expect(field('instances.fieldDepartment')).toHaveValue('Retail');
   });
 
@@ -778,7 +775,66 @@ describe('the group of an instance', () => {
     expect(field('instances.fieldDepartment')).toHaveValue('');
 
     press('form.btn.saveChanges');
+    expect(await updated()).not.toHaveProperty('department_id');
+  });
+
+  it('is sent on an edit once it is changed, or emptied', async () => {
+    const editing = { ...cluster, department_id: 'd1' };
+    show({ grouping: byDepartment, editing });
+    pick('instances.fieldDepartment', 'Retail');
+    press('form.btn.saveChanges');
+    expect(await updated()).toMatchObject({ department_id: 'd2' });
+    cleanup();
+
+    updateInstance.mockClear();
+    show({ grouping: byDepartment, editing });
+    // Picked again, it is taken back.
+    pick('instances.fieldDepartment', 'Payments');
+    press('form.btn.saveChanges');
     expect(await updated()).toMatchObject({ department_id: '' });
+  });
+
+  it('is kept by an edit of something else, even one the form has not read yet', async () => {
+    // Added by someone else since the groups were read, and given to it.
+    show({ grouping: byDepartment, editing: { ...cluster, department_id: 'd3' } });
+    type('instances.fieldDescription', 'new text');
+    press('form.btn.saveChanges');
+
+    const sent = await updated();
+    expect(sent).toMatchObject({ description: 'new text' });
+    expect(sent).not.toHaveProperty('department_id');
+  });
+
+  it('is not taken for one of the other mode when the mode changes meanwhile', async () => {
+    const editing = { ...cluster, department_id: 'd1', region_id: 'r1', city: 'Paris' };
+    const { rerender } = show({ grouping: byDepartment, editing });
+    pick('instances.fieldDepartment', 'Retail');
+    rerender(form({ grouping: byRegion, editing }));
+    expect(field('instances.fieldRegion')).toHaveValue('Europe');
+    expect(field('instances.fieldCity')).toHaveValue('Paris');
+
+    press('form.btn.saveChanges');
+    const sent = await updated();
+    for (const unchanged of ['department_id', 'region_id', 'city'])
+      expect(sent).not.toHaveProperty(unchanged);
+  });
+
+  it('is sent as it was picked when it was deleted meanwhile, for the backend to say so', async () => {
+    const editing = { ...cluster, department_id: 'd1' };
+    const { rerender } = show({ grouping: byDepartment, editing });
+    pick('instances.fieldDepartment', 'Retail');
+    const [payments] = byDepartment.departments;
+    rerender(form({ grouping: { ...byDepartment, departments: [payments] }, editing }));
+
+    press('form.btn.saveChanges');
+    expect(await updated()).toMatchObject({ department_id: 'd2' });
+  });
+
+  it('has a city that can be emptied', async () => {
+    show({ grouping: byRegion, editing: { ...cluster, region_id: 'r1', city: 'Paris' } });
+    type('instances.fieldCity', '');
+    press('form.btn.saveChanges');
+    expect(await updated()).toMatchObject({ city: '' });
   });
 
   it('is set in the settings first while there is none, and does not hold the form', async () => {
