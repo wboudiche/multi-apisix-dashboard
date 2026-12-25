@@ -18,6 +18,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -134,6 +135,32 @@ func TestUpdateInstanceGrouping_Refusals(t *testing.T) {
 				t.Errorf("got %d %s", rec.Code, rec.Body)
 			}
 		})
+	}
+}
+
+func TestUpdateInstanceGrouping_BothListsAreRequired(t *testing.T) {
+	settings, _, g := newGroupingTest(t)
+	groups := asJSON(t, g.Departments)
+	put := func(lists string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"mode":"region","revision":%d%s}`, g.Revision, lists)
+		return call(t, models.RoleSuperAdmin, http.MethodPut, body, settings.UpdateInstanceGrouping)
+	}
+	for _, lists := range []string{
+		"",
+		`,"departments":` + groups,
+		`,"regions":[]`,
+		`,"departments":` + groups + `,"regions":null`,
+	} {
+		if rec := put(lists); rec.Code != http.StatusBadRequest {
+			t.Errorf("%q: got %d %s", lists, rec.Code, rec.Body)
+		}
+	}
+	if rec := call(t, models.RoleSuperAdmin, http.MethodGet, "", settings.GetInstanceGrouping); rec.Body.String() != asJSON(t, g) {
+		t.Errorf("a refused body changed the groups: %s", rec.Body)
+	}
+	// An empty list is one that was sent: its groups are to go.
+	if rec := put(`,"departments":[],"regions":[]`); rec.Code != http.StatusOK {
+		t.Errorf("got %d %s", rec.Code, rec.Body)
 	}
 }
 

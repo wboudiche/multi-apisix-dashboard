@@ -210,11 +210,16 @@ export const InstanceFormModal = ({
   const place = (): InstancePlace => {
     // One picked is sent as it is, even deleted since: the backend says so.
     const group = pickedGroup ?? (editing ? undefined : groupId);
+    const city = typedCity?.trim();
+    // Changed and changed back is not changed.
+    const sameGroup = editing && grouping && group === groupIdOf(editing, grouping.mode);
+    const sameCity = editing && city === (editing.city ?? '');
     return {
       ...(groups.length > 0 &&
         group !== undefined &&
+        !sameGroup &&
         (byRegion ? { region_id: group } : { department_id: group })),
-      ...(byRegion && typedCity !== null && { city: typedCity.trim() }),
+      ...(byRegion && city !== undefined && !sameCity && { city }),
     };
   };
 
@@ -364,6 +369,8 @@ export const InstanceFormModal = ({
   const reportInstanceError = (error: unknown, confirmed: Confirmed) => {
     if (getGroupingRefusal(error)?.code === 'unknown_group') {
       setGroupError(byRegion ? t('instances.regionGone') : t('instances.departmentGone'));
+      // The field now shows none: that is what is sent if it is saved as it is.
+      if (grouping) setPicked({ mode: grouping.mode, id: '' });
       onGroupGone?.();
       return;
     }

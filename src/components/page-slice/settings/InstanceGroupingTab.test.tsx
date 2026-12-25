@@ -15,8 +15,9 @@
  * limitations under the License.
  */
 import { MantineProvider } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { getDefaultStore } from 'jotai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -171,6 +172,27 @@ describe('the grouping of the clusters', () => {
     expect(names()).toEqual(['Payments']);
   });
 
+  it('reads the instances again when a group is held, and lets it go once they have left', async () => {
+    await show();
+    await screen.findByText(`${G}.instances 2`);
+    list.mockResolvedValue([]);
+    press(`${G}.remove Payments`);
+    expect(screen.getByText(/department\.inUse/)).toBeInTheDocument();
+
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/department\.inUse/)).toBeNull());
+    press(`${G}.remove Payments`);
+    expect(names()).toEqual(['Retail']);
+  });
+
+  it('says that the instances could not be read, as their number is then missing', async () => {
+    // A 4xx is not retried by itself.
+    list.mockRejectedValue(refused(403, { error: 'no' }));
+    await show();
+    expect(await screen.findByText(`${G}.instancesUnread`)).toBeInTheDocument();
+    expect(names()).toEqual(['Payments', 'Retail']);
+  });
+
   it('keeps both lists when the mode changes, and says who has no group in the new one', async () => {
     await show();
     await screen.findByText(`${G}.instances 2`);
@@ -185,6 +207,28 @@ describe('the grouping of the clusters', () => {
       departments: [{ id: 'd1' }, { id: 'd2' }],
       regions: [{ id: 'r1' }],
     });
+  });
+
+  it('keeps what was saved when a read sent before the save answers after it', async () => {
+    await show();
+    rename(1, 'Shops');
+    let answer: (read: InstanceGrouping) => void = () => {};
+    get.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    fireEvent(window, new Event('visibilitychange'));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    save();
+    await waitFor(() => expect(notifications.show).toHaveBeenCalled());
+
+    await act(async () => {
+      answer(stored);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(names()).toEqual(['Payments', 'Shops']);
+    // The next change is made on what was saved, so it is not refused.
+    rename(0, 'Billing');
+    save();
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[1][0].revision).toBe(5);
   });
 
   it('says why the groups were refused, and keeps what was typed', async () => {

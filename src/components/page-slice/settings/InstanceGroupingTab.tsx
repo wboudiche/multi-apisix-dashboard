@@ -79,8 +79,9 @@ const stored = ({ id, name, default: isDefault }: DraftGroup): InstanceGroup => 
 });
 
 /**
- * Why the groups were refused, in the reader's language. A code this build does
- * not know falls back on the backend's sentence, which still says what is wrong.
+ * Why the groups were refused, in the reader's language. A code with no text
+ * here, which this screen does not cause, falls back on the backend's sentence:
+ * it still says what is wrong.
  */
 const refusalMessage = (t: TFunction, refusal?: GroupingRefusal): string | undefined => {
   const region = refusal?.mode === 'region';
@@ -144,7 +145,11 @@ export const InstanceGroupingTab = () => {
   const currentUser = useAtomValue(currentUserAtom);
   const options = instanceGroupingQueryOptions(currentUser?.id);
   const { data, isError, error, isFetching, refetch } = useQuery(options);
-  const { data: instances } = useQuery({
+  const {
+    data: instances,
+    isError: instancesFailed,
+    refetch: refetchInstances,
+  } = useQuery({
     ...instancesQueryOptions(currentUser?.id),
     enabled: !!currentUser,
   });
@@ -158,7 +163,9 @@ export const InstanceGroupingTab = () => {
 
   const save = useMutation({
     mutationFn: instanceGroupingApi.update,
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
+      // A read sent before the save would put the old groups back when it answers.
+      await queryClient.cancelQueries({ queryKey: options.queryKey });
       queryClient.setQueryData(options.queryKey, saved);
       setDraft(null);
       notifications.show({ message: t('settings.grouping.saved'), color: 'green' });
@@ -228,6 +235,8 @@ export const InstanceGroupingTab = () => {
   const remove = (group: DraftGroup) => {
     if (instancesIn(group)?.length) {
       setHeldKey(keyOf(group));
+      // They may have left it since they were read.
+      void refetchInstances();
       return;
     }
     editGroups(withDefault(groups.filter((g) => keyOf(g) !== keyOf(group))));
@@ -266,6 +275,9 @@ export const InstanceGroupingTab = () => {
               ]}
             />
           </Group>
+          {instancesFailed && (
+            <Alert color="yellow" variant="light">{t('settings.grouping.instancesUnread')}</Alert>
+          )}
           {left > 0 && (
             <Alert color="yellow" variant="light">{unassignedMessage(t, mode, left)}</Alert>
           )}
@@ -317,7 +329,7 @@ export const InstanceGroupingTab = () => {
                       maxLength={GROUP_NAME_MAX}
                       autoFocus={key === addedKey}
                       value={group.name}
-                      error={heldKey === key && inUseMessage(t, mode, name, inIt ?? [])}
+                      error={heldKey === key && !!inIt?.length && inUseMessage(t, mode, name, inIt)}
                       onChange={(e) => rename(key, e.currentTarget.value)}
                     />
                     <div className={classes.default}>

@@ -107,8 +107,8 @@
     "noRegion": "Es gibt noch keine Region.",
     "addDepartments": "Abteilungen in den Einstellungen hinzufügen",
     "addRegions": "Regionen in den Einstellungen hinzufügen",
-    "departmentGone": "Diese Abteilung wurde gelöscht. Wählen Sie eine andere.",
-    "regionGone": "Diese Region wurde gelöscht. Wählen Sie eine andere.",
+    "departmentGone": "Diese Abteilung wurde gelöscht. Wählen Sie eine andere oder lassen Sie das Feld leer.",
+    "regionGone": "Diese Region wurde gelöscht. Wählen Sie eine andere oder lassen Sie das Feld leer.",
     "groupingUnread": "Die Abteilungen und Regionen konnten nicht gelesen werden. Sie können trotzdem speichern und sie später beim Bearbeiten der Instanz festlegen.",
     "fieldDescription": "Beschreibung",
     "fieldDescriptionPlaceholder": "z. B. Haupt-API-Gateway der Produktion für den gesamten externen Verkehr",
@@ -1510,7 +1510,8 @@
       "saveFailed": "Die Gruppierung konnte nicht gespeichert werden",
       "changed": "Jemand anderes hat die Gruppen geändert, seit Sie sie geöffnet haben. Laden Sie sie neu, um den aktuellen Stand zu sehen: Ihre Änderungen gehen dabei verloren.",
       "reload": "Neu laden",
-      "loadFailed": "Die Gruppen konnten nicht gelesen werden"
+      "loadFailed": "Die Gruppen konnten nicht gelesen werden",
+      "instancesUnread": "Die Instanzen konnten nicht gelesen werden: Ihre Anzahl je Gruppe fehlt möglicherweise oder ist veraltet."
     }
   },
   "sources": {

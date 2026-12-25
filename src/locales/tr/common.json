@@ -107,8 +107,8 @@
     "noRegion": "Henüz bölge yok.",
     "addDepartments": "Ayarlardan departman ekle",
     "addRegions": "Ayarlardan bölge ekle",
-    "departmentGone": "Bu departman silinmiş. Başka birini seçin.",
-    "regionGone": "Bu bölge silinmiş. Başka birini seçin.",
+    "departmentGone": "Bu departman silinmiş. Başka birini seçin ya da alanı boş bırakın.",
+    "regionGone": "Bu bölge silinmiş. Başka birini seçin ya da alanı boş bırakın.",
     "groupingUnread": "Departmanlar ve bölgeler okunamadı. Yine de kaydedebilir, bunları daha sonra örneği düzenleyerek belirleyebilirsiniz.",
     "fieldDescription": "Açıklama",
     "fieldDescriptionPlaceholder": "örn. Tüm dış trafiği karşılayan ana üretim API ağ geçidi",
@@ -1510,7 +1510,8 @@
       "saveFailed": "Gruplama kaydedilemedi",
       "changed": "Siz açtıktan sonra başka biri grupları değiştirdi. Son halini görmek için yeniden yükleyin: değişiklikleriniz kaybolacak.",
       "reload": "Yeniden yükle",
-      "loadFailed": "Gruplar okunamadı"
+      "loadFailed": "Gruplar okunamadı",
+      "instancesUnread": "Örnekler okunamadı: gruplardaki örnek sayıları eksik ya da eski olabilir."
     }
   },
   "sources": {

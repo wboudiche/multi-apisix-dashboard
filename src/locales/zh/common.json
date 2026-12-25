@@ -107,8 +107,8 @@
     "noRegion": "还没有地区。",
     "addDepartments": "在设置中添加部门",
     "addRegions": "在设置中添加地区",
-    "departmentGone": "该部门已被删除，请选择其他部门。",
-    "regionGone": "该地区已被删除，请选择其他地区。",
+    "departmentGone": "该部门已被删除，请选择其他部门，或将该字段留空。",
+    "regionGone": "该地区已被删除，请选择其他地区，或将该字段留空。",
     "groupingUnread": "无法读取部门和地区。您仍可保存，之后再通过编辑实例来设置。",
     "fieldDescription": "描述",
     "fieldDescriptionPlaceholder": "例如：处理所有外部流量的生产主 API 网关",
@@ -1501,7 +1501,8 @@
       "saveFailed": "保存分组失败",
       "changed": "在您打开之后，其他人更改了分组。请重新加载以查看最新版本：您的更改将会丢失。",
       "reload": "重新加载",
-      "loadFailed": "无法读取分组"
+      "loadFailed": "无法读取分组",
+      "instancesUnread": "无法读取实例：各分组的实例数量可能缺失或不是最新的。"
     }
   },
   "sources": {

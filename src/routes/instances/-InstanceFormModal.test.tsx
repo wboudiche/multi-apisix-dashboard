@@ -717,6 +717,17 @@ describe('the group of an instance', () => {
     return updateInstance.mock.calls[0][1];
   };
 
+  const departmentGone = () => {
+    const config = {} as InternalAxiosRequestConfig;
+    return new AxiosError('refused', undefined, config, null, {
+      status: 400,
+      statusText: '',
+      headers: {},
+      config,
+      data: { code: 'unknown_group', mode: 'department' },
+    });
+  };
+
   it('is the default one when it is added, with no city by department', async () => {
     show({ grouping: byDepartment });
     expect(field('instances.fieldDepartment')).toHaveValue('Retail');
@@ -830,6 +841,21 @@ describe('the group of an instance', () => {
     expect(await updated()).toMatchObject({ department_id: 'd2' });
   });
 
+  it('is not sent when it is changed back to what it was, nor is the city', async () => {
+    const regions = [...byRegion.regions, { id: 'r2', name: 'Asia' }];
+    const editing = { ...cluster, region_id: 'r1', city: 'Paris' };
+    show({ grouping: { ...byRegion, regions }, editing });
+    pick('instances.fieldRegion', 'Asia');
+    pick('instances.fieldRegion', 'Europe');
+    type('instances.fieldCity', 'Lyon');
+    type('instances.fieldCity', 'Paris');
+    press('form.btn.saveChanges');
+
+    const sent = await updated();
+    expect(sent).not.toHaveProperty('region_id');
+    expect(sent).not.toHaveProperty('city');
+  });
+
   it('has a city that can be emptied', async () => {
     show({ grouping: byRegion, editing: { ...cluster, region_id: 'r1', city: 'Paris' } });
     type('instances.fieldCity', '');
@@ -859,22 +885,29 @@ describe('the group of an instance', () => {
 
   it('is asked again when it was deleted in the meantime', async () => {
     const onGroupGone = vi.fn();
-    const config = {} as InternalAxiosRequestConfig;
-    createInstance.mockRejectedValue(
-      new AxiosError('refused', undefined, config, null, {
-        status: 400,
-        statusText: '',
-        headers: {},
-        config,
-        data: { code: 'unknown_group', mode: 'department' },
-      })
-    );
+    createInstance.mockRejectedValue(departmentGone());
     show({ grouping: byDepartment, onGroupGone });
     add();
 
     expect(await screen.findByText('instances.departmentGone')).toBeInTheDocument();
     expect(onGroupGone).toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('is none once it was refused as deleted, as the field then shows', async () => {
+    const editing = { ...cluster, department_id: 'd1' };
+    const { rerender } = show({ grouping: byDepartment, editing });
+    pick('instances.fieldDepartment', 'Retail');
+    updateInstance.mockRejectedValueOnce(departmentGone());
+    press('form.btn.saveChanges');
+    expect(await screen.findByText('instances.departmentGone')).toBeInTheDocument();
+    const [payments] = byDepartment.departments;
+    rerender(form({ grouping: { ...byDepartment, departments: [payments] }, editing }));
+    expect(field('instances.fieldDepartment')).toHaveValue('');
+
+    press('form.btn.saveChanges');
+    await waitFor(() => expect(updateInstance).toHaveBeenCalledTimes(2));
+    expect(updateInstance.mock.calls[1][1]).toMatchObject({ department_id: '' });
   });
 
   it('is the cluster\'s: its first node is sent none', async () => {

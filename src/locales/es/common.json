@@ -107,8 +107,8 @@
     "noRegion": "Aún no hay ninguna región.",
     "addDepartments": "Añadir departamentos en la configuración",
     "addRegions": "Añadir regiones en la configuración",
-    "departmentGone": "Este departamento se ha eliminado. Elige otro.",
-    "regionGone": "Esta región se ha eliminado. Elige otra.",
+    "departmentGone": "Este departamento se ha eliminado. Elige otro o deja el campo vacío.",
+    "regionGone": "Esta región se ha eliminado. Elige otra o deja el campo vacío.",
     "groupingUnread": "No se pudieron leer los departamentos ni las regiones. Puedes guardar igualmente e indicarlos más tarde al editar la instancia.",
     "fieldDescription": "Descripción",
     "fieldDescriptionPlaceholder": "p. ej., Pasarela API principal de producción para todo el tráfico externo",
@@ -1512,7 +1512,8 @@
       "saveFailed": "No se pudo guardar la agrupación",
       "changed": "Otra persona ha cambiado los grupos desde que los abriste. Vuelve a cargarlos para ver la última versión: tus cambios se perderán.",
       "reload": "Volver a cargar",
-      "loadFailed": "No se pudieron leer los grupos"
+      "loadFailed": "No se pudieron leer los grupos",
+      "instancesUnread": "No se pudieron leer las instancias: el número de cada grupo puede faltar o no estar actualizado."
     }
   },
   "sources": {

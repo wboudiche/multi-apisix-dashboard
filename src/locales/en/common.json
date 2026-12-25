@@ -105,8 +105,8 @@
     "noRegion": "There is no region yet.",
     "addDepartments": "Add departments in the settings",
     "addRegions": "Add regions in the settings",
-    "departmentGone": "This department has been deleted. Choose another one.",
-    "regionGone": "This region has been deleted. Choose another one.",
+    "departmentGone": "This department has been deleted. Choose another one, or leave the field empty.",
+    "regionGone": "This region has been deleted. Choose another one, or leave the field empty.",
     "groupingUnread": "The departments and regions could not be read. You can still save, then set them later by editing the instance.",
     "fieldDescription": "Description",
     "fieldDescriptionPlaceholder": "e.g., Main production API gateway handling all external traffic",
@@ -1423,7 +1423,8 @@
       "saveFailed": "Failed to save the grouping",
       "changed": "Someone else has changed the groups since you opened them. Reload them to see the latest version: your changes will be lost.",
       "reload": "Reload",
-      "loadFailed": "The groups could not be read"
+      "loadFailed": "The groups could not be read",
+      "instancesUnread": "The instances could not be read: how many are in each group may be missing or out of date."
     }
   },
   "sources": {

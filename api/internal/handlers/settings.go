@@ -100,6 +100,12 @@ func (h *SettingsHandler) UpdateInstanceGrouping(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	// A list left out is not an empty one: read as such, it would delete every
+	// group of it that has no instance.
+	if g.Departments == nil || g.Regions == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "departments and regions are both required"})
+		return
+	}
 	saved, err := h.groupingService.Save(c.Request.Context(), g)
 	if err != nil {
 		var refused *services.GroupingError
