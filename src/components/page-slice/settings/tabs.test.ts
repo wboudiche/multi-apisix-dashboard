@@ -16,14 +16,15 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { settingsTabsFor } from './tabs';
+import { openingTab, settingsTabsFor } from './tabs';
 
 describe('the tabs of the settings page', () => {
-  it('are the super admin\'s: policy, identity providers and OIDC clients', () => {
+  it('are the super admin\'s: policy, identity providers, OIDC clients and grouping', () => {
     expect(settingsTabsFor('super_admin')).toEqual([
       'password-policy',
       'identity-providers',
       'oidc-clients',
+      'clusters-grouping',
     ]);
   });
 
@@ -35,5 +36,13 @@ describe('the tabs of the settings page', () => {
     expect(settingsTabsFor('developer')).toEqual([]);
     expect(settingsTabsFor('viewer')).toEqual([]);
     expect(settingsTabsFor(undefined)).toEqual([]);
+  });
+
+  it('open on the one a link asks for, when the role has it', () => {
+    const tabs = settingsTabsFor('super_admin');
+    expect(openingTab(tabs, 'clusters-grouping')).toBe('clusters-grouping');
+    expect(openingTab(tabs)).toBe('password-policy');
+    expect(openingTab(tabs, 'nothing-like-it')).toBe('password-policy');
+    expect(openingTab(settingsTabsFor('instance_admin'), 'clusters-grouping')).toBe('oidc-clients');
   });
 });

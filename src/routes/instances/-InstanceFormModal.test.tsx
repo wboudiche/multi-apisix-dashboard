@@ -19,6 +19,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { InstanceGrouping } from '@/apis/instance-grouping';
 import { type Instance, instanceApi } from '@/apis/instances';
 import { type Node, nodeApi, type ResolvedNodes } from '@/apis/nodes';
 
@@ -32,6 +33,12 @@ vi.mock('react-i18next', async (original) => {
   };
 });
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
+// The link to the settings needs a router, which this form does not.
+vi.mock('@/components/Btn', () => ({
+  RouteAnchor: ({ children, search }: { children: string; search: { tab: string } }) => (
+    <a href={`/settings?tab=${search.tab}`}>{children}</a>
+  ),
+}));
 
 const cluster = {
   id: 'c1',
@@ -63,17 +70,18 @@ const updateInstance = vi.spyOn(instanceApi, 'update');
 const createNode = vi.spyOn(nodeApi, 'create');
 const resolveNodes = vi.spyOn(nodeApi, 'resolve');
 
-const show = (props: Partial<Parameters<typeof InstanceFormModal>[0]> = {}) =>
-  render(
-    <MantineProvider env="test">
-      <InstanceFormModal
-        opened
-        onClose={onClose}
-        onSaved={onSaved}
-        {...props}
-      />
-    </MantineProvider>
-  );
+type Props = Partial<Parameters<typeof InstanceFormModal>[0]>;
+const form = (props: Props = {}) => (
+  <MantineProvider env="test">
+    <InstanceFormModal
+      opened
+      onClose={onClose}
+      onSaved={onSaved}
+      {...props}
+    />
+  </MantineProvider>
+);
+const show = (props?: Props) => render(form(props));
 
 const type = (label: string, value: string, within_: HTMLElement = document.body) =>
   fireEvent.change(within(within_).getByRole('textbox', { name: new RegExp(`^${label}\\b`) }), {
@@ -679,5 +687,242 @@ describe('InstanceFormModal', () => {
 
     await screen.findByText('nodes.conflicts.adminApiInUse');
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('the group of an instance', () => {
+  const byDepartment: InstanceGrouping = {
+    mode: 'department',
+    departments: [
+      { id: 'd1', name: 'Payments' },
+      { id: 'd2', name: 'Retail', default: true },
+    ],
+    regions: [{ id: 'r1', name: 'Europe', default: true }],
+    revision: 1,
+  };
+  const byRegion: InstanceGrouping = { ...byDepartment, mode: 'region' };
+  const field = (name: string) => screen.queryByRole<HTMLInputElement>('textbox', { name });
+  const add = () => {
+    type('instances.fieldName', 'gw');
+    type('instances.fieldAdminUrl', 'http://gw:9180');
+    typeKey();
+    press('instances.createInstance');
+  };
+  const created = async () => {
+    await waitFor(() => expect(createInstance).toHaveBeenCalled());
+    return createInstance.mock.calls[0][0];
+  };
+  const updated = async () => {
+    await waitFor(() => expect(updateInstance).toHaveBeenCalled());
+    return updateInstance.mock.calls[0][1];
+  };
+
+  const departmentGone = () => {
+    const config = {} as InternalAxiosRequestConfig;
+    return new AxiosError('refused', undefined, config, null, {
+      status: 400,
+      statusText: '',
+      headers: {},
+      config,
+      data: { code: 'unknown_group', mode: 'department' },
+    });
+  };
+
+  it('is the default one when it is added, with no city by department', async () => {
+    show({ grouping: byDepartment });
+    expect(field('instances.fieldDepartment')).toHaveValue('Retail');
+    expect(field('instances.fieldRegion')).toBeNull();
+    expect(field('instances.fieldCity')).toBeNull();
+
+    add();
+    const sent = await created();
+    expect(sent).toMatchObject({ department_id: 'd2' });
+    // The other mode's fields are not asked, so not sent.
+    expect(sent).not.toHaveProperty('region_id');
+    expect(sent).not.toHaveProperty('city');
+  });
+
+  it('is proposed even when the groups are read after the form opens', () => {
+    const { rerender } = show();
+    expect(field('instances.fieldDepartment')).toBeNull();
+    rerender(form({ grouping: byDepartment }));
+    expect(field('instances.fieldDepartment')).toHaveValue('Retail');
+  });
+
+  it('can be another, or none', async () => {
+    show({ grouping: byDepartment });
+    pick('instances.fieldDepartment', 'Payments');
+    expect(field('instances.fieldDepartment')).toHaveValue('Payments');
+    // Picked again, it is taken back.
+    pick('instances.fieldDepartment', 'Payments');
+    expect(field('instances.fieldDepartment')).toHaveValue('');
+
+    add();
+    expect(await created()).toMatchObject({ department_id: '' });
+  });
+
+  it('is a region with a city by region', async () => {
+    show({ grouping: byRegion });
+    expect(field('instances.fieldRegion')).toHaveValue('Europe');
+    expect(field('instances.fieldDepartment')).toBeNull();
+    type('instances.fieldCity', ' Paris ');
+
+    add();
+    const sent = await created();
+    expect(sent).toMatchObject({ region_id: 'r1', city: 'Paris' });
+    expect(sent).not.toHaveProperty('department_id');
+  });
+
+  it('is the one held on an edit, and is not given without a word', async () => {
+    show({ grouping: byDepartment, editing: { ...cluster, department_id: 'd1' } });
+    expect(field('instances.fieldDepartment')).toHaveValue('Payments');
+    cleanup();
+
+    // None held, and one that is no more: neither takes the default.
+    show({ grouping: byDepartment, editing: { ...cluster, department_id: 'deleted' } });
+    expect(field('instances.fieldDepartment')).toHaveValue('');
+    cleanup();
+    show({ grouping: byDepartment, editing: cluster });
+    expect(field('instances.fieldDepartment')).toHaveValue('');
+
+    press('form.btn.saveChanges');
+    expect(await updated()).not.toHaveProperty('department_id');
+  });
+
+  it('is sent on an edit once it is changed, or emptied', async () => {
+    const editing = { ...cluster, department_id: 'd1' };
+    show({ grouping: byDepartment, editing });
+    pick('instances.fieldDepartment', 'Retail');
+    press('form.btn.saveChanges');
+    expect(await updated()).toMatchObject({ department_id: 'd2' });
+    cleanup();
+
+    updateInstance.mockClear();
+    show({ grouping: byDepartment, editing });
+    // Picked again, it is taken back.
+    pick('instances.fieldDepartment', 'Payments');
+    press('form.btn.saveChanges');
+    expect(await updated()).toMatchObject({ department_id: '' });
+  });
+
+  it('is kept by an edit of something else, even one the form has not read yet', async () => {
+    // Added by someone else since the groups were read, and given to it.
+    show({ grouping: byDepartment, editing: { ...cluster, department_id: 'd3' } });
+    type('instances.fieldDescription', 'new text');
+    press('form.btn.saveChanges');
+
+    const sent = await updated();
+    expect(sent).toMatchObject({ description: 'new text' });
+    expect(sent).not.toHaveProperty('department_id');
+  });
+
+  it('is not taken for one of the other mode when the mode changes meanwhile', async () => {
+    const editing = { ...cluster, department_id: 'd1', region_id: 'r1', city: 'Paris' };
+    const { rerender } = show({ grouping: byDepartment, editing });
+    pick('instances.fieldDepartment', 'Retail');
+    rerender(form({ grouping: byRegion, editing }));
+    expect(field('instances.fieldRegion')).toHaveValue('Europe');
+    expect(field('instances.fieldCity')).toHaveValue('Paris');
+
+    press('form.btn.saveChanges');
+    const sent = await updated();
+    for (const unchanged of ['department_id', 'region_id', 'city'])
+      expect(sent).not.toHaveProperty(unchanged);
+  });
+
+  it('is sent as it was picked when it was deleted meanwhile, for the backend to say so', async () => {
+    const editing = { ...cluster, department_id: 'd1' };
+    const { rerender } = show({ grouping: byDepartment, editing });
+    pick('instances.fieldDepartment', 'Retail');
+    const [payments] = byDepartment.departments;
+    rerender(form({ grouping: { ...byDepartment, departments: [payments] }, editing }));
+
+    press('form.btn.saveChanges');
+    expect(await updated()).toMatchObject({ department_id: 'd2' });
+  });
+
+  it('is not sent when it is changed back to what it was, nor is the city', async () => {
+    const regions = [...byRegion.regions, { id: 'r2', name: 'Asia' }];
+    const editing = { ...cluster, region_id: 'r1', city: 'Paris' };
+    show({ grouping: { ...byRegion, regions }, editing });
+    pick('instances.fieldRegion', 'Asia');
+    pick('instances.fieldRegion', 'Europe');
+    type('instances.fieldCity', 'Lyon');
+    type('instances.fieldCity', 'Paris');
+    press('form.btn.saveChanges');
+
+    const sent = await updated();
+    expect(sent).not.toHaveProperty('region_id');
+    expect(sent).not.toHaveProperty('city');
+  });
+
+  it('has a city that can be emptied', async () => {
+    show({ grouping: byRegion, editing: { ...cluster, region_id: 'r1', city: 'Paris' } });
+    type('instances.fieldCity', '');
+    press('form.btn.saveChanges');
+    expect(await updated()).toMatchObject({ city: '' });
+  });
+
+  it('is set in the settings first while there is none, and does not hold the form', async () => {
+    show({ grouping: { ...byDepartment, departments: [] } });
+    expect(field('instances.fieldDepartment')).toBeNull();
+    expect(screen.getByRole('link', { name: 'instances.addDepartments' })).toHaveAttribute(
+      'href',
+      '/settings?tab=clusters-grouping'
+    );
+
+    add();
+    expect(await created()).not.toHaveProperty('department_id');
+  });
+
+  it('is left as it is when the groups could not be read', async () => {
+    show({ groupingFailed: true, editing: { ...cluster, department_id: 'd1' } });
+    expect(screen.getByText('instances.groupingUnread')).toBeInTheDocument();
+
+    press('form.btn.saveChanges');
+    expect(await updated()).not.toHaveProperty('department_id');
+  });
+
+  it('is asked again when it was deleted in the meantime', async () => {
+    const onGroupGone = vi.fn();
+    createInstance.mockRejectedValue(departmentGone());
+    show({ grouping: byDepartment, onGroupGone });
+    add();
+
+    expect(await screen.findByText('instances.departmentGone')).toBeInTheDocument();
+    expect(onGroupGone).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('is none once it was refused as deleted, as the field then shows', async () => {
+    const editing = { ...cluster, department_id: 'd1' };
+    const { rerender } = show({ grouping: byDepartment, editing });
+    pick('instances.fieldDepartment', 'Retail');
+    updateInstance.mockRejectedValueOnce(departmentGone());
+    press('form.btn.saveChanges');
+    expect(await screen.findByText('instances.departmentGone')).toBeInTheDocument();
+    const [payments] = byDepartment.departments;
+    rerender(form({ grouping: { ...byDepartment, departments: [payments] }, editing }));
+    expect(field('instances.fieldDepartment')).toHaveValue('');
+
+    press('form.btn.saveChanges');
+    await waitFor(() => expect(updateInstance).toHaveBeenCalledTimes(2));
+    expect(updateInstance.mock.calls[1][1]).toMatchObject({ department_id: '' });
+  });
+
+  it('is the cluster\'s: its first node is sent none', async () => {
+    show({ grouping: byDepartment });
+    pick('instances.fieldType', 'instances.typeStandardCluster');
+    expect(field('instances.fieldDepartment')).toHaveValue('Retail');
+    type('instances.fieldName', 'prod');
+    type('instances.nodeName', 'gw1');
+    type('instances.fieldAdminUrl', 'http://gw1:9180');
+    type('nodes.form.controlApiUrl', 'http://gw1:9090');
+    typeKey();
+    press('instances.createInstance');
+
+    await waitFor(() => expect(createNode).toHaveBeenCalled());
+    expect(createInstance.mock.calls[0][0]).toMatchObject({ department_id: 'd2' });
+    expect(createNode.mock.calls[0][1]).not.toHaveProperty('department_id');
   });
 });

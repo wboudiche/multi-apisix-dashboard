@@ -49,7 +49,7 @@ import {
   type InstanceDependencies,
   nodesFromDNS,
 } from '@/apis/instances';
-import { instancesQueryOptions } from '@/apis/queries';
+import { instanceGroupingQueryOptions, instancesQueryOptions } from '@/apis/queries';
 import { AddressText } from '@/components/AddressText';
 import { RouteActionIconBtn } from '@/components/Btn';
 import { ConnectivityBadge } from '@/components/ConnectivityBadge';
@@ -207,6 +207,17 @@ const InstancesPage = () => {
     // before the login page replaces it, and a read made then went out with
     // no token, whose 401 reloaded the tab.
     enabled: !!currentUser,
+    refetchInterval: REFRESH_MS,
+  });
+  // For the form, which proposes the groups: read with the page, so that they
+  // are there when it opens, and again with the instances, which may be in a
+  // group added since.
+  const {
+    data: grouping,
+    isError: groupingFailed,
+    refetch: reloadGrouping,
+  } = useQuery({
+    ...instanceGroupingQueryOptions(currentUser?.id),
     refetchInterval: REFRESH_MS,
   });
   const [currentInstanceId, setCurrentInstanceId] = useAtom(currentInstanceIdAtom);
@@ -626,6 +637,9 @@ const InstancesPage = () => {
         onClose={() => setForm((f) => ({ ...f, opened: false }))}
         onSaved={() => { reloadInstances(); reloadHealth(); }}
         editing={form.editing}
+        grouping={grouping}
+        groupingFailed={groupingFailed}
+        onGroupGone={reloadGrouping}
       />
 
       <Modal
