@@ -82,6 +82,11 @@ export type QuickRoute = {
   rateLimit?: QuickRateLimit;
   /** None: the request goes to the backend as it came. */
   override?: QuickOverride;
+  /**
+   * A copy's priority: the original's until changed (#488). Two routes on one
+   * path are told apart by it. None on a new route, which takes APISIX's 0.
+   */
+  priority?: number;
 };
 
 /**

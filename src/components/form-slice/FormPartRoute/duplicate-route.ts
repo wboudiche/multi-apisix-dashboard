@@ -57,9 +57,9 @@ const ownPathRewrite = (rewrite: Rewrite) =>
   (rewrite?.uri !== undefined || rewrite?.regex_uri !== undefined) && !isBasePathRewrite(rewrite);
 
 /**
- * The duplicate page's starting answers: the route's path, methods and
- * host, the name it is given (the caller's, translated), offline, and to the
- * same destination - the copy is the route until told otherwise.
+ * The duplicate page's starting answers: the route's path, methods, host
+ * and priority, the name it is given (the caller's, translated), offline, and
+ * to the same destination - the copy is the route until told otherwise.
  */
 export const quickRouteFromRoute = (route: APISIXType['Route'], name: string): QuickRoute => ({
   path: pathOf(route),
@@ -68,6 +68,7 @@ export const quickRouteFromRoute = (route: APISIXType['Route'], name: string): Q
   name,
   status: 0,
   destination: { kind: 'same' },
+  priority: route.priority ?? 0,
 });
 
 /**
@@ -84,6 +85,9 @@ export const duplicateRouteBody = (route: APISIXType['Route'], q: QuickRoute): R
 
   body.name = q.name.trim();
   body.status = q.status;
+  // A priority changed is the copy's; one kept stays as the route had it,
+  // set or not.
+  if (q.priority !== undefined && q.priority !== (route.priority ?? 0)) body.priority = q.priority;
   // A path changed is the copy's one path; one kept keeps uri or uris as
   // the route had them.
   const path = q.path.trim();

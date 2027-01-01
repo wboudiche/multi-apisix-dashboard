@@ -168,6 +168,9 @@ export const QuickRouteForm = ({ onCreated, onCancel, source }: Props) => {
   const [upstreamId, setUpstreamId] = useState<string | null>(null);
   const [serviceId, setServiceId] = useState<string | null>(null);
   const [host, setHost] = useState(initial?.host ?? '');
+  // A copy's priority, the original's to start with: the one thing that
+  // tells two routes on one path apart (#488). Emptied, the original's stays.
+  const [priority, setPriority] = useState<number | string>(initial?.priority ?? 0);
   // Null until typed in: until then the field shows the name it proposes. A
   // copy has its name from the start.
   const [typedName, setTypedName] = useState<string | null>(initial?.name ?? null);
@@ -360,7 +363,10 @@ export const QuickRouteForm = ({ onCreated, onCancel, source }: Props) => {
         // A service's own rewrite, which the route's would replace whole.
         inherited: servicePlugins['proxy-rewrite'] as Record<string, unknown> | undefined,
       };
-  const answers: QuickRoute = { path, methods, host, name, status: 1, destination, access, rateLimit, override };
+  const answers: QuickRoute = {
+    path, methods, host, name, status: 1, destination, access, rateLimit, override,
+    ...(duplicating && typeof priority === 'number' && { priority }),
+  };
 
   // What the connection test dials: the node an address makes, or the nodes
   // of the upstream picked. Nothing until there is one to dial.
@@ -472,10 +478,43 @@ export const QuickRouteForm = ({ onCreated, onCancel, source }: Props) => {
     onCreated();
   };
 
-  const create = async (status: 0 | 1) => {
+  const create = async (status: 0 | 1, confirmed = false) => {
     setShowErrors(true);
     setSubmitError(null);
     if (!valid) return;
+    // A route of that name or on that path is there already: allowed, as
+    // APISIX settles between them by priority, but asked first, as the
+    // wizard asks (#488). A copy started on its original's path and name.
+    if (duplicates.length > 0 && !confirmed) {
+      modals.openConfirmModal({
+        centered: true,
+        size: 'lg',
+        title: t('form.routes.duplicateConfirmTitle'),
+        children: (
+          <Stack gap="sm">
+            <Text size="sm">{t('form.routes.duplicateConfirmBody')}</Text>
+            <List size="sm" spacing={4} withPadding>
+              {duplicates.map((d) => (
+                <List.Item key={`${d.id}-${d.reasons.join()}`}>
+                  {t(
+                    d.reasons.includes('name') && d.reasons.includes('path')
+                      ? 'form.routes.duplicateReasonBoth'
+                      : d.reasons.includes('name')
+                        ? 'form.routes.duplicateReasonName'
+                        : 'form.routes.duplicateReasonPath',
+                    { name: d.name, uri: d.uri }
+                  )}
+                </List.Item>
+              ))}
+            </List>
+          </Stack>
+        ),
+        labels: { confirm: t('form.routes.duplicateConfirmAction'), cancel: t('form.btn.cancel') },
+        confirmProps: { color: 'yellow' },
+        onConfirm: () => void create(status, true),
+      });
+      return;
+    }
     setSubmitting(true);
     if (!source && access?.plugin === 'openid-connect') {
       // Not free to leave while it is saved: the client's secret is shown
@@ -722,6 +761,17 @@ export const QuickRouteForm = ({ onCreated, onCancel, source }: Props) => {
             error={shown(errors.name)}
           />
         </SimpleGrid>
+
+        {duplicating && (
+          <NumberInput
+            label={t('form.routes.priority')}
+            description={t('form.routes.tooltip.priority')}
+            allowDecimal={false}
+            w={{ base: '100%', sm: 240 }}
+            value={priority}
+            onChange={setPriority}
+          />
+        )}
 
         {!duplicating && (
           <Stack gap={6}>

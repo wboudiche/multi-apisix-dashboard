@@ -19,6 +19,7 @@ import { randomId } from '@e2e/utils/common';
 import { env } from '@e2e/utils/env';
 import { e2eReq, listEvery } from '@e2e/utils/req';
 import { test } from '@e2e/utils/test';
+import { i18n } from '@e2e/utils/ui/i18n';
 import { expect, type Page } from '@playwright/test';
 
 import { putRouteReq } from '@/apis/routes';
@@ -47,6 +48,17 @@ const route: APISIXType['Route'] = {
 const gotoRoutesList = async (page: Page) => {
   await page.goto(`${LIST_URL}?page_size=${PAGE_SIZE_MAX}`);
   await routesPom.isIndexPage(page);
+};
+
+/**
+ * A copy starts on its original's path, and a route on that path is asked
+ * about before it is created, as the wizard asks (#488).
+ */
+const confirmSamePath = async (page: Page) => {
+  const dialog = page.getByRole('dialog', { name: i18n.t('form.routes.duplicateConfirmTitle') });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(route.uri!);
+  await dialog.getByRole('button', { name: i18n.t('form.routes.duplicateConfirmAction') }).click();
 };
 
 const openMoreMenu = async (page: Page, name: string) => {
@@ -81,6 +93,7 @@ test('duplicates a route whole, offline, without leaking dashboard fields', asyn
   await expect(form.getByRole('textbox', { name: 'Name' })).toHaveValue(`${ROUTE_NAME} (copy)`);
   await expect(form.getByRole('textbox', { name: 'Path' })).toHaveValue(route.uri!);
   await form.getByRole('button', { name: 'Create offline' }).click();
+  await confirmSamePath(page);
   await expect(form).toBeHidden();
   await expect(page.getByText(/additional properties forbidden/)).toHaveCount(0);
 
@@ -111,7 +124,13 @@ test('duplicates a route onto another upstream, keeping the rest', async ({ page
     await form.locator('label').filter({ hasText: /^Existing upstream$/ }).click();
     await form.getByRole('textbox', { name: 'Existing upstream' }).click();
     await page.getByRole('option', { name: upstreamId }).click();
+    // The original's priority, to change: the one thing that tells two
+    // routes on one path apart (#488).
+    const priority = form.getByRole('textbox', { name: i18n.t('form.routes.priority') });
+    await expect(priority).toHaveValue('7');
+    await priority.fill('8');
     await form.getByRole('button', { name: 'Create offline' }).click();
+    await confirmSamePath(page);
     await expect(form).toBeHidden();
 
     const copy = (await listEvery<APISIXType['Route']>(API_ROUTES))
@@ -120,7 +139,7 @@ test('duplicates a route onto another upstream, keeping the rest', async ({ page
     expect(copy).toMatchObject({
       uri: route.uri,
       methods: route.methods,
-      priority: 7,
+      priority: 8,
       vars: [['http_x_env', '==', 'beta']],
       status: 0,
       upstream_id: upstreamId,
@@ -133,6 +152,33 @@ test('duplicates a route onto another upstream, keeping the rest', async ({ page
     await Promise.all(copies.map((item) => e2eReq.delete(`${API_ROUTES}/${item.value.id}`)));
     await e2eReq.delete(`${API_UPSTREAMS}/${upstreamId}`);
   }
+});
+
+test('asks before a copy on the original\'s path, and creates nothing when told not to', async ({
+  page,
+}) => {
+  await gotoRoutesList(page);
+  await openMoreMenu(page, ROUTE_NAME);
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  const form = page.getByRole('region', { name: `Duplicate “${ROUTE_NAME}”` });
+  await form.getByRole('button', { name: 'Create offline' }).click();
+
+  const dialog = page.getByRole('dialog', { name: i18n.t('form.routes.duplicateConfirmTitle') });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: i18n.t('form.btn.cancel') }).click();
+  await expect(dialog).toBeHidden();
+  // Still on the form, and nothing was posted.
+  await expect(form).toBeVisible();
+  const copies = (await listEvery<APISIXType['Route']>(API_ROUTES)).filter(
+    (item) => item.value.name === `${ROUTE_NAME} (copy)`
+  );
+  expect(copies).toHaveLength(0);
+
+  // A path of its own is not asked about.
+  await form.getByRole('textbox', { name: 'Path' }).fill(`/${ROUTE_ID}-elsewhere`);
+  await form.getByRole('button', { name: 'Create offline' }).click();
+  await expect(form).toBeHidden();
+  await expect(dialog).toBeHidden();
 });
 
 // Every write path that echoes back a resource it just read hits this — the
