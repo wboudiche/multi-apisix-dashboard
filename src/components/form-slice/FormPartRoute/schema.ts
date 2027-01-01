@@ -51,8 +51,14 @@ export const RoutePostSchema = APISIX.Route.omit({
 
 export type RoutePostType = z.infer<typeof RoutePostSchema>;
 
+// An edit keeps the add page's rule for the name: the wizard's Next checks
+// its step against this schema, and without it a cleared name went on to the
+// next step and was saved empty (#499). The URI and the upstream are not
+// required here: a route written outside the form may match on `uris`, or
+// answer from a plugin with no upstream.
 export const RoutePutSchema = APISIX.Route.extend({
   vars: z.string().optional(),
+  name: requiredString('form.validation.nameRequired'),
 });
 
 export type RoutePutType = z.infer<typeof RoutePutSchema>;
