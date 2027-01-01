@@ -47,7 +47,7 @@ const copy = (patch: Partial<QuickRoute> = {}): QuickRoute => ({
 });
 
 describe('quickRouteFromRoute', () => {
-  it('starts from the route\'s path, methods and host, offline, to the same destination', () => {
+  it('starts from the route\'s path, methods, host and priority, offline, to the same destination', () => {
     expect(quickRouteFromRoute(source, 'orders (copy)')).toEqual({
       path: '/api/orders/*',
       methods: ['GET', 'POST'],
@@ -55,7 +55,12 @@ describe('quickRouteFromRoute', () => {
       name: 'orders (copy)',
       status: 0,
       destination: { kind: 'same' },
+      priority: 5,
     });
+  });
+
+  it('starts a route with no priority at APISIX\'s 0', () => {
+    expect(quickRouteFromRoute({ ...source, priority: undefined }, 'c').priority).toBe(0);
   });
 
   it('takes the first of a route\'s uris when it has no uri', () => {
@@ -152,6 +157,17 @@ describe('duplicateRouteBody', () => {
 
   it('publishes the copy only when asked', () => {
     expect(duplicateRouteBody(source, copy({ status: 1 })).status).toBe(1);
+  });
+
+  // Two routes on one path are told apart by priority (#488).
+  it('gives the copy a priority changed, and keeps the route\'s otherwise', () => {
+    expect(duplicateRouteBody(source, copy({ priority: 10 })).priority).toBe(10);
+    expect(duplicateRouteBody(source, copy({ priority: -1 })).priority).toBe(-1);
+    expect(duplicateRouteBody(source, copy()).priority).toBe(5);
+    expect(duplicateRouteBody(source, copy({ priority: undefined })).priority).toBe(5);
+    const unset = { ...source, priority: undefined } as APISIXType['Route'];
+    expect(duplicateRouteBody(unset, copy({ priority: 0 })).priority).toBeUndefined();
+    expect(duplicateRouteBody(unset, copy({ priority: 3 })).priority).toBe(3);
   });
 });
 
