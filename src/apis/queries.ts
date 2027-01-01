@@ -19,6 +19,7 @@ import axios from 'axios';
 
 import { MalformedResponseError } from '@/utils/response-shape';
 
+import { instanceGroupingApi } from './instance-grouping';
 import { instanceApi } from './instances';
 import { teamApi } from './teams';
 
@@ -107,5 +108,19 @@ export const teamsQueryOptions = (userId: string | undefined) =>
     queryFn: () => teamApi.list(),
     enabled: !!userId,
     staleTime: 60_000,
+    retry: retryTransient,
+  });
+
+/**
+ * How the instances are grouped, for the settings and the instance form.
+ *
+ * Never fresh: it is one small record, and the form is to show a group added
+ * in the settings of another tab as soon as its own is looked at again.
+ */
+export const instanceGroupingQueryOptions = (userId: string | undefined) =>
+  queryOptions({
+    queryKey: ['instance-grouping', userId],
+    queryFn: instanceGroupingApi.get,
+    enabled: !!userId,
     retry: retryTransient,
   });

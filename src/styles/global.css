@@ -14,6 +14,8 @@
   --table-head-bg: linear-gradient(180deg, #FAFBFC 0%, #F0F2F5 100%);
   /* A surface a step off the card's: a modal's header and footer. */
   --surface-muted: #FAFBFC;
+  /* What a segmented choice is cut out of. */
+  --seg-bg: #EDEFF2;
   /* Where the page's background fades to, at its foot. */
   --bg-fade: #F0F2F5;
   /* The brand red as text on a brand-tinted fill, at 4.5:1 or more. */
@@ -778,6 +780,50 @@ select:focus,
   color: #565b61 !important;
 }
 
+/* A choice of the clusters' screens (.seg, docs/design/clusters/styles.css). */
+.seg {
+  padding: 3px !important;
+  gap: 2px;
+  background: var(--seg-bg) !important;
+  border-radius: 10px !important;
+}
+
+.seg-label {
+  display: inline-flex !important;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px !important;
+  border-radius: 8px !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+}
+
+.seg-indicator {
+  border-radius: 8px !important;
+  background: var(--bg-elevated) !important;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08) !important;
+}
+
+/* The last line of a list of those screens, which adds to it (.add-row). */
+.add-row {
+  width: 100%;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--border-medium);
+  border-radius: 14px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.add-row:hover {
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+
 /* The services list puts its Table/Cards control in the pro table's toolbar
    menu, which fades an item it takes for unselected to 0.75 - over the
    control's own state, and its text under 4.5:1. */
@@ -1047,6 +1093,7 @@ select:focus,
   --text-inverse: #0F1113;
   --table-head-bg: linear-gradient(180deg, #2C3039 0%, #262931 100%);
   --surface-muted: #2A2D35;
+  --seg-bg: #1A1D21;
   --bg-fade: #15171A;
   --brand-ink: #FF8A87;
   --scroll-thumb: linear-gradient(180deg, #4A505A 0%, #3A3F48 100%);

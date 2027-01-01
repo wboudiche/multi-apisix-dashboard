@@ -16,11 +16,12 @@
  */
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { getDefaultStore } from 'jotai';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { User } from '@/apis/auth';
+import { instanceGroupingApi } from '@/apis/instance-grouping';
 import {
   type Instance,
   instanceApi,
@@ -41,8 +42,9 @@ vi.mock('react-i18next', async (original) => {
 });
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ isSuperAdmin: true }) }));
-// The link to the nodes page needs a router, which this list does not.
-vi.mock('@/components/Btn', () => ({ RouteActionIconBtn: () => null }));
+// The links to the nodes page and to the settings need a router, which this
+// list does not.
+vi.mock('@/components/Btn', () => ({ RouteActionIconBtn: () => null, RouteAnchor: () => null }));
 
 const instance = (id: string, more: Partial<Instance> = {}) =>
   ({
@@ -79,6 +81,12 @@ beforeEach(() => {
   getDefaultStore().set(currentUserAtom, { id: 'u1', username: 'admin' } as User);
   getDefaultStore().set(instancesAtom, list);
   vi.spyOn(instanceApi, 'list').mockResolvedValue(list);
+  vi.spyOn(instanceGroupingApi, 'get').mockResolvedValue({
+    mode: 'department',
+    departments: [],
+    regions: [],
+    revision: 0,
+  });
   vi.spyOn(instanceApi, 'listHealth').mockResolvedValue([
     healthOf('prod', 'gw1b', 'gw1'),
     healthOf('staging', 'st1'),
@@ -117,4 +125,20 @@ it('has nothing to open on an instance of its own', async () => {
   show();
   await arrow('prod');
   expect(screen.queryByRole('button', { name: 'instances.nodesOf alone' })).toBeNull();
+});
+
+it('reads the groups again as often as the instances, which may be in a new one', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    show();
+    await arrow('prod');
+    const lists = vi.mocked(instanceApi.list).mock.calls.length;
+    const groups = vi.mocked(instanceGroupingApi.get).mock.calls.length;
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(vi.mocked(instanceApi.list).mock.calls.length).toBeGreaterThan(lists);
+    expect(vi.mocked(instanceGroupingApi.get).mock.calls.length).toBeGreaterThan(groups);
+  } finally {
+    vi.useRealTimers();
+  }
 });

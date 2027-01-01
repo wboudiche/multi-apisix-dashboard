@@ -14,6 +14,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import type { InstanceGrouping } from '@/apis/instance-grouping';
+
 import {
   apiFetch,
   type FetchOptions,
@@ -48,6 +50,12 @@ async function adminFetch<T>(path: string, options: FetchOptions = {}): Promise<
 export const listTeams = () => adminFetch<Team[]>('/api/v1/teams');
 export const listUsers = () => adminFetch<User[]>('/api/v1/users');
 export const listInstances = () => adminFetch<Instance[]>('/api/v1/instances');
+
+const GROUPING_PATH = '/api/v1/settings/instance-grouping';
+
+export const getInstanceGrouping = () => adminFetch<InstanceGrouping>(GROUPING_PATH);
+export const putInstanceGrouping = (grouping: InstanceGrouping) =>
+  adminFetch<InstanceGrouping>(GROUPING_PATH, { method: 'PUT', json: grouping });
 
 export type OverviewData = {
   total_instances: number;

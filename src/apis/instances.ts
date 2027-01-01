@@ -57,7 +57,20 @@ export type Instance = {
    * by DNS. Absent from an older backend.
    */
   node_source?: NodeSource;
-} & Partial<NodeDns>;
+} & InstancePlace &
+  Partial<NodeDns>;
+
+/**
+ * Where an instance belongs (grouping spec §2). It has a group for each mode,
+ * and the screens show the one of the mode chosen in the settings: the other is
+ * kept for when it is chosen again. Absent or empty when it has none.
+ */
+export type InstancePlace = {
+  department_id?: string;
+  region_id?: string;
+  /** Free text, shown with the regions only. */
+  city?: string;
+};
 
 export type NodeSource = 'none' | 'static' | 'dns';
 
@@ -215,7 +228,8 @@ export type CreateInstanceRequest = {
   is_active?: boolean;
   type?: 'standard' | 'decoupled';
   node_source?: NodeSource;
-} & Partial<NodeDns>;
+} & InstancePlace &
+  Partial<NodeDns>;
 
 /** On an update, `drop_static_nodes` confirms that the nodes are to go. */
 export type UpdateInstanceRequest = Partial<CreateInstanceRequest> & {

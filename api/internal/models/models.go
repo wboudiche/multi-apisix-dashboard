@@ -65,11 +65,18 @@ type Instance struct {
 	// APIs of the nodes, with NodeSourceDNS alone; NodeDNSScheme one of the
 	// NodeDNSScheme* constants; NodeDNSGatewayPort the port each node serves
 	// traffic on, 0 when it is not given.
-	NodeDNS            string   `json:"node_dns,omitempty"`
-	NodeDNSScheme      string   `json:"node_dns_scheme,omitempty"`
-	NodeDNSGatewayPort int      `json:"node_dns_gateway_port,omitempty"`
-	CreatedAt          NullTime `json:"created_at"`
-	UpdatedAt          NullTime `json:"updated_at"`
+	NodeDNS            string `json:"node_dns,omitempty"`
+	NodeDNSScheme      string `json:"node_dns_scheme,omitempty"`
+	NodeDNSGatewayPort int    `json:"node_dns_gateway_port,omitempty"`
+	// DepartmentID and RegionID are the groups the instance is in, one for each
+	// way of grouping (InstanceGrouping.Mode), of which one is shown. City is
+	// asked with the region. Each may be empty, and may name a group that is
+	// no more: the instance is then in none.
+	DepartmentID string   `json:"department_id,omitempty"`
+	RegionID     string   `json:"region_id,omitempty"`
+	City         string   `json:"city,omitempty"`
+	CreatedAt    NullTime `json:"created_at"`
+	UpdatedAt    NullTime `json:"updated_at"`
 }
 
 // NodesFromDNS says the instance's nodes are found by DNS.
@@ -558,7 +565,35 @@ const (
 	// Set once the ownership records written before #455 for the types it made
 	// team-owned are dropped (OwnershipService.DropRecordsFromBeforeTeamOwnership).
 	ConfigKeyTeamOwnedSince455 = KeyPrefixConfig + "migrations/team_owned_since_455"
+	ConfigKeyInstanceGrouping  = KeyPrefixConfig + "instance_grouping"
 )
+
+// The ways of grouping instances, one for the whole dashboard.
+const (
+	GroupingModeDepartment = "department"
+	GroupingModeRegion     = "region"
+)
+
+// InstanceGrouping is how the instances are grouped on screen, and the groups
+// they can be in (grouping spec §5.1). Both lists are kept
+// whatever the mode, so that changing it and back loses nothing.
+type InstanceGrouping struct {
+	Mode string `json:"mode"` // one of the GroupingMode* constants
+	// In the order they are shown in.
+	Departments []InstanceGroup `json:"departments"`
+	Regions     []InstanceGroup `json:"regions"`
+	// Revision goes up by one at each save. A save names the one it was made
+	// from, and is refused when another was made since.
+	Revision int `json:"revision"`
+}
+
+// InstanceGroup is a department or a region.
+type InstanceGroup struct {
+	ID   string `json:"id"` // given by the backend
+	Name string `json:"name"`
+	// Default marks the group a new instance is offered, one in each list.
+	Default bool `json:"default,omitempty"`
+}
 
 // KeyPrefix constants
 const (

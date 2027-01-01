@@ -16,15 +16,25 @@
  */
 import type { Role } from '@/hooks/usePermission';
 
-export type SettingsTab = 'password-policy' | 'identity-providers' | 'oidc-clients';
+export type SettingsTab =
+  | 'password-policy'
+  | 'identity-providers'
+  | 'oidc-clients'
+  | 'clusters-grouping';
 
 /**
- * The tabs of the settings page a role gets, in order. The password policy and
- * the connections are the super admin's; the OIDC clients of the current
- * instance are also an admin of that instance's.
+ * The tabs of the settings page a role gets, in order. The password policy, the
+ * connections and what the clusters are grouped by are the super admin's; the
+ * OIDC clients of the current instance are also an admin of that instance's.
  */
 export const settingsTabsFor = (role: Role | undefined): SettingsTab[] => {
-  if (role === 'super_admin') return ['password-policy', 'identity-providers', 'oidc-clients'];
+  if (role === 'super_admin') {
+    return ['password-policy', 'identity-providers', 'oidc-clients', 'clusters-grouping'];
+  }
   if (role === 'instance_admin') return ['oidc-clients'];
   return [];
 };
+
+/** The tab the page opens on: the one a link asks for, or the role's first. */
+export const openingTab = (tabs: SettingsTab[], asked?: string): SettingsTab | undefined =>
+  tabs.find((tab) => tab === asked) ?? tabs[0];

@@ -1,0 +1,56 @@
+/* A group on one line; on a narrow screen, its name has the line, and what goes
+   with it is under it. */
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 110px 100px auto;
+  grid-template-areas: 'order name default count delete';
+  align-items: start;
+  column-gap: 12px;
+}
+
+/* As high as the name's field, whose error may take more lines under it. */
+.order,
+.default,
+.count,
+.delete {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+}
+
+.order { grid-area: order; }
+.name { grid-area: name; }
+.default { grid-area: default; gap: 4px; }
+.count { grid-area: count; }
+.delete { grid-area: delete; }
+
+/* The first cannot go up, nor the last down: the arrow is faded, not boxed. */
+.order button:disabled {
+  background: transparent !important;
+}
+
+@media (max-width: 700px) {
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 8px;
+  }
+
+  .name {
+    order: -2;
+    flex: 1 1 calc(100% - 60px);
+  }
+
+  .delete {
+    order: -1;
+  }
+}
