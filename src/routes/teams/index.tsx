@@ -123,10 +123,20 @@ const TeamsPage = () => {
       setModalOpen(false);
       resetForm();
       loadTeams();
-    } catch {
+    } catch (err) {
+      // A name another team has, compared without case (#489): the header's
+      // selector showed two teams called the same, with nothing to tell them
+      // apart.
+      const taken =
+        axios.isAxiosError(err) &&
+        (err.response?.data as { code?: string } | undefined)?.code === 'team_name_taken';
       notifications.show({
         title: t('teams.errorTitle'),
-        message: isEdit ? t('teams.updateFailed') : t('teams.createFailed'),
+        message: taken
+          ? t('teams.nameTaken')
+          : isEdit
+            ? t('teams.updateFailed')
+            : t('teams.createFailed'),
         color: 'red',
       });
     }

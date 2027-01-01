@@ -1639,7 +1639,8 @@
     "deleted": "Equipo eliminado correctamente",
     "deleteFailed": "No se ha podido eliminar el equipo",
     "deleteOwnsResources": "Recursos que este equipo aún posee: {{count}}. Reasígnalos o elimínalos primero.",
-    "deleteHasMembers": "Usuarios aún asignados a este equipo: {{users}}. Muévelos primero a otro equipo."
+    "deleteHasMembers": "Usuarios aún asignados a este equipo: {{users}}. Muévelos primero a otro equipo.",
+    "nameTaken": "Ya existe un equipo con este nombre. Elige otro nombre."
   },
   "labelFilter": {
     "add": "Añadir al filtro",

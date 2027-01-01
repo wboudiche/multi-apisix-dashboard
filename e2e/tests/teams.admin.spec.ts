@@ -84,6 +84,37 @@ test('rejects creating a team with an empty name', async ({ page }) => {
   await expect(page.getByText('Add New Team')).toBeVisible();
 });
 
+test('refuses a second team of the same name, whatever its case', async ({ page }) => {
+  // Two teams called dev-team showed twice in the header's selector, with
+  // nothing to tell them apart (#489).
+  const teamName = `${PREFIX}-dup`;
+  const token = await adminToken();
+  await ensureTeam(token, { name: teamName });
+
+  let refused: HttpError | undefined;
+  await apiFetch('/api/v1/teams', token, {
+    method: 'POST',
+    json: { name: ` ${teamName.toUpperCase()} ` },
+  }).catch((err) => {
+    refused = err as HttpError;
+  });
+  expect(refused?.status).toBe(409);
+  expect(refused?.message).toContain('"code":"team_name_taken"');
+
+  await adminPom.toTeams(page);
+  await adminPom.isTeamsPage(page);
+  await page.getByRole('button', { name: 'Add Team' }).click();
+  await expect(page.getByText('Add New Team')).toBeVisible();
+  await page.getByLabel('Team Name').fill(teamName);
+  await page.getByRole('button', { name: 'Create Team' }).click();
+
+  await uiHasToastMsg(page, { hasText: i18n.t('teams.nameTaken') });
+  // The modal stays open, and there is still one team of that name.
+  await expect(page.getByText('Add New Team')).toBeVisible();
+  const teams = (await apiFetch('/api/v1/teams', token)) as { name: string }[];
+  expect(teams.filter((t) => t.name.toLowerCase() === teamName.toLowerCase())).toHaveLength(1);
+});
+
 test('a team an assignment names is not deleted, and the page says why', async ({ page }) => {
   // Deleting a team looked at what it owned and at nothing else, so the
   // assignments that named it went on naming it once it was gone: an account

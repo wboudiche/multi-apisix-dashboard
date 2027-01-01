@@ -16,6 +16,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -93,7 +94,7 @@ func (h *TeamHandler) CreateTeam(c *gin.Context) {
 	}
 
 	if err := h.teamService.CreateTeam(c.Request.Context(), &team); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		teamWriteFailed(c, err)
 		return
 	}
 
@@ -147,11 +148,25 @@ func (h *TeamHandler) UpdateTeam(c *gin.Context) {
 	}
 
 	if err := h.teamService.UpdateTeam(c.Request.Context(), updated); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		teamWriteFailed(c, err)
 		return
 	}
 
 	c.JSON(http.StatusOK, updated)
+}
+
+// teamNameTakenCode marks a create or a rename refused because another team
+// has the name (#489).
+const teamNameTakenCode = "team_name_taken"
+
+// teamWriteFailed answers a create or an update of a team that did not
+// happen: 409 with teamNameTakenCode when the name is another team's.
+func teamWriteFailed(c *gin.Context, err error) {
+	if errors.Is(err, services.ErrTeamNameTaken) {
+		c.JSON(http.StatusConflict, gin.H{"error": "Team name already exists", "code": teamNameTakenCode})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 }
 
 // Machine-readable codes on a refused delete, so the page can say why in the

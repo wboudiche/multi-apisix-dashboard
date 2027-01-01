@@ -1637,7 +1637,8 @@
     "deleted": "Team erfolgreich gelöscht",
     "deleteFailed": "Team konnte nicht gelöscht werden",
     "deleteOwnsResources": "Ressourcen, die dieses Team noch besitzt: {{count}}. Weisen Sie sie zuerst neu zu oder löschen Sie sie.",
-    "deleteHasMembers": "Diesem Team noch zugewiesene Benutzer: {{users}}. Weisen Sie sie zuerst einem anderen Team zu."
+    "deleteHasMembers": "Diesem Team noch zugewiesene Benutzer: {{users}}. Weisen Sie sie zuerst einem anderen Team zu.",
+    "nameTaken": "Ein Team mit diesem Namen existiert bereits. Wählen Sie einen anderen Namen."
   },
   "labelFilter": {
     "add": "Zum Filter hinzufügen",

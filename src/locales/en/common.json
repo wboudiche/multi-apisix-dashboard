@@ -1559,7 +1559,8 @@
     "deleted": "Team deleted successfully",
     "deleteFailed": "Failed to delete team",
     "deleteOwnsResources": "Resources this team still owns: {{count}}. Reassign or delete them first.",
-    "deleteHasMembers": "Users still assigned to this team: {{users}}. Move them to another team first."
+    "deleteHasMembers": "Users still assigned to this team: {{users}}. Move them to another team first.",
+    "nameTaken": "A team with this name already exists. Choose another name."
   },
   "error": {
     "forbidden": "You do not have permission to do that on this instance.",
