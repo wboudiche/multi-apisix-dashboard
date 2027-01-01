@@ -17,6 +17,7 @@
 import { servicesPom } from '@e2e/pom/services';
 import { deleteByPrefix } from '@e2e/utils/cleanup';
 import { randomId } from '@e2e/utils/common';
+import { dropDraft, plantDraft } from '@e2e/utils/drafts';
 import { e2eReq } from '@e2e/utils/req';
 import { test } from '@e2e/utils/test';
 import { uiHasToastMsg } from '@e2e/utils/ui';
@@ -42,7 +43,7 @@ const serviceName = randomId('e2e_fixed_svc');
 const routeName = randomId('e2e_fixed_svc_route');
 let serviceId: string;
 
-const draftKey = () => `apisix-route-draft:service:${serviceId}`;
+const draftName = () => `route:service:${serviceId}`;
 
 test.beforeAll(async () => {
   const res = await postServiceReq(e2eReq, { name: serviceName });
@@ -50,7 +51,7 @@ test.beforeAll(async () => {
 });
 
 test.afterEach(async ({ page }) => {
-  await page.evaluate((key) => localStorage.removeItem(key), draftKey());
+  await dropDraft(page, draftName());
 });
 
 test.afterAll(async () => {
@@ -107,10 +108,7 @@ test('a draft that lost the service is not restored on its page', async ({ page 
     },
   };
   await servicesPom.toServiceRouteAdd(page, serviceId);
-  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [
-    draftKey(),
-    JSON.stringify(draft),
-  ] as const);
+  await plantDraft(page, draftName(), JSON.stringify(draft));
   await page.reload();
   await servicesPom.isServiceRouteAddPage(page);
 

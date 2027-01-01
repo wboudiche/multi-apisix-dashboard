@@ -273,8 +273,12 @@ const restrictionPlugin = (
 /** The timeouts the wizard starts a new upstream with. */
 export const WIZARD_TIMEOUT = { connect: 6, send: 6, read: 6 };
 
-/** Where the add page keeps a route being written, and restores it from. */
-export const ROUTE_DRAFT_KEY = 'apisix-route-draft';
+/**
+ * The name of the draft the add page keeps a route being written under, and
+ * restores it from: its storage key is the account's and the instance's
+ * (useDraftKey).
+ */
+export const ROUTE_DRAFT_NAME = 'route';
 
 /**
  * What the add page's form starts from. A draft replaces these rather than

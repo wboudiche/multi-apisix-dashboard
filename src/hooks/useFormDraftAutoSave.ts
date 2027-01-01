@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { type UseFormReturn, useWatch } from 'react-hook-form';
 
-import { withoutPluginSecrets } from '@/utils/form-draft';
+import { hasDraft as draftThere, removeDraft, saveDraft } from '@/utils/form-draft';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const useFormDraftAutoSave = (key: string, form: UseFormReturn<any>) => {
@@ -39,7 +39,7 @@ export const useFormDraftAutoSave = (key: string, form: UseFormReturn<any>) => {
         const values = form.getValues();
         // Only save if there's meaningful data
         if (values.name || values.uri || values.uris?.length) {
-          localStorage.setItem(key, JSON.stringify(withoutPluginSecrets(values)));
+          saveDraft(key, values);
         }
       } catch {
         // Ignore serialization errors
@@ -53,11 +53,11 @@ export const useFormDraftAutoSave = (key: string, form: UseFormReturn<any>) => {
   const clearDraft = useCallback(() => {
     clearedRef.current = true;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    localStorage.removeItem(key);
+    removeDraft(key);
   }, [key]);
 
   const hasDraft = useCallback(() => {
-    return !!localStorage.getItem(key);
+    return draftThere(key);
   }, [key]);
 
   return { clearDraft, hasDraft };

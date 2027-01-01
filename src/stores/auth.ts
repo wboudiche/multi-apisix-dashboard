@@ -19,6 +19,7 @@ import { atom } from 'jotai';
 
 import type { User } from '@/apis/auth';
 import type { UserInstanceRole } from '@/apis/instances';
+import { clearDrafts } from '@/utils/form-draft';
 
 // User-Instance assignments
 export const userInstancesAtom = atom<UserInstanceRole[]>([]);
@@ -132,4 +133,7 @@ export const logoutActionAtom = atom(null, (_get, set) => {
   localStorage.removeItem('auth:access_token');
   localStorage.removeItem('auth:refresh_token');
   localStorage.removeItem('auth:token_expiry');
+  // A draft is the account's: the next one to sign in on this tab must not be
+  // offered it (#461).
+  clearDrafts();
 });

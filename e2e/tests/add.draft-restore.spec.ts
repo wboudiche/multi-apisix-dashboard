@@ -16,12 +16,13 @@
  */
 import { deleteRoutesByNamePrefix, deleteServicesByNamePrefix } from '@e2e/utils/cleanup';
 import { randomId } from '@e2e/utils/common';
+import { dropDraft, storedDraft } from '@e2e/utils/drafts';
 import { holdRequests } from '@e2e/utils/hold-requests';
 import { test } from '@e2e/utils/test';
 import { uiHasToastMsg } from '@e2e/utils/ui';
 import { uiAddRouteNode, uiRouteWizardNext, uiRouteWizardSubmit } from '@e2e/utils/ui/routes';
 import { uiAddServiceNode } from '@e2e/utils/ui/services';
-import { expect, type Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 
 /**
  * The route, service and upstream add pages keep an unsaved form as a draft,
@@ -31,16 +32,10 @@ import { expect, type Page } from '@playwright/test';
  */
 
 const KINDS = [
-  { name: 'service', path: '/ui/services/add', key: 'apisix-service-draft' },
-  { name: 'upstream', path: '/ui/upstreams/add', key: 'apisix-upstream-draft' },
-  { name: 'route', path: '/ui/routes/add', key: 'apisix-route-draft' },
+  { name: 'service', path: '/ui/services/add', key: 'service' },
+  { name: 'upstream', path: '/ui/upstreams/add', key: 'upstream' },
+  { name: 'route', path: '/ui/routes/add', key: 'route' },
 ];
-
-const storedDraft = (page: Page, key: string) =>
-  page.evaluate((k) => localStorage.getItem(k), key);
-
-const dropDraft = (page: Page, key: string) =>
-  page.evaluate((k) => localStorage.removeItem(k), key);
 
 for (const kind of KINDS) {
   test(`${kind.name}: a draft comes back on the next visit, and Discard Draft drops it`, async ({
@@ -87,7 +82,7 @@ for (const kind of KINDS) {
 // the wizard's Submit back on for a second POST, and the answer landing on a
 // form that is gone. So it is off while the draft is being submitted.
 test('service: Discard Draft is off while the draft is being submitted', async ({ page }) => {
-  const key = 'apisix-service-draft';
+  const key = 'service';
   const name = randomId('e2e_draft_submit');
   await page.goto('/ui/services/add');
   await dropDraft(page, key);
@@ -122,7 +117,7 @@ test('service: Discard Draft is off while the draft is being submitted', async (
 // On the route page the POST waits for a duplicate check, a read of the whole
 // route list, and the submit is just as much in flight while it runs.
 test('route: Discard Draft is off while the duplicate check runs', async ({ page }) => {
-  const key = 'apisix-route-draft';
+  const key = 'route';
   const name = randomId('e2e_draft_submit');
   await page.goto('/ui/routes/add');
   await dropDraft(page, key);

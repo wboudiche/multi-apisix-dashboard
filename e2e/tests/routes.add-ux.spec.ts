@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 /* eslint-disable playwright/no-wait-for-timeout */
+import { dropDraft, storedDraft } from '@e2e/utils/drafts';
 import { env } from '@e2e/utils/env';
 import { expect, test } from '@playwright/test';
 
@@ -37,7 +38,7 @@ async function login(page: import('@playwright/test').Page) {
 
 // Helper: navigate to add route page (clears draft first)
 async function goToAddRoute(page: import('@playwright/test').Page) {
-  await page.evaluate(() => localStorage.removeItem('apisix-route-draft'));
+  await dropDraft(page, 'route');
   await page.goto(`${BASE_URL}/routes/add`);
   await page.waitForTimeout(2000);
   await expect(page).toHaveURL(/\/routes\/add/);
@@ -292,8 +293,8 @@ test.describe('Route Add - UX Improvements', () => {
     await page.locator('input[name="uri"]').fill('/draft-test');
     await page.waitForTimeout(3000); // wait for auto-save debounce
 
-    // Verify draft is saved in localStorage
-    const draft = await page.evaluate(() => localStorage.getItem('apisix-route-draft'));
+    // Verify the draft is saved
+    const draft = await storedDraft(page, 'route');
     expect(draft).toBeTruthy();
     const parsed = JSON.parse(draft!);
     expect(parsed.name).toBe('draft-auto-save-test');
@@ -314,6 +315,6 @@ test.describe('Route Add - UX Improvements', () => {
     await page.screenshot({ path: '/tmp/ux-draft-autosave.png' });
 
     // Clean up
-    await page.evaluate(() => localStorage.removeItem('apisix-route-draft'));
+    await dropDraft(page, 'route');
   });
 });

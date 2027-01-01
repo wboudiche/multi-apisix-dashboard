@@ -36,12 +36,14 @@ import { UpstreamPreviewSummary } from '@/components/form-slice/FormPartUpstream
 import { FormWizard } from '@/components/form-slice/FormWizard';
 import PageHeader from '@/components/page/PageHeader';
 import { req } from '@/config/req';
+import { useDraftKey } from '@/hooks/useDraftKey';
 import { useFormDraftAutoSave } from '@/hooks/useFormDraftAutoSave';
 import { APISIX } from '@/types/schema/apisix';
+import { readDraft } from '@/utils/form-draft';
 import { pipeProduce } from '@/utils/producer';
 import { requiredString } from '@/utils/zod';
 
-const DRAFT_KEY = 'apisix-upstream-draft';
+const DRAFT_NAME = 'upstream';
 
 const PostUpstreamSchema = FormPartUpstreamSchema.omit({
   id: true,
@@ -66,14 +68,8 @@ const UpstreamAddFormBody = ({ onDraftDiscarded }: { onDraftDiscarded: () => voi
 
   // Read once at mount, as on the route add page: a ref read while rendering
   // is what react-hooks/refs objects to.
-  const [savedDraft] = useState<Partial<PostUpstreamType> | undefined>(() => {
-    try {
-      const saved = localStorage.getItem(DRAFT_KEY);
-      return saved ? (JSON.parse(saved) as Partial<PostUpstreamType>) : undefined;
-    } catch {
-      return undefined;
-    }
-  });
+  const draftKey = useDraftKey(DRAFT_NAME);
+  const [savedDraft] = useState(() => readDraft<Partial<PostUpstreamType>>(draftKey));
 
   const form = useForm<PostUpstreamType>({
     resolver: zodResolver(PostUpstreamSchema) as unknown as Resolver<PostUpstreamType>,
@@ -82,7 +78,7 @@ const UpstreamAddFormBody = ({ onDraftDiscarded }: { onDraftDiscarded: () => voi
     defaultValues: savedDraft || defaultValues,
   });
 
-  const { clearDraft } = useFormDraftAutoSave(DRAFT_KEY, form);
+  const { clearDraft } = useFormDraftAutoSave(draftKey, form);
 
   const postUpstream = useMutation({
     mutationFn: (d: PostUpstreamType) => postUpstreamReq(req, d),

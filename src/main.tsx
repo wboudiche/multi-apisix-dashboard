@@ -31,6 +31,11 @@ import ReactDOM from 'react-dom/client';
 import { followOtherTabs } from './apis/session';
 import { LocalizedMantineProvider } from './components/LocalizedMantineProvider';
 import { queryClient, router } from './config/global';
+import { clearLegacyDrafts } from './utils/form-draft';
+
+// Drafts were kept in localStorage before #461, secrets included, under keys
+// every account shared: whatever is left of them goes.
+clearLegacyDrafts();
 
 // APISIX Brand Colors
 const apisixRed = '#F8423F';
