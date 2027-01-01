@@ -1602,7 +1602,8 @@
     "generic": "İstek başarısız oldu ({{status}}).",
     "malformedResponse": "Sunucu {{- url}} için veri döndürmedi. Panel yanlış yapılandırılmış bir proxy'nin arkasında olabilir.",
     "refreshFailed": "Oturumunuz yenilenemedi: {{- reason}}. Oturum açmanız hâlâ geçerli — tekrar deneyin.",
-    "writeOutcomeUnknown": "Değişiklik gönderildi, ancak ağ geçidi yanıt vermedi: kaydedilmiş de olabilir, kaydedilmemiş de. Yeniden denemeden önce kontrol edin."
+    "writeOutcomeUnknown": "Değişiklik gönderildi, ancak ağ geçidi yanıt vermedi: kaydedilmiş de olabilir, kaydedilmemiş de. Yeniden denemeden önce kontrol edin.",
+    "referenceOtherTeam": "Bu, başka bir ekibe ait bir service, upstream, plugin config, consumer grubu, SSL veya proto'ya başvuruyor. Kendi ekibinden birini seçin."
   },
   "teams": {
     "title": "Takımlar",

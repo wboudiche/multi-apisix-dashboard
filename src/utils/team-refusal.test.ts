@@ -29,6 +29,14 @@ describe('proxyFailureText', () => {
     expect(proxyFailureText(error)).not.toBe('error.writeOutcomeUnknown');
   });
 
+  it('says a reference to another team’s resource in the reader’s language', () => {
+    const error = {
+      response: { data: { code: 'reference_other_team', error_msg: 'raw text' } },
+    };
+    expect(proxyFailureText(error)).toBe(i18n.t('error.referenceOtherTeam'));
+    expect(proxyFailureText(error)).not.toBe('error.referenceOtherTeam');
+  });
+
   it('gives the gateway’s own message otherwise', () => {
     expect(proxyFailureText({ response: { data: { error_msg: 'invalid route' } } })).toBe(
       'invalid route'

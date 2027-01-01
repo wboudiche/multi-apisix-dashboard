@@ -1596,7 +1596,8 @@
     "generic": "请求失败（{{status}}）。",
     "malformedResponse": "服务器没有为 {{- url}} 返回数据。Dashboard 可能位于配置错误的代理之后。",
     "refreshFailed": "无法续期您的会话：{{- reason}}。您的登录仍然有效——请重试。",
-    "writeOutcomeUnknown": "更改已发送，但网关没有响应：可能已保存，也可能未保存。重试前请先检查。"
+    "writeOutcomeUnknown": "更改已发送，但网关没有响应：可能已保存，也可能未保存。重试前请先检查。",
+    "referenceOtherTeam": "此处引用了其他团队的服务、上游、插件配置、消费者组、SSL 或 Proto。请选择其所属团队的资源。"
   },
   "teams": {
     "title": "团队",

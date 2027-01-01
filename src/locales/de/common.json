@@ -1602,7 +1602,8 @@
     "generic": "Die Anfrage ist fehlgeschlagen ({{status}}).",
     "malformedResponse": "Der Server hat für {{- url}} keine Daten geliefert. Das Dashboard steht möglicherweise hinter einem falsch konfigurierten Proxy.",
     "refreshFailed": "Ihre Sitzung konnte nicht verlängert werden: {{- reason}}. Ihre Anmeldung ist weiterhin gültig — versuchen Sie es erneut.",
-    "writeOutcomeUnknown": "Die Änderung wurde gesendet, aber das Gateway hat nicht geantwortet: Möglicherweise ist sie gespeichert, möglicherweise nicht. Prüfen Sie es, bevor Sie es erneut versuchen."
+    "writeOutcomeUnknown": "Die Änderung wurde gesendet, aber das Gateway hat nicht geantwortet: Möglicherweise ist sie gespeichert, möglicherweise nicht. Prüfen Sie es, bevor Sie es erneut versuchen.",
+    "referenceOtherTeam": "Dies verweist auf einen Service, Upstream, eine Plugin Konfiguration, Konsumenten-Gruppe, ein SSL oder Proto eines anderen Teams. Wählen Sie eines des eigenen Teams."
   },
   "teams": {
     "title": "Teams",
