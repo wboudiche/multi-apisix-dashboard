@@ -247,10 +247,9 @@ func pluginClientIDs(body []byte) []string {
 	return ids
 }
 
-// storedClientIDs reads the resource at path from the gateway and answers the
-// client ids its plugins name: none when it does not exist. An answer it
-// cannot read is an error: the caller fails closed.
-func (h *ProxyHandler) storedClientIDs(ctx context.Context, instance *models.Instance, path string) ([]string, error) {
+// storedValue reads the resource at path from the gateway: nil when it does
+// not exist. An answer it cannot read is an error: the caller fails closed.
+func (h *ProxyHandler) storedValue(ctx context.Context, instance *models.Instance, path string) (json.RawMessage, error) {
 	resp, err := adminGet(ctx, instance, path)
 	if err != nil {
 		return nil, err
@@ -268,7 +267,17 @@ func (h *ProxyHandler) storedClientIDs(ctx context.Context, instance *models.Ins
 	if err := json.NewDecoder(resp.Body).Decode(&stored); err != nil {
 		return nil, err
 	}
-	return pluginClientIDs(stored.Value), nil
+	return stored.Value, nil
+}
+
+// storedClientIDs answers the client ids the plugins of the resource at path
+// name: none when it does not exist.
+func (h *ProxyHandler) storedClientIDs(ctx context.Context, instance *models.Instance, path string) ([]string, error) {
+	stored, err := h.storedValue(ctx, instance, path)
+	if err != nil {
+		return nil, err
+	}
+	return pluginClientIDs(stored), nil
 }
 
 // oidcClientRefused reports whether a non-admin's write, into a resource of
@@ -1033,6 +1042,33 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		}
 		if refused {
 			refuse(c, http.StatusForbidden, oidcClientOtherTeamMsg, oidcClientOtherTeamCode)
+			return
+		}
+	}
+	// So must what it names: a service, an upstream, a plugin config, a
+	// consumer group or a client certificate of another team would act for
+	// this resource with that team's plugins, backend or identity (#471).
+	if !isAdmin && checksReferences(c.Request.Method, resourceType, path) {
+		var err error
+		if bodyBytes, err = canonicalObject(bodyBytes, nil); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body", "error_msg": "invalid JSON body"})
+			return
+		}
+		refs, err := h.newReferences(c.Request.Context(), instance, c.Request.Method, resourceType, resourceID, checkPath, bodyBytes)
+		if errors.Is(err, errInvalidReferenceID) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid resource id", "error_msg": "Invalid resource id"})
+			return
+		}
+		refused := false
+		if err == nil {
+			refused, err = h.referenceRefused(c.Request.Context(), instanceID, refs, writeTeam)
+		}
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": couldNotVerifyMsg, "error_msg": couldNotVerifyMsg})
+			return
+		}
+		if refused {
+			refuse(c, http.StatusForbidden, referenceOtherTeamMsg, referenceOtherTeamCode)
 			return
 		}
 	}

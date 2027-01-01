@@ -37,6 +37,10 @@ import { ownTeamsAtom } from '@/stores/team';
  * `team_read_only` is a viewer team: its resources can be read, not changed,
  * and none can be created in it.
  *
+ * `reference_other_team` is a write naming a service, upstream, plugin
+ * config, consumer group, SSL or proto that is not of the written resource's team
+ * (#471).
+ *
  * Undefined for any other code, or none: the caller shows what it has.
  */
 export const teamRefusal = (
@@ -45,6 +49,7 @@ export const teamRefusal = (
 ): string | undefined => {
   if (code === 'team_read_only') return i18n.t('error.teamReadOnly');
   if (code === 'team_not_assigned') return i18n.t('error.teamNotAssigned');
+  if (code === 'reference_other_team') return i18n.t('error.referenceOtherTeam');
   if (code !== 'team_required') return undefined;
   const own = getDefaultStore().get(ownTeamsAtom)[instanceId];
   // Known to have none. Not yet read - the access list has not arrived - is
