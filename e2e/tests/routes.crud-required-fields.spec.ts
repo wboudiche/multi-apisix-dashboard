@@ -19,6 +19,7 @@ import { deleteRoutesByNamePrefix } from '@e2e/utils/cleanup';
 import { randomId } from '@e2e/utils/common';
 import { test } from '@e2e/utils/test';
 import { uiCell, uiHasToastMsg } from '@e2e/utils/ui';
+import { i18n } from '@e2e/utils/ui/i18n';
 import {
   ROUTE_STEP_API_INFO,
   uiCreateRouteWithCustomUpstream,
@@ -125,6 +126,14 @@ test('should CRUD route with required fields', async ({ page }) => {
       .getByRole('textbox', { name: 'Name', exact: true })
       .first();
     await expect(nameField).toBeEnabled();
+
+    // A cleared name keeps the wizard on its first step, as on the add page
+    // (#499): it went on to the next one, and saved the route without it.
+    await nameField.fill('');
+    await uiRouteWizardNext(page);
+    await expect(page.getByText(i18n.t('form.validation.nameRequired'))).toBeVisible();
+    await expect(page.getByLabel('URI', { exact: true })).toBeVisible();
+    await nameField.fill(routeName);
 
     // Update fields on the API-info step.
     await page.getByLabel('Description').first().fill('Updated description for testing');
