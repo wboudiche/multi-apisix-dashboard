@@ -16,6 +16,7 @@
  */
 import { routesPom } from '@e2e/pom/routes';
 import { randomId } from '@e2e/utils/common';
+import { storedDraft } from '@e2e/utils/drafts';
 import { e2eReq, listEvery } from '@e2e/utils/req';
 import { stack } from '@e2e/utils/stack';
 import { test } from '@e2e/utils/test';
@@ -288,14 +289,12 @@ test('hands the change to the request over to the advanced form', async ({ page 
   await routesPom.isAddPage(page);
   // The plugins the draft holds, as the advanced form reads them.
   await expect
-    .poll(() =>
-      page.evaluate((key) => {
-        const draft = JSON.parse(localStorage.getItem(key) ?? 'null');
-        return draft?.plugins?.['proxy-rewrite'];
-        // ROUTE_DRAFT_KEY, in FormPartRoute/quick-create.ts: that module
-        // pulls the app's locales in, which the test runner cannot load.
-      }, 'apisix-route-draft')
-    )
+    .poll(async () => {
+      // ROUTE_DRAFT_NAME, in FormPartRoute/quick-create.ts: that module
+      // pulls the app's locales in, which the test runner cannot load.
+      const draft = JSON.parse((await storedDraft(page, 'route')) ?? 'null');
+      return draft?.plugins?.['proxy-rewrite'];
+    })
     .toEqual({ host: 'api.internal' });
 });
 

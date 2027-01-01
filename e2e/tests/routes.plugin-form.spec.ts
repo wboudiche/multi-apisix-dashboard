@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 /* eslint-disable playwright/no-wait-for-timeout, playwright/no-conditional-in-test */
+import { dropDraft } from '@e2e/utils/drafts';
 import { env } from '@e2e/utils/env';
 import { expect, test } from '@playwright/test';
 
@@ -37,7 +38,7 @@ async function login(page: import('@playwright/test').Page) {
 }
 
 async function goToAddRoute(page: import('@playwright/test').Page) {
-  await page.evaluate(() => localStorage.removeItem('apisix-route-draft'));
+  await dropDraft(page, 'route');
   await page.goto(`${BASE_URL}/routes/add`);
   await page.waitForTimeout(2000);
   await expect(page).toHaveURL(/\/routes\/add/);

@@ -14,6 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { dropDraft } from '@e2e/utils/drafts';
 import { test } from '@e2e/utils/test';
 import { uiSwitchLanguage } from '@e2e/utils/ui';
 import { i18n, i18nIn } from '@e2e/utils/ui/i18n';
@@ -35,7 +36,7 @@ test('the route wizard is in the language of the page: its steps and its refusal
 }) => {
   await page.goto('/ui/routes/add');
   // No draft of another test: the form as it starts.
-  await page.evaluate(() => localStorage.removeItem('apisix-route-draft'));
+  await dropDraft(page, 'route');
   await page.reload();
   await expect(page.getByText(i18n.t('form.routes.steps.apiInfo'))).toBeVisible({ timeout: 30000 });
 

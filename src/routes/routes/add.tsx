@@ -31,7 +31,7 @@ import {
   FormSectionRequestOverride,
 } from '@/components/form-slice/FormPartRoute';
 import { MatchPreview } from '@/components/form-slice/FormPartRoute/MatchPreview';
-import { ROUTE_ADD_DEFAULTS, ROUTE_DRAFT_KEY } from '@/components/form-slice/FormPartRoute/quick-create';
+import { ROUTE_ADD_DEFAULTS, ROUTE_DRAFT_NAME } from '@/components/form-slice/FormPartRoute/quick-create';
 import { RoutePreviewSummary } from '@/components/form-slice/FormPartRoute/RoutePreviewSummary';
 import {
   RoutePostSchema,
@@ -44,8 +44,10 @@ import { FormWizard } from '@/components/form-slice/FormWizard';
 import PageHeader from '@/components/page/PageHeader';
 import { PAGE_SIZE_MAX } from '@/config/constant';
 import { req } from '@/config/req';
+import { useDraftKey } from '@/hooks/useDraftKey';
 import { useFormDraftAutoSave } from '@/hooks/useFormDraftAutoSave';
 import type { APISIXType } from '@/types/schema/apisix';
+import { readDraft } from '@/utils/form-draft';
 import {
   type ComparableRoute,
   findRouteDuplicates,
@@ -97,9 +99,11 @@ const RouteAddFormBody = (props: Props & { onDraftDiscarded: () => void }) => {
   // A draft keeps to the page it was started on. A service's route add page
   // passes its service_id as a default and keeps a draft of its own, so no
   // draft carries one service's id to another page, or away from it (#228).
-  const draftKey = defaultValues?.service_id
-    ? `${ROUTE_DRAFT_KEY}:service:${defaultValues.service_id}`
-    : ROUTE_DRAFT_KEY;
+  const draftKey = useDraftKey(
+    defaultValues?.service_id
+      ? `${ROUTE_DRAFT_NAME}:service:${defaultValues.service_id}`
+      : ROUTE_DRAFT_NAME
+  );
   const { t } = useTranslation();
   const nav = useNavigate();
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -116,20 +120,15 @@ const RouteAddFormBody = (props: Props & { onDraftDiscarded: () => void }) => {
   // Reading a ref there is what react-hooks/refs objects to, and it can leave
   // the component not re-rendering when the value appears.
   const [savedDraft] = useState<Partial<RoutePostType> | undefined>(() => {
-    try {
-      const saved = localStorage.getItem(draftKey);
-      if (!saved) return undefined;
-      const draft = JSON.parse(saved) as Partial<RoutePostType>;
-      // A draft on a service's page is for that service. One saved there while
-      // another upstream mode could still clear service_id (#231) would create
-      // the route outside the service.
-      if (defaultValues?.service_id && draft.service_id !== defaultValues.service_id) {
-        return undefined;
-      }
-      return draft;
-    } catch {
+    const draft = readDraft<Partial<RoutePostType>>(draftKey);
+    if (!draft) return undefined;
+    // A draft on a service's page is for that service. One saved there while
+    // another upstream mode could still clear service_id (#231) would create
+    // the route outside the service.
+    if (defaultValues?.service_id && draft.service_id !== defaultValues.service_id) {
       return undefined;
     }
+    return draft;
   });
 
   const form = useForm<RoutePostType>({

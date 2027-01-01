@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 import { randomId } from '@e2e/utils/common';
+import { dropRouteDrafts, routeDraftHolds as draftHolds } from '@e2e/utils/drafts';
 import { getFixtures } from '@e2e/utils/fixtures';
 import { apiFetch, loginAdmin } from '@e2e/utils/seed-client';
 import { test } from '@e2e/utils/test';
@@ -34,22 +35,6 @@ const onLocal = () => ({ 'X-Instance-ID': getFixtures().localInstanceId });
 const serviceA = randomId('e2e_draft_svc_a');
 const serviceB = randomId('e2e_draft_svc_b');
 
-/** Whether a stored route draft holds `text`, whatever key it is under. */
-const draftHolds = (page: Page, text: string) =>
-  page.evaluate(
-    (t) =>
-      Object.keys(localStorage).some(
-        (k) => k.startsWith('apisix-route-draft') && (localStorage.getItem(k) ?? '').includes(t)
-      ),
-    text
-  );
-
-const dropRouteDrafts = (page: Page) =>
-  page.evaluate(() =>
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith('apisix-route-draft'))
-      .forEach((k) => localStorage.removeItem(k))
-  );
 
 /** Type a name and URI, and wait for auto-save to store them. */
 const startDraft = async (page: Page, name: string) => {

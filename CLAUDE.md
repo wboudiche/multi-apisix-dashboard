@@ -183,6 +183,7 @@ All other resource pages (routes, services, upstreams, consumers, ssls, …) com
 - `isAuthenticatedAtom` is derived: true iff access token present and not expired.
 - `logoutActionAtom` clears tokens + user; the router then redirects to `/ui/login`.
 - Signing out renders the current page once more, outside the app shell, before the login page replaces it. A read it starts then goes out with no token, and its 401 ends the session by reloading the tab: a query a page starts on its own waits for an account (`enabled: !!currentUser`, as `teamsQueryOptions`, `useInstancesHealth`, `useClusterQuery` and the nodes pages do). The overview's own timer and the APISIX resource lists still read once at sign-out.
+- **Form drafts** (the route, service and upstream add pages, and the quick route page's hand-over to the route add page) go through `src/utils/form-draft.ts` only (#461): in `sessionStorage`, under a key of the account and the instance (`useDraftKey`), without any field whose name says it holds a secret, at any depth (`withoutSecrets`), and all removed at sign-out (`clearDrafts` in `logoutActionAtom`). The drafts kept in `localStorage` before it are removed at start. e2e specs read them through `e2e/utils/drafts.ts`.
 
 **Instance + team state** (`src/stores/instance.ts`, `src/stores/team.ts`):
 

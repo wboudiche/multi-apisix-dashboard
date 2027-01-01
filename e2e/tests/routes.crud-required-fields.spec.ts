@@ -17,6 +17,7 @@
 import { routesPom } from '@e2e/pom/routes';
 import { deleteRoutesByNamePrefix } from '@e2e/utils/cleanup';
 import { randomId } from '@e2e/utils/common';
+import { dropDraft } from '@e2e/utils/drafts';
 import { test } from '@e2e/utils/test';
 import { uiCell, uiHasToastMsg } from '@e2e/utils/ui';
 import {
@@ -72,7 +73,7 @@ test('should CRUD route with required fields', async ({ page }) => {
   await test.step('submit with required fields', async () => {
     // Restart from a clean add page to use the shared create helper.
     await routesPom.toIndex(page);
-    await page.evaluate(() => localStorage.removeItem('apisix-route-draft'));
+    await dropDraft(page, 'route');
     await routesPom.openAddWizard(page);
     await routesPom.isAddPage(page);
 

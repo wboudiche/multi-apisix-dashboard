@@ -63,7 +63,7 @@ import {
   RATE_WINDOWS,
   type RateWindow,
   ROUTE_ADD_DEFAULTS,
-  ROUTE_DRAFT_KEY,
+  ROUTE_DRAFT_NAME,
 } from '@/components/form-slice/FormPartRoute/quick-create';
 import {
   effectiveKeycloakChoice,
@@ -82,12 +82,14 @@ import { ConnectionTest } from '@/components/form-slice/FormPartUpstream/TestCon
 import { API_ROUTES } from '@/config/constant';
 import { req, reqFor } from '@/config/req';
 import { useAllRoutes, useAllServices, useAllUpstreams } from '@/hooks/useAllUpstreams';
+import { useDraftKey } from '@/hooks/useDraftKey';
 import { usePermission } from '@/hooks/usePermission';
 import { currentInstanceIdAtom } from '@/stores/instance';
 import { ownTeamsAtom, selectedTeamId, sentTeamIdAtom } from '@/stores/team';
 import type { APISIXType } from '@/types/schema/apisix';
 import { readRestriction, type Restriction, RESTRICTION_PLUGIN } from '@/utils/auth-clients';
 import { errorText } from '@/utils/error-text';
+import { hasDraft, saveDraft } from '@/utils/form-draft';
 import { actingTeam, proposeClientIdSuffix, usableClients } from '@/utils/keycloak-client';
 import { upstreamFromServer } from '@/utils/openapi-import';
 import { type ComparableRoute, findRouteDuplicates } from '@/utils/route-duplicates';
@@ -154,6 +156,8 @@ export const QuickRouteForm = ({ onCreated, onCancel, source }: Props) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const instanceId = useAtomValue(currentInstanceIdAtom);
+  // The add page's own draft, of this account on this instance.
+  const draftKey = useDraftKey(ROUTE_DRAFT_NAME);
 
   // A copy starts from the route; a new route from nothing.
   const sourceName = source ? source.name || source.id : '';
@@ -538,21 +542,12 @@ export const QuickRouteForm = ({ onCreated, onCancel, source }: Props) => {
       return;
     }
     const go = () => {
-      try {
-        localStorage.setItem(ROUTE_DRAFT_KEY, JSON.stringify(quickRouteToDraft(answers)));
-      } catch {
-        // No storage: the wizard opens with its own defaults.
-      }
+      // No storage: the wizard opens with its own defaults.
+      saveDraft(draftKey, quickRouteToDraft(answers));
       leavingRef.current = true;
       void navigate({ to: '/routes/add' });
     };
-    let hasDraft = false;
-    try {
-      hasDraft = Boolean(localStorage.getItem(ROUTE_DRAFT_KEY));
-    } catch {
-      hasDraft = false;
-    }
-    if (!hasDraft) return go();
+    if (!hasDraft(draftKey)) return go();
     modals.openConfirmModal({
       centered: true,
       title: t('form.quickRoute.replaceDraftTitle'),

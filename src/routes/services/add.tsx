@@ -35,10 +35,12 @@ import { ServicePreviewSummary } from '@/components/form-slice/FormPartService/S
 import { FormWizard } from '@/components/form-slice/FormWizard';
 import PageHeader from '@/components/page/PageHeader';
 import { req } from '@/config/req';
+import { useDraftKey } from '@/hooks/useDraftKey';
 import { useFormDraftAutoSave } from '@/hooks/useFormDraftAutoSave';
+import { readDraft } from '@/utils/form-draft';
 import { produceServiceBody } from '@/utils/service-body';
 
-const DRAFT_KEY = 'apisix-service-draft';
+const DRAFT_NAME = 'service';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const defaultValues: any = {
@@ -89,14 +91,8 @@ const ServiceAddFormBody = ({ onDraftDiscarded }: { onDraftDiscarded: () => void
 
   // Read once at mount, as on the route add page: a ref read while rendering
   // is what react-hooks/refs objects to.
-  const [savedDraft] = useState<Partial<ServicePostType> | undefined>(() => {
-    try {
-      const saved = localStorage.getItem(DRAFT_KEY);
-      return saved ? (JSON.parse(saved) as Partial<ServicePostType>) : undefined;
-    } catch {
-      return undefined;
-    }
-  });
+  const draftKey = useDraftKey(DRAFT_NAME);
+  const [savedDraft] = useState(() => readDraft<Partial<ServicePostType>>(draftKey));
 
   const form = useForm({
     resolver: zodResolver(ServicePostSchema),
@@ -106,7 +102,7 @@ const ServiceAddFormBody = ({ onDraftDiscarded }: { onDraftDiscarded: () => void
     mode: 'onTouched',
   });
 
-  const { clearDraft } = useFormDraftAutoSave(DRAFT_KEY, form);
+  const { clearDraft } = useFormDraftAutoSave(draftKey, form);
 
   const postService = useMutation({
     mutationFn: (d: ServicePostType) =>
