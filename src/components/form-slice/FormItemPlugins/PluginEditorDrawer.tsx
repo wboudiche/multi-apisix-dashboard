@@ -55,6 +55,7 @@ import IconChevronRight from '~icons/material-symbols/chevron-right';
 import IconExpandMore from '~icons/material-symbols/expand-more';
 
 import { AuthClientsSection } from './AuthClientsSection';
+import { missingRequired } from './missing-required';
 import { OidcSection } from './OidcSection';
 import type { PluginCardListProps } from './PluginCardList';
 import {
@@ -112,6 +113,11 @@ export type PluginEditorDrawerProps = Pick<PluginCardListProps, 'mode'> & {
    * example it would start from does not apply.
    */
   noTemplate?: boolean;
+  /**
+   * An authentication plugin set on a consumer itself, not on one of its
+   * credentials: the drawer says the credentials are the other way (#487).
+   */
+  credentialsHint?: boolean;
   /**
    * The consumer-restriction the route holds now, beside this plugin: the
    * clients section reads who it lets through from it, and changes it.
@@ -270,6 +276,7 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
     showPriority,
     defaultPriority,
     showClients,
+    credentialsHint,
     restriction,
     restrictionDefaultPriority,
     otherAuthPlugins,
@@ -282,6 +289,9 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
   const canShowForm = hasFormableProperties(schemaObj);
 
   const [editorMode, setEditorMode] = useState<string>(canShowForm ? 'form' : 'json');
+  // Set by an Add refused for a required field left empty; the list then
+  // follows what is typed, and goes once nothing is missing (#487).
+  const [checkRequired, setCheckRequired] = useState(false);
   const [formValue, setFormValue] = useState<Record<string, unknown>>(() =>
     getDefaultConfigObj(name, config, noTemplate)
   );
@@ -314,6 +324,7 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
     lastPlugin.noTemplate !== noTemplate
   ) {
     setLastPlugin({ name, config, canShowForm, restrictionKey, noTemplate });
+    setCheckRequired(false);
     setFormValue(getDefaultConfigObj(name, config, noTemplate));
     setEditorMode(canShowForm ? 'form' : 'json');
     setAccess(readRestriction(restriction));
@@ -429,7 +440,16 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
     [oidcShown]
   );
 
+  // What the gateway would refuse the plugin for first: a required field
+  // the form left empty. Saved anyway, it came back as "property key is
+  // required" on the consumer's save, far from the field (#487).
+  const missing = editorMode === 'form' ? missingRequired(schemaObj, formValue) : [];
+
   const handleSave = useCallback(() => {
+    if (editorMode === 'form' && missing.length > 0) {
+      setCheckRequired(true);
+      return;
+    }
     if (editorMode === 'form') {
       onSave({ name, config: finish(formValue), ...restrictionToSave() });
     } else {
@@ -437,7 +457,7 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
       onSave({ name, config: finish(JSON.parse(configStr)), ...restrictionToSave() });
     }
     handleClose();
-  }, [editorMode, formValue, methods, name, onSave, handleClose, restrictionToSave, finish]);
+  }, [editorMode, missing.length, formValue, methods, name, onSave, handleClose, restrictionToSave, finish]);
 
   const category = name ? getPluginCategory(name) : 'other';
   const categoryColor = CATEGORY_COLORS[category];
@@ -592,6 +612,16 @@ export const PluginEditorDrawer = (props: PluginEditorDrawerProps) => {
               </Alert>
             )}
           </ScrollArea.Autosize>
+          {credentialsHint && isAuthClientPlugin(name) && mode !== 'view' && (
+            <Alert color="blue" variant="light" mt="sm">
+              {t('form.plugins.credentialsHint')}
+            </Alert>
+          )}
+          {checkRequired && missing.length > 0 && (
+            <Alert color="red" variant="light" mt="sm">
+              {t('form.plugins.missingRequired', { fields: missing.join(', ') })}
+            </Alert>
+          )}
           {mode !== 'view' && (
             <Button
               fullWidth

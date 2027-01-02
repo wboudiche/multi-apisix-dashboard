@@ -283,6 +283,8 @@ export const FormItemPlugins = <T extends FieldValues>(
           route={route}
           showPriority
           showClients={context !== 'consumer' && schema === 'schema'}
+          // On the consumer itself: a credential's own form is the other way.
+          credentialsHint={context === 'consumer' && schema !== 'consumer_schema'}
           // Edited by its consumer_schema on a consumer: not from the
           // route-side example of its template.
           noTemplate={

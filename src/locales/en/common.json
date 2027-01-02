@@ -643,7 +643,9 @@
           "useFailed": "The client could not be read."
         }
       },
-      "configIdTyped": "Plugin Config ID"
+      "configIdTyped": "Plugin Config ID",
+      "missingRequired": "Fill in the required fields first: {{fields}}.",
+      "credentialsHint": "A consumer can also hold its keys as credentials, in its Credentials tab once it is saved: several of them, each changed or revoked on its own."
     },
     "protos": {
       "content": "Content",

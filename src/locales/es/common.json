@@ -593,7 +593,9 @@
           "useFailed": "No se pudo leer el cliente."
         }
       },
-      "configIdTyped": "ID de Configuración de Plugin"
+      "configIdTyped": "ID de Configuración de Plugin",
+      "missingRequired": "Primero rellena los campos obligatorios: {{fields}}.",
+      "credentialsHint": "Un consumer también puede guardar sus claves como credenciales, en su pestaña Credenciales una vez guardado: varias, cada una modificable o revocable por separado."
     },
     "protos": {
       "content": "Contenido",

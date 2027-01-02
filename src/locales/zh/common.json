@@ -585,7 +585,9 @@
           "useFailed": "无法读取客户端。"
         }
       },
-      "configIdTyped": "插件配置ID"
+      "configIdTyped": "插件配置ID",
+      "missingRequired": "请先填写必填字段：{{fields}}。",
+      "credentialsHint": "Consumer 也可以把密钥保存为凭据，保存后在其“凭据”标签页中：可以有多个，每个都能单独修改或吊销。"
     },
     "protos": {
       "content": "内容",
