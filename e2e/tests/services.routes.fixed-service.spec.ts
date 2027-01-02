@@ -67,7 +67,7 @@ test('a route added on a service page keeps to that service', async ({ page }) =
   await uiRouteWizardNext(page);
 
   // The service is the page's, and it provides the upstream.
-  await expect(page.getByRole('button', { name: 'Custom Upstream' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Upstream of this route' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Use Existing Upstream' })).toBeDisabled();
   await expect(
     page.getByText('Routes added here belong to this service, which provides their upstream')

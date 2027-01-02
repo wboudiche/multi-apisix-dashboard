@@ -22,6 +22,13 @@ import { requiredString } from '@/utils/zod';
 import { parseToNodes } from '../FormPartUpstream/node-rows';
 import { SERVICE_NONE, UPSTREAM_CUSTOM } from './util';
 
+// Not the route's: "also save it as a reusable upstream" (#478,
+// reusable-upstream.ts). Declared so the resolver keeps them.
+const reusableUpstreamFields = {
+  __save_upstream: z.boolean().optional(),
+  __save_upstream_name: z.string().optional(),
+};
+
 export const RoutePostSchema = APISIX.Route.omit({
   id: true,
   create_time: true,
@@ -34,6 +41,7 @@ export const RoutePostSchema = APISIX.Route.omit({
   // Keys, not sentences: the field shows what the key says (see errorText).
   name: requiredString('form.validation.nameRequired'),
   uri: requiredString('form.validation.uriRequired'),
+  ...reusableUpstreamFields,
 }).superRefine((data, ctx) => {
   const hasService = data.service_id && data.service_id !== SERVICE_NONE;
   const hasExistingUpstream = data.upstream_id && data.upstream_id !== UPSTREAM_CUSTOM;
@@ -53,6 +61,7 @@ export type RoutePostType = z.infer<typeof RoutePostSchema>;
 
 export const RoutePutSchema = APISIX.Route.extend({
   vars: z.string().optional(),
+  ...reusableUpstreamFields,
 });
 
 export type RoutePutType = z.infer<typeof RoutePutSchema>;

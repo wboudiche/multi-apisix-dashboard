@@ -46,6 +46,7 @@ import IconWarning from '~icons/material-symbols/warning-outline';
 import { FormPartUpstream } from '../FormPartUpstream';
 import { nodeHostsFrom } from '../FormPartUpstream/node-rows';
 import { FormSection } from '../FormSection';
+import { ReusableUpstreamOption } from './ReusableUpstreamOption';
 import type { RoutePostType } from './schema';
 import { SERVICE_NONE, UPSTREAM_CUSTOM } from './util';
 
@@ -329,6 +330,7 @@ export const UpstreamModeSelector = () => {
           <NamePrefixProvider value="upstream">
             <FormPartUpstream simplified />
           </NamePrefixProvider>
+          <ReusableUpstreamOption />
         </FormSection>
       )}
     </Stack>

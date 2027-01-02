@@ -931,7 +931,12 @@
         "activeChecks": "Etkin Denetimler",
         "passiveChecks": "Pasif Denetimler",
         "healthCheckSummary": "Yol: {{path}}, Aralık: {{interval}}s"
-      }
+      },
+      "saveReusable": "Yeniden kullanılabilir upstream olarak da kaydet",
+      "saveReusableDesc": "Burada tanımlanan upstream yalnızca bu rotaya aittir ve Upstreams altında listelenmez. Yeniden kullanılabilir olarak kaydedilirse orada, rotanın ekibinde listelenir ve rota onu oradan kullanır.",
+      "saveReusableName": "Upstream adı",
+      "saveReusableNameDesc": "Boş bırakılırsa rotanın adını alır.",
+      "saveReusableLeftOver": "Rota kaydedilmedi ve onun için oluşturulan {{id}} upstream'i silinemedi. Upstreams sayfasından silin."
     },
     "routeTest": {
       "requestFailed": "İstek başarısız oldu",
@@ -1091,8 +1096,8 @@
       "serviceDesc": "Mevcut bir servisin tanımladığı upstream'i kullan",
       "existing": "Mevcut Upstream'i Kullan",
       "existingDesc": "Önceden yapılandırılmış bir upstream seçin",
-      "custom": "Özel Upstream",
-      "customDesc": "Upstream node'larını ve ayarlarını burada tanımlayın",
+      "custom": "Bu rotanın upstream'i",
+      "customDesc": "Bu rotanın içinde tanımlanır, yeniden kullanılabilir olarak kaydedilmedikçe Upstreams altında listelenmez",
       "serviceProvides": "Upstream yapılandırmasını bu servis sağlıyor",
       "serviceFixed": "Buraya eklenen rotalar bu servise aittir ve upstream'lerini bu servis sağlar",
       "pluginsCount": "{{count}} plugin",

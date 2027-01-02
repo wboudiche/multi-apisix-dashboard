@@ -32,6 +32,10 @@ import {
 } from '@/components/form-slice/FormPartRoute';
 import { MatchPreview } from '@/components/form-slice/FormPartRoute/MatchPreview';
 import { ROUTE_ADD_DEFAULTS, ROUTE_DRAFT_KEY } from '@/components/form-slice/FormPartRoute/quick-create';
+import {
+  notifyUpstreamLeftOver,
+  writeRouteWithUpstream,
+} from '@/components/form-slice/FormPartRoute/reusable-upstream';
 import { RoutePreviewSummary } from '@/components/form-slice/FormPartRoute/RoutePreviewSummary';
 import {
   RoutePostSchema,
@@ -43,6 +47,7 @@ import { produceRoute } from '@/components/form-slice/FormPartRoute/util';
 import { FormWizard } from '@/components/form-slice/FormWizard';
 import PageHeader from '@/components/page/PageHeader';
 import { PAGE_SIZE_MAX } from '@/config/constant';
+import { queryClient } from '@/config/global';
 import { req } from '@/config/req';
 import { useFormDraftAutoSave } from '@/hooks/useFormDraftAutoSave';
 import type { APISIXType } from '@/types/schema/apisix';
@@ -181,9 +186,19 @@ const RouteAddFormBody = (props: Props & { onDraftDiscarded: () => void }) => {
   }, []);
 
   const postRoute = useMutation({
-    mutationFn: (d: RoutePostType) => postRouteReq(req, produceRoute(d)),
-    async onSuccess(res) {
+    // A custom upstream asked to be reusable is created first, and the route
+    // refers to it (#478).
+    mutationFn: (d: RoutePostType) =>
+      writeRouteWithUpstream(
+        req,
+        d,
+        produceRoute(d),
+        (body) => postRouteReq(req, body as RoutePostType),
+        { onLeftOver: notifyUpstreamLeftOver }
+      ),
+    async onSuccess({ result: res, upstreamId }) {
       clearDraft();
+      if (upstreamId) void queryClient.invalidateQueries({ queryKey: ['upstreams'] });
       notifications.show({
         message: t('info.add.success', { name: t('routes.singular') }),
         color: 'green',

@@ -846,8 +846,8 @@
       "serviceDesc": "Use upstream defined by an existing service",
       "existing": "Use Existing Upstream",
       "existingDesc": "Select a pre-configured upstream",
-      "custom": "Custom Upstream",
-      "customDesc": "Define upstream nodes and settings inline",
+      "custom": "Upstream of this route",
+      "customDesc": "Defined inside this route, not listed under Upstreams unless saved as reusable",
       "serviceProvides": "Upstream configuration is provided by this service",
       "serviceFixed": "Routes added here belong to this service, which provides their upstream",
       "pluginsCount": "{{count}} plugin(s)",
@@ -1009,7 +1009,12 @@
         "activeChecks": "Active Checks",
         "passiveChecks": "Passive Checks",
         "healthCheckSummary": "Path: {{path}}, Interval: {{interval}}s"
-      }
+      },
+      "saveReusable": "Also save as a reusable upstream",
+      "saveReusableDesc": "An upstream defined here belongs to this route alone and is not listed under Upstreams. Saved as reusable, it is listed there, in the route's team, and the route uses it from there.",
+      "saveReusableName": "Upstream name",
+      "saveReusableNameDesc": "Left empty, it takes the route's name.",
+      "saveReusableLeftOver": "The route was not saved, and the upstream {{id}} created for it could not be deleted. Delete it from Upstreams."
     },
     "validation": {
       "nameRequired": "Name is required",

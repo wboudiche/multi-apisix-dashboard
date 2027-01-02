@@ -925,7 +925,12 @@
         "activeChecks": "主动检查",
         "passiveChecks": "被动检查",
         "healthCheckSummary": "路径：{{path}}，间隔：{{interval}} 秒"
-      }
+      },
+      "saveReusable": "同时保存为可复用的上游",
+      "saveReusableDesc": "在此定义的上游仅属于此路由，不会出现在上游列表中。保存为可复用后，它会以路由所属团队列在那里，路由将从那里引用它。",
+      "saveReusableName": "上游名称",
+      "saveReusableNameDesc": "留空则使用路由的名称。",
+      "saveReusableLeftOver": "路由未保存，为其创建的上游 {{id}} 也无法删除。请在上游列表中删除它。"
     },
     "routeTest": {
       "requestFailed": "请求失败",
@@ -1091,8 +1096,8 @@
       "serviceDesc": "使用已有服务定义的上游",
       "existing": "使用已有上游",
       "existingDesc": "选择一个已配置的上游",
-      "custom": "自定义上游",
-      "customDesc": "在此直接定义上游节点和设置",
+      "custom": "此路由的上游",
+      "customDesc": "在此路由内定义，除非保存为可复用，否则不会出现在上游列表中",
       "serviceProvides": "上游配置由此服务提供",
       "serviceFixed": "在此添加的路由属于此服务，其上游由该服务提供",
       "pluginsCount": "{{count}} 个插件",
