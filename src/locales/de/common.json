@@ -931,7 +931,12 @@
         "activeChecks": "Aktive Checks",
         "passiveChecks": "Passive Checks",
         "healthCheckSummary": "Pfad: {{path}}, Intervall: {{interval}}s"
-      }
+      },
+      "saveReusable": "Auch als wiederverwendbaren Upstream speichern",
+      "saveReusableDesc": "Ein hier definierter Upstream gehört nur zu dieser Route und erscheint nicht unter Upstreams. Als wiederverwendbar gespeichert, wird er dort im Team der Route aufgeführt, und die Route verwendet ihn von dort.",
+      "saveReusableName": "Name des Upstreams",
+      "saveReusableNameDesc": "Leer gelassen, erhält er den Namen der Route.",
+      "saveReusableLeftOver": "Die Route wurde nicht gespeichert, und der dafür erstellte Upstream {{id}} konnte nicht gelöscht werden. Löschen Sie ihn unter Upstreams."
     },
     "routeTest": {
       "requestFailed": "Anfrage fehlgeschlagen",
@@ -1091,8 +1096,8 @@
       "serviceDesc": "Den Upstream eines vorhandenen Services verwenden",
       "existing": "Vorhandenen Upstream verwenden",
       "existingDesc": "Einen bereits konfigurierten Upstream auswählen",
-      "custom": "Eigener Upstream",
-      "customDesc": "Upstream-Nodes und -Einstellungen direkt hier festlegen",
+      "custom": "Upstream dieser Route",
+      "customDesc": "In dieser Route definiert, nicht unter Upstreams aufgeführt, außer als wiederverwendbar gespeichert",
       "serviceProvides": "Die Upstream-Konfiguration kommt von diesem Service",
       "serviceFixed": "Hier angelegte Routen gehören zu diesem Service, der ihren Upstream liefert",
       "pluginsCount": "{{count}} Plugin(s)",

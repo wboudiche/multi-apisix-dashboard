@@ -46,6 +46,7 @@ import { FormItemPlugins } from '../FormItemPlugins';
 import { FormPartBasic } from '../FormPartBasic';
 import { FormPartUpstream, FormSectionTimeout } from '../FormPartUpstream';
 import { FormSection, type FormSectionProps } from '../FormSection';
+import { ReusableUpstreamOption } from './ReusableUpstreamOption';
 import type { RoutePostType } from './schema';
 import { SERVICE_NONE, UPSTREAM_CUSTOM } from './util';
 
@@ -200,9 +201,13 @@ export const FormSectionMatchRules = () => {
 };
 
 export const FormSectionUpstream = (
-  props: { simplified?: boolean } & FormSectionProps
+  props: {
+    simplified?: boolean;
+    /** A route's form: offers to save a custom upstream as a reusable one (#478). */
+    offerReusable?: boolean;
+  } & FormSectionProps
 ) => {
-  const { simplified, legend, disabled, ...restProps } = props;
+  const { simplified, offerReusable, legend, disabled, ...restProps } = props;
   const { t } = useTranslation();
   const { control } = useFormContext<RoutePostType>();
   const { data: upstreams } = useSuspenseQuery(
@@ -248,6 +253,7 @@ export const FormSectionUpstream = (
           <FormPartUpstream simplified={simplified} />
         </NamePrefixProvider>
       )}
+      {offerReusable && upstreamId === UPSTREAM_CUSTOM && <ReusableUpstreamOption />}
     </FormSection>
   );
 };

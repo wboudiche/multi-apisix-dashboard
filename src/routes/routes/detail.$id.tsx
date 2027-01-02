@@ -39,6 +39,10 @@ import {
   FormSectionService,
   FormSectionUpstream,
 } from '@/components/form-slice/FormPartRoute';
+import {
+  notifyUpstreamLeftOver,
+  writeRouteWithUpstream,
+} from '@/components/form-slice/FormPartRoute/reusable-upstream';
 import { RoutePreviewSummary } from '@/components/form-slice/FormPartRoute/RoutePreviewSummary';
 import {
   type RoutePostType,
@@ -59,10 +63,12 @@ import { RawJsonDrawer } from '@/components/page/RawJsonDrawer';
 import { ReassignTeamModal } from '@/components/page/ReassignTeamModal';
 import { RouteTestDrawer } from '@/components/page/RouteTestDrawer';
 import { API_ROUTES } from '@/config/constant';
+import { queryClient } from '@/config/global';
 import { req } from '@/config/req';
 import { usePermission } from '@/hooks/usePermission';
 import { currentInstanceIdAtom } from '@/stores/instance';
 import { type APISIXType } from '@/types/schema/apisix';
+import { ownerOf } from '@/utils/owner';
 import { testHostOf } from '@/utils/route-test-target';
 import { extractSoapAction } from '@/utils/soap-route';
 import { proxyFailureText } from '@/utils/team-refusal';
@@ -104,9 +110,18 @@ const RouteDetailForm = (props: Props) => {
   }, [routeData, form, isLoading]);
 
   const putRoute = useMutation({
+    // A custom upstream asked to be reusable is created first, in the route's
+    // team ('' for a route with none), and the route refers to it (#478).
     mutationFn: (d: RoutePutType) =>
-      putRouteReq(req, produceRoute(d) as APISIXType['Route']),
-    async onSuccess() {
+      writeRouteWithUpstream(
+        req,
+        d,
+        produceRoute(d),
+        (body) => putRouteReq(req, body as APISIXType['Route']),
+        { teamId: ownerOf(routeData?.value) ?? '', onLeftOver: notifyUpstreamLeftOver }
+      ),
+    async onSuccess({ upstreamId }) {
+      if (upstreamId) void queryClient.invalidateQueries({ queryKey: ['upstreams'] });
       notifications.show({
         message: t('info.edit.success', { name: t('routes.singular') }),
         color: 'green',
@@ -140,7 +155,7 @@ const RouteDetailForm = (props: Props) => {
       content: (
         <>
           <FormSectionService />
-          <FormSectionUpstream />
+          <FormSectionUpstream offerReusable={!readOnly} />
         </>
       ),
       fields: ['upstream', 'upstream_id', 'service_id'],
