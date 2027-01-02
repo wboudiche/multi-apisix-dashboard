@@ -1603,7 +1603,7 @@
     "malformedResponse": "Sunucu {{- url}} için veri döndürmedi. Panel yanlış yapılandırılmış bir proxy'nin arkasında olabilir.",
     "refreshFailed": "Oturumunuz yenilenemedi: {{- reason}}. Oturum açmanız hâlâ geçerli — tekrar deneyin.",
     "writeOutcomeUnknown": "Değişiklik gönderildi, ancak ağ geçidi yanıt vermedi: kaydedilmiş de olabilir, kaydedilmemiş de. Yeniden denemeden önce kontrol edin.",
-    "codeAdminOnly": "Gateway'in çalıştırdığı kodu yalnızca instance yöneticisi ayarlayabilir: bir rotanın script'i, bir serverless fonksiyonu, bir body-transformer şablonu."
+    "codeAdminOnly": "Gateway'in çalıştırdığı kodu yalnızca instance yöneticisi ayarlayabilir: bir rotanın script'i veya filter_func'ı, bir serverless fonksiyonu, bir eklentinin _meta.pre_function'ı, bir body-transformer şablonu."
   },
   "teams": {
     "title": "Takımlar",

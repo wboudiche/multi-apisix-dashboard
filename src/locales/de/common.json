@@ -1603,7 +1603,7 @@
     "malformedResponse": "Der Server hat für {{- url}} keine Daten geliefert. Das Dashboard steht möglicherweise hinter einem falsch konfigurierten Proxy.",
     "refreshFailed": "Ihre Sitzung konnte nicht verlängert werden: {{- reason}}. Ihre Anmeldung ist weiterhin gültig — versuchen Sie es erneut.",
     "writeOutcomeUnknown": "Die Änderung wurde gesendet, aber das Gateway hat nicht geantwortet: Möglicherweise ist sie gespeichert, möglicherweise nicht. Prüfen Sie es, bevor Sie es erneut versuchen.",
-    "codeAdminOnly": "Nur ein Admin der Instanz darf Code festlegen, den das Gateway ausführt: das Skript einer Route, eine Serverless-Funktion, eine body-transformer-Vorlage."
+    "codeAdminOnly": "Nur ein Admin der Instanz darf Code festlegen, den das Gateway ausführt: script oder filter_func einer Route, eine Serverless-Funktion, die _meta.pre_function eines Plugins, eine body-transformer-Vorlage."
   },
   "teams": {
     "title": "Teams",

@@ -28,6 +28,8 @@ const (
 	otherPreFn = `{"phase":"rewrite","functions":["return function() ngx.exit(200) end"]}`
 	template   = `{"request":{"template":"{% ngx.say('x') %}"}}`
 	script     = `"local _M = {} return _M"`
+	filterFn   = `"function(vars) return vars.arg_x == '1' end"`
+	preMeta    = `{"count":1,"time_window":60,"_meta":{"pre_function":"return function() end"}}`
 )
 
 // Code the gateway runs acts with its rights, past every check the proxy
@@ -45,7 +47,7 @@ func TestProxyRefusesCodeToNonAdmins(t *testing.T) {
 		return `{"uri":"/x/*","plugins":{"` + name + `":` + conf + `}}`
 	}
 	// r1 as an admin left it: a pre-function, a template and a script.
-	held := `{"id":"r1","uri":"/x/*","script":` + script + `,"plugins":{"serverless-pre-function":` + preFn + `,"body-transformer":` + template + `}}`
+	held := `{"id":"r1","uri":"/x/*","script":` + script + `,"filter_func":` + filterFn + `,"plugins":{"serverless-pre-function":` + preFn + `,"body-transformer":` + template + `,"limit-count":` + preMeta + `}}`
 
 	cases := []struct {
 		name         string
@@ -64,12 +66,20 @@ func TestProxyRefusesCodeToNonAdmins(t *testing.T) {
 		{"pre-function on a service", dev, http.MethodPut, "/services/s1", "", `{"plugins":{"serverless-pre-function":` + preFn + `}}`, 403},
 		{"pre-function on a consumer", dev, http.MethodPut, "/consumers", "", `{"username":"u1","plugins":{"serverless-pre-function":` + preFn + `}}`, 403},
 		{"pre-function on a consumer group", dev, http.MethodPut, "/consumer_groups/g1", "", `{"plugins":{"serverless-pre-function":` + preFn + `}}`, 403},
+		{"filter_func on a new route", dev, http.MethodPost, "/routes", "", `{"uri":"/x/*","filter_func":` + filterFn + `}`, 403},
+		{"_meta.pre_function on an ordinary plugin", dev, http.MethodPut, "/routes/r1", "", plugin("limit-count", preMeta), 403},
+		{"_meta.pre_function on a consumer's plugin", dev, http.MethodPut, "/consumers/u1", "", `{"username":"u1","plugins":{"limit-count":` + preMeta + `}}`, 403},
+		{"_meta.pre_function on a new stream route", dev, http.MethodPost, "/stream_routes", "", `{"plugins":{"limit-conn":{"conn":1,"burst":0,"default_conn_delay":0.1,"key":"remote_addr","_meta":{"pre_function":"return function() end"}}}}`, 403},
+		{"a stream route without code", dev, http.MethodPost, "/stream_routes", "", `{"plugins":{"limit-conn":{"conn":1,"burst":0,"default_conn_delay":0.1,"key":"remote_addr"}}}`, 201},
+		{"_meta.filter is not code", dev, http.MethodPut, "/routes/r1", "", plugin("limit-count", `{"count":1,"time_window":60,"_meta":{"filter":[["arg_x","==","1"]]}}`), 200},
 		{"other plugins only", dev, http.MethodPut, "/routes/r1", "", plugin("limit-count", `{"count":1,"time_window":60}`), 200},
 		{"a null script", dev, http.MethodPut, "/routes/r1", "", `{"uri":"/x/*","script":null}`, 200},
 
 		// What an admin put there, sent back as it is, keeps the route editable.
 		{"held code sent back, uri changed", dev, http.MethodPut, "/routes/r1", held,
-			`{"uri":"/y/*","script":` + script + `,"plugins":{"serverless-pre-function":` + preFn + `,"body-transformer":` + template + `}}`, 200},
+			`{"uri":"/y/*","script":` + script + `,"filter_func":` + filterFn + `,"plugins":{"serverless-pre-function":` + preFn + `,"body-transformer":` + template + `,"limit-count":` + preMeta + `}}`, 200},
+		{"held pre_function moved to another plugin", dev, http.MethodPut, "/routes/r1", held,
+			plugin("limit-req", `{"rate":1,"burst":1,"key":"remote_addr","_meta":{"pre_function":"return function() end"}}`), 403},
 		{"held code taken out", dev, http.MethodPut, "/routes/r1", held, `{"uri":"/x/*"}`, 200},
 		{"held function changed", dev, http.MethodPut, "/routes/r1", held, plugin("serverless-pre-function", otherPreFn), 403},
 		{"held script changed", dev, http.MethodPut, "/routes/r1", held, `{"uri":"/x/*","script":"return {}"}`, 403},
@@ -114,8 +124,9 @@ func TestProxyCodeCheckFailsClosed(t *testing.T) {
 }
 
 func TestCodeOf(t *testing.T) {
-	got := codeOf([]byte(`{"script":"s","plugins":{"serverless-post-function":{"functions":["f"]},"limit-count":{"count":1}}}`))
-	if len(got) != 2 || got["script"] != "s" || got["plugins.serverless-post-function"] == nil {
+	got := codeOf([]byte(`{"script":"s","filter_func":"f","plugins":{"serverless-post-function":{"functions":["f"]},"limit-count":{"count":1,"_meta":{"pre_function":"p","priority":1}},"cors":{}}}`))
+	if len(got) != 4 || got["script"] != "s" || got["filter_func"] != "f" ||
+		got["plugins.serverless-post-function"] == nil || got["plugins.limit-count._meta.pre_function"] != "p" {
 		t.Errorf("codeOf: %v", got)
 	}
 	if got := codeOf([]byte(`{"uri":"/x"}`)); len(got) != 0 {

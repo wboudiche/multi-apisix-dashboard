@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 
 	"github.com/wboudiche/multi-apisix-dashboard/api/internal/models"
 )
@@ -29,7 +30,7 @@ import (
 // runs, which only an admin of the instance may do (#503).
 const codeRefusedCode = "code_admin_only"
 
-const codeRefusedMsg = "Only an admin of the instance may set code the gateway runs: a route's script, a serverless function, a body-transformer template."
+const codeRefusedMsg = "Only an admin of the instance may set code the gateway runs: a route's script or filter_func, a serverless function, a plugin's _meta.pre_function, a body-transformer template."
 
 // codePlugins are the plugins of APISIX that run code given in their
 // configuration, inside the gateway and with its rights: Lua functions for
@@ -39,31 +40,59 @@ const codeRefusedMsg = "Only an admin of the instance may set code the gateway r
 // makes on a body. A plugin of that kind APISIX adds is added here.
 var codePlugins = []string{"serverless-pre-function", "serverless-post-function", "body-transformer"}
 
-// codeOf answers the code a resource's body sets, by where it sits: the
-// route's script, and the configuration of each of the codePlugins. Read from
-// the body as canonicalObject re-marshalled, which is what APISIX gets.
+// codeFields are the fields of a resource itself that hold Lua: a route's
+// script, and its filter_func, a function the gateway calls to match it.
+var codeFields = []string{"script", "filter_func"}
+
+// checksCode reports whether a write is one whose body is checked for code:
+// a POST or PUT of a type whose body carries plugins or code (stream routes
+// too, whose plugins take a _meta.pre_function), or of a consumer's
+// credential. Nothing else beneath a resource.
+func checksCode(method, resourceType, path string) bool {
+	if checksPluginClients(method, resourceType, path) {
+		return true
+	}
+	return (method == http.MethodPost || method == http.MethodPut) &&
+		(resourceType == "stream_routes" || resourceType == "global_rules") && !beneathResource(path)
+}
+
+// codeOf answers the code a resource's body sets, by where it sits: each of
+// the codeFields, the configuration of each of the codePlugins, and the
+// _meta.pre_function any other plugin takes (a Lua function run before it).
+// Read from the body as canonicalObject re-marshalled, which is what APISIX
+// gets.
 func codeOf(body []byte) map[string]any {
 	var resource map[string]json.RawMessage
 	if json.Unmarshal(body, &resource) != nil {
 		return nil
 	}
 	code := map[string]any{}
-	if raw, ok := resource["script"]; ok {
+	for _, field := range codeFields {
 		var v any
-		if json.Unmarshal(raw, &v) == nil && v != nil {
-			code["script"] = v
+		if json.Unmarshal(resource[field], &v) == nil && v != nil {
+			code[field] = v
 		}
 	}
 	var plugins map[string]json.RawMessage
 	if json.Unmarshal(resource["plugins"], &plugins) != nil {
 		return code
 	}
-	for _, name := range codePlugins {
-		if raw, ok := plugins[name]; ok {
-			var v any
-			if json.Unmarshal(raw, &v) == nil && v != nil {
-				code["plugins."+name] = v
-			}
+	for name, raw := range plugins {
+		var v any
+		if json.Unmarshal(raw, &v) != nil || v == nil {
+			continue
+		}
+		if slices.Contains(codePlugins, name) {
+			code["plugins."+name] = v
+			continue
+		}
+		var conf struct {
+			Meta struct {
+				PreFunction any `json:"pre_function"`
+			} `json:"_meta"`
+		}
+		if json.Unmarshal(raw, &conf) == nil && conf.Meta.PreFunction != nil {
+			code["plugins."+name+"._meta.pre_function"] = conf.Meta.PreFunction
 		}
 	}
 	return code

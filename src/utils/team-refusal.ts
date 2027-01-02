@@ -37,8 +37,9 @@ import { ownTeamsAtom } from '@/stores/team';
  * `team_read_only` is a viewer team: its resources can be read, not changed,
  * and none can be created in it.
  *
- * `code_admin_only` is code the gateway runs - a route's script, a
- * serverless function, a body-transformer template - which only an admin of
+ * `code_admin_only` is code the gateway runs - a route's script or
+ * filter_func, a serverless function, a plugin's _meta.pre_function, a
+ * body-transformer template - which only an admin of
  * the instance sets (#503).
  *
  * Undefined for any other code, or none: the caller shows what it has.

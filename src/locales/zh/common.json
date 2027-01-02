@@ -1597,7 +1597,7 @@
     "malformedResponse": "服务器没有为 {{- url}} 返回数据。Dashboard 可能位于配置错误的代理之后。",
     "refreshFailed": "无法续期您的会话：{{- reason}}。您的登录仍然有效——请重试。",
     "writeOutcomeUnknown": "更改已发送，但网关没有响应：可能已保存，也可能未保存。重试前请先检查。",
-    "codeAdminOnly": "只有该实例的管理员才能设置网关执行的代码：路由的 script、serverless 函数、body-transformer 模板。"
+    "codeAdminOnly": "只有该实例的管理员才能设置网关执行的代码：路由的 script 或 filter_func、serverless 函数、插件的 _meta.pre_function、body-transformer 模板。"
   },
   "teams": {
     "title": "团队",
