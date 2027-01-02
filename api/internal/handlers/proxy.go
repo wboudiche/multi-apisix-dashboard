@@ -279,7 +279,7 @@ func (h *ProxyHandler) storedClientIDs(ctx context.Context, instance *models.Ins
 // to place.
 //
 // A client id the registry does not hold is checked by its name: one that
-// carries the client_id_prefix of a Keycloak connection of the instance is
+// carries the client_id_prefix of a Keycloak connection, of any instance, is
 // refused as a client of another team would be. Prefixes are the dashboard's
 // namespace, and answering such an id otherwise told a developer which ids
 // of other teams exist, which their filtered client list does not (#472).
@@ -316,9 +316,10 @@ func (h *ProxyHandler) oidcClientRefused(ctx context.Context, instanceID string,
 	if len(known) == len(clientIDs) {
 		return false, nil
 	}
-	// The connections of this instance: another's prefix is no namespace of
-	// the clients this resource can name.
-	idps, err := h.idpService.ForInstance(ctx, instanceID)
+	// Every connection's, not only this instance's: a client of another
+	// instance is in the registry and refused, so an unknown id with its
+	// connection's prefix must be too, or the two answers differ.
+	idps, err := h.idpService.List(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -1106,7 +1107,6 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 	// The clients a non-admin's write attaches must be of the team the
 	// resource belongs to. Read from the body as re-marshalled, which is what
 	// APISIX gets.
-	var attached []string
 	if !isAdmin && checksPluginClients(c.Request.Method, resourceType, path) {
 		var err error
 		if bodyBytes, err = canonicalObject(bodyBytes, nil); err != nil {
@@ -1126,17 +1126,18 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 			refuse(c, http.StatusForbidden, oidcClientOtherTeamMsg, oidcClientOtherTeamCode)
 			return
 		}
-		attached = ids
 	}
 
-	// A create that attaches clients was checked against the team it will
-	// belong to, which is recorded only once the write is done. Two creates
-	// of one id, sent as two teams, could each pass their own check and end
-	// with one's body - and its clients - under the other's team (#472). The
-	// owner is claimed first instead: the one that finds it claimed by
-	// another team is refused, and a claim whose write fails is given up.
+	// A create was checked against the team it will belong to, which was
+	// recorded only once the write was done. Two creates of one id, sent as
+	// two teams, could each pass their own check and end with one's body -
+	// and the clients it attaches - under the other's team (#472). A
+	// non-admin's create by PUT claims its owner first instead, whatever it
+	// carries: the one that finds it claimed by another team is refused, and
+	// a claim whose write fails is given up. Every such create claims, so
+	// that none lands unclaimed under another's claim.
 	reserved := false
-	if creating && len(attached) > 0 && writeTeam != "" && teamScopedResources[resourceType] {
+	if creating && c.Request.Method == http.MethodPut && writeTeam != "" && teamScopedResources[resourceType] {
 		ownerCtx, cancel := ownershipWriteContext(c.Request.Context())
 		recorded, err := h.ownershipService.SetOwnerIfUnowned(ownerCtx, &models.Ownership{
 			InstanceID: instanceID, ResourceType: resourceType, ResourceID: resourceID, TeamID: writeTeam,
@@ -1151,17 +1152,19 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 			return
 		}
 		if owner != writeTeam {
-			refuse(c, http.StatusForbidden, oidcClientOtherTeamMsg, oidcClientOtherTeamCode)
+			c.JSON(http.StatusForbidden, gin.H{"error": otherTeamMsg, "error_msg": otherTeamMsg})
 			return
 		}
 		reserved = recorded
 	}
 	// Gives the claim up when the write did not create the resource. Kept
-	// while the resource exists - another create of the same team made it -
-	// or cannot be read, and when the outcome is not known: the write may
-	// have landed, and a resource with no owner is an admin's alone. That last
-	// one can leave a claim on an id nothing holds, as a record left by a
-	// resource deleted outside the dashboard does (#248).
+	// while the resource exists - a create of the same team made it, since
+	// another team's is refused by the claim (an admin's, which claims
+	// nothing, they can reassign) - or cannot be read, and when the outcome
+	// is not known: the write may have landed, and a resource with no owner
+	// is an admin's alone. Those last two can leave a claim on an id nothing
+	// holds, as a record left by a resource deleted outside the dashboard
+	// does (#248).
 	releaseClaim := func() {
 		if !reserved {
 			return
@@ -1180,7 +1183,7 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		// and the delete: it found the claim, so it recorded nothing of its
 		// own, and would be left with no owner. Read again, and put the claim
 		// back if it did.
-		if exists, err := h.resourceExists(ctx, instance, checkPath); err != nil || exists {
+		if exists, err := h.resourceExists(ctx, instance, checkPath); err == nil && exists {
 			if _, err := h.ownershipService.SetOwnerIfUnowned(ctx, &models.Ownership{
 				InstanceID: instanceID, ResourceType: resourceType, ResourceID: resourceID, TeamID: writeTeam,
 			}); err != nil {

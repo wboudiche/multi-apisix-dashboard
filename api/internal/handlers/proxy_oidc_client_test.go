@@ -545,23 +545,60 @@ func TestProxyRefusesAClientOfAnUnreadableInstanceAsUnknown(t *testing.T) {
 	}
 }
 
-// Only the prefixes of the instance's own connections name its namespace: an
-// id with the prefix of a connection of another instance is typed by hand.
-func TestProxyChecksOnlyThePrefixesOfTheInstancesConnections(t *testing.T) {
+// Every connection's prefix counts, whatever its instance: a client of
+// another instance is in the registry and refused, so an unknown id with its
+// connection's prefix gets the same answer.
+func TestProxyChecksThePrefixesOfEveryConnection(t *testing.T) {
 	who := devT1T2
 	who.team = "t1"
 	f := newOIDCProxyFixture(t)
-	if err := f.idps.Create(context.Background(), &models.IdentityProvider{
+	p := &models.IdentityProvider{
 		Name: "kc2", Type: models.IdPTypeKeycloak, BaseURL: "https://sso2.test", Realm: "r2",
 		AdminClientID: "adm", AdminClientSecret: "s3cr3t", ClientIDPrefix: "dash",
 		InstanceIDs: []string{"i2"},
+	}
+	if err := f.idps.Create(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.idps.RecordClient(context.Background(), &models.IdPClient{
+		IdPID: p.ID, InstanceID: "i2", Prefix: "dash", ClientID: "dash-c6", KeycloakUUID: "c6", RouteID: "r9", RouteCreateTime: 100,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if w := f.send(t, who, http.MethodPut, "/routes/r1", withClient("dashboard-legacy")); w.Code != http.StatusOK {
-		t.Errorf("another instance's prefix: status %d: %s", w.Code, w.Body)
+	known := f.send(t, who, http.MethodPut, "/routes/r1", withClient("dash-c6"))
+	unknown := f.send(t, who, http.MethodPut, "/routes/r1", withClient("dash-nobody"))
+	if known.Code != http.StatusForbidden || unknown.Code != http.StatusForbidden {
+		t.Errorf("statuses %d and %d, want 403 for both", known.Code, unknown.Code)
 	}
-	if w := f.send(t, who, http.MethodPut, "/routes/r1", withClient("mad-nobody")); w.Code != http.StatusForbidden {
-		t.Errorf("this instance's prefix: status %d: %s", w.Code, w.Body)
+	if known.Body.String() != unknown.Body.String() {
+		t.Errorf("the answers differ:\n%s\n%s", known.Body, unknown.Body)
+	}
+}
+
+// Every non-admin create by PUT claims its owner, with or without a client:
+// one of another team that lands while a claim is held is refused, rather
+// than created under the claim's team.
+func TestProxyCreateWithoutClientIsRefusedUnderAnotherTeamsClaim(t *testing.T) {
+	ctx := context.Background()
+	who := devT1T2
+	who.team = "t1"
+	f := newOIDCProxyFixture(t)
+	f.h.getOwner = func(context.Context, string, string, string) (string, error) { return "", nil }
+	if err := f.owners.SetOwner(ctx, &models.Ownership{InstanceID: "i1", ResourceType: "consumers", ResourceID: "bob", TeamID: "t2"}); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.send(t, who, http.MethodPut, "/consumers/bob", `{"username":"bob"}`); w.Code != http.StatusForbidden {
+		t.Errorf("status %d: %s", w.Code, w.Body)
+	}
+	if len(f.forwarded) != 0 {
+		t.Errorf("the write reached the gateway: %v", f.forwarded)
+	}
+
+	f = newOIDCProxyFixture(t)
+	if w := f.send(t, who, http.MethodPut, "/consumers/bob", `{"username":"bob"}`); w.Code != http.StatusOK {
+		t.Fatalf("create: status %d: %s", w.Code, w.Body)
+	}
+	if owner, _ := f.owners.GetOwner(ctx, "i1", "consumers", "bob"); owner != "t1" {
+		t.Errorf("owner %q, want t1", owner)
 	}
 }
