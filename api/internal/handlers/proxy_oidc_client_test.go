@@ -45,12 +45,13 @@ type oidcProxyFixture struct {
 	stored    map[string]string // what the gateway holds, by "<type>/<id>"
 	getFails  map[string]bool   // reads of these answer 500
 	putFails  map[string]bool   // writes of these answer 400
+	meanwhile map[string]string // ...after another write stored this there
 	forwarded []string          // writes that reached the gateway
 }
 
 func newOIDCProxyFixture(t *testing.T) *oidcProxyFixture {
 	t.Helper()
-	f := &oidcProxyFixture{store: &memStore{}, getFails: map[string]bool{}, putFails: map[string]bool{}, stored: map[string]string{
+	f := &oidcProxyFixture{store: &memStore{}, getFails: map[string]bool{}, putFails: map[string]bool{}, meanwhile: map[string]string{}, stored: map[string]string{
 		// Routes carry the create_time their clients were made at: a client
 		// counts for its route's team only while the route is that one.
 		"routes/r1": `{"id":"r1","create_time":100}`, "routes/r2": `{"id":"r2","create_time":100}`,
@@ -120,6 +121,9 @@ func newOIDCProxyFixture(t *testing.T) *oidcProxyFixture {
 		default:
 			f.forwarded = append(f.forwarded, r.Method+" "+key)
 			if f.putFails[key] {
+				if v, ok := f.meanwhile[key]; ok {
+					f.stored[key] = v
+				}
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = w.Write([]byte(`{"error_msg":"invalid configuration"}`))
 				return
@@ -508,5 +512,56 @@ func TestProxyGivesUpTheClaimOfARefusedCreate(t *testing.T) {
 	}
 	if owner, _ := f.owners.GetOwner(ctx, "i1", "routes", "n1"); owner != "" {
 		t.Errorf("the claim stayed: %q", owner)
+	}
+}
+
+// A refused create whose id another create of the same team took meanwhile
+// keeps the claim: that create found it, recorded nothing of its own, and
+// would be left with no owner.
+func TestProxyKeepsTheClaimOfAnIDCreatedMeanwhile(t *testing.T) {
+	who := devT1T2
+	who.team = "t1"
+	f := newOIDCProxyFixture(t)
+	f.putFails["routes/n1"] = true
+	f.meanwhile["routes/n1"] = `{"id":"n1","create_time":100}`
+	if w := f.send(t, who, http.MethodPut, "/routes/n1", withClient("mad-c1")); w.Code != http.StatusBadRequest {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if owner, _ := f.owners.GetOwner(context.Background(), "i1", "routes", "n1"); owner != "t1" {
+		t.Errorf("owner %q, want t1", owner)
+	}
+}
+
+// A client of another instance whose route cannot be read there is refused,
+// as an unknown id with the prefix is, not answered 502: the two answers
+// told which ids exist.
+func TestProxyRefusesAClientOfAnUnreadableInstanceAsUnknown(t *testing.T) {
+	who := devT1T2
+	who.team = "t2"
+	f := newOIDCProxyFixture(t)
+	f.getFails["routes/r9"] = true
+	if w := f.send(t, who, http.MethodPut, "/routes/r2", withClient("mad-c5")); w.Code != http.StatusForbidden {
+		t.Errorf("status %d: %s", w.Code, w.Body)
+	}
+}
+
+// Only the prefixes of the instance's own connections name its namespace: an
+// id with the prefix of a connection of another instance is typed by hand.
+func TestProxyChecksOnlyThePrefixesOfTheInstancesConnections(t *testing.T) {
+	who := devT1T2
+	who.team = "t1"
+	f := newOIDCProxyFixture(t)
+	if err := f.idps.Create(context.Background(), &models.IdentityProvider{
+		Name: "kc2", Type: models.IdPTypeKeycloak, BaseURL: "https://sso2.test", Realm: "r2",
+		AdminClientID: "adm", AdminClientSecret: "s3cr3t", ClientIDPrefix: "dash",
+		InstanceIDs: []string{"i2"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.send(t, who, http.MethodPut, "/routes/r1", withClient("dashboard-legacy")); w.Code != http.StatusOK {
+		t.Errorf("another instance's prefix: status %d: %s", w.Code, w.Body)
+	}
+	if w := f.send(t, who, http.MethodPut, "/routes/r1", withClient("mad-nobody")); w.Code != http.StatusForbidden {
+		t.Errorf("this instance's prefix: status %d: %s", w.Code, w.Body)
 	}
 }

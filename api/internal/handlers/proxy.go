@@ -279,12 +279,12 @@ func (h *ProxyHandler) storedClientIDs(ctx context.Context, instance *models.Ins
 // to place.
 //
 // A client id the registry does not hold is checked by its name: one that
-// carries the client_id_prefix of a Keycloak connection is refused as a client
-// of another team would be. Prefixes are the dashboard's namespace, and
-// answering such an id otherwise told a developer which ids of other teams
-// exist, which their filtered client list does not (#472). Any other id, one
-// typed by hand, is not checked.
-func (h *ProxyHandler) oidcClientRefused(ctx context.Context, clientIDs []string, ownerTeam string) (bool, error) {
+// carries the client_id_prefix of a Keycloak connection of the instance is
+// refused as a client of another team would be. Prefixes are the dashboard's
+// namespace, and answering such an id otherwise told a developer which ids
+// of other teams exist, which their filtered client list does not (#472).
+// Any other id, one typed by hand, is not checked.
+func (h *ProxyHandler) oidcClientRefused(ctx context.Context, instanceID string, clientIDs []string, ownerTeam string) (bool, error) {
 	if h.idpService == nil || len(clientIDs) == 0 {
 		return false, nil
 	}
@@ -299,6 +299,13 @@ func (h *ProxyHandler) oidcClientRefused(ctx context.Context, clientIDs []string
 		}
 		known[e.ClientID] = true
 		team, err := h.clientTeam(ctx, e)
+		if err != nil && e.InstanceID != instanceID {
+			// A client of another instance, whose route cannot be read there:
+			// refused as one of another team, not answered 502, which an id
+			// the registry does not hold never gets - the difference told
+			// which ids exist (#472).
+			return true, nil
+		}
 		if err != nil {
 			return false, err
 		}
@@ -309,7 +316,9 @@ func (h *ProxyHandler) oidcClientRefused(ctx context.Context, clientIDs []string
 	if len(known) == len(clientIDs) {
 		return false, nil
 	}
-	idps, err := h.idpService.List(ctx)
+	// The connections of this instance: another's prefix is no namespace of
+	// the clients this resource can name.
+	idps, err := h.idpService.ForInstance(ctx, instanceID)
 	if err != nil {
 		return false, err
 	}
@@ -1107,7 +1116,7 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		ids, err := h.newClientIDs(c.Request.Context(), instance, c.Request.Method, resourceID, checkPath, bodyBytes)
 		refused := false
 		if err == nil {
-			refused, err = h.oidcClientRefused(c.Request.Context(), ids, writeTeam)
+			refused, err = h.oidcClientRefused(c.Request.Context(), instanceID, ids, writeTeam)
 		}
 		if err != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"error": couldNotVerifyMsg, "error_msg": couldNotVerifyMsg})
@@ -1150,7 +1159,9 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 	// Gives the claim up when the write did not create the resource. Kept
 	// while the resource exists - another create of the same team made it -
 	// or cannot be read, and when the outcome is not known: the write may
-	// have landed, and a resource with no owner is an admin's alone.
+	// have landed, and a resource with no owner is an admin's alone. That last
+	// one can leave a claim on an id nothing holds, as a record left by a
+	// resource deleted outside the dashboard does (#248).
 	releaseClaim := func() {
 		if !reserved {
 			return
@@ -1163,6 +1174,19 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		if err := h.ownershipService.DeleteOwner(ctx, instanceID, resourceType, resourceID); err != nil {
 			log.Printf("[instance %s] %s %s was not created, but the team claimed for it could not be given up: %v",
 				instanceID, resourceType, resourceID, err)
+			return
+		}
+		// Another create of the same team may have landed between the read
+		// and the delete: it found the claim, so it recorded nothing of its
+		// own, and would be left with no owner. Read again, and put the claim
+		// back if it did.
+		if exists, err := h.resourceExists(ctx, instance, checkPath); err != nil || exists {
+			if _, err := h.ownershipService.SetOwnerIfUnowned(ctx, &models.Ownership{
+				InstanceID: instanceID, ResourceType: resourceType, ResourceID: resourceID, TeamID: writeTeam,
+			}); err != nil {
+				log.Printf("[instance %s] %s %s was created meanwhile, but its owner (team %s) could not be put back: %v",
+					instanceID, resourceType, resourceID, writeTeam, err)
+			}
 		}
 	}
 
