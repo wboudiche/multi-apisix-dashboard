@@ -29,6 +29,14 @@ describe('proxyFailureText', () => {
     expect(proxyFailureText(error)).not.toBe('error.writeOutcomeUnknown');
   });
 
+  it('says in the reader\'s language that code is an admin\'s to set', () => {
+    const error = {
+      response: { data: { code: 'code_admin_only', error_msg: 'Only an admin of the instance' } },
+    };
+    expect(proxyFailureText(error)).toBe(i18n.t('error.codeAdminOnly'));
+    expect(proxyFailureText(error)).not.toBe('error.codeAdminOnly');
+  });
+
   it('gives the gateway’s own message otherwise', () => {
     expect(proxyFailureText({ response: { data: { error_msg: 'invalid route' } } })).toBe(
       'invalid route'

@@ -1574,7 +1574,8 @@
     "refreshFailed": "Could not renew your session: {{- reason}}. Your sign-in is still valid — try again.",
     "probeBusy": "The dashboard is already running as many outbound tests as it allows at once. Try again in a moment.",
     "probeBusyCaller": "You already have as many outbound tests running as one account may. Wait for one to finish.",
-    "writeOutcomeUnknown": "The change was sent, but the gateway did not answer: it may or may not be saved. Check before trying again."
+    "writeOutcomeUnknown": "The change was sent, but the gateway did not answer: it may or may not be saved. Check before trying again.",
+    "codeAdminOnly": "Only an admin of the instance may set code the gateway runs: a route's script, a serverless function, a body-transformer template."
   },
   "labelFilter": {
     "add": "Add to filter",

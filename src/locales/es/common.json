@@ -1604,7 +1604,8 @@
     "generic": "La petición ha fallado ({{status}}).",
     "malformedResponse": "El servidor no ha respondido con datos para {{- url}}. Puede que el panel esté detrás de un proxy mal configurado.",
     "refreshFailed": "No se ha podido renovar tu sesión: {{- reason}}. Tu inicio de sesión sigue siendo válido — inténtalo de nuevo.",
-    "writeOutcomeUnknown": "El cambio se envió, pero la pasarela no respondió: puede que se haya guardado o puede que no. Compruébelo antes de volver a intentarlo."
+    "writeOutcomeUnknown": "El cambio se envió, pero la pasarela no respondió: puede que se haya guardado o puede que no. Compruébelo antes de volver a intentarlo.",
+    "codeAdminOnly": "Solo un administrador de la instancia puede definir código que ejecuta el gateway: el script de una ruta, una función serverless, una plantilla de body-transformer."
   },
   "teams": {
     "title": "Equipos",

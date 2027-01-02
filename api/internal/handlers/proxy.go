@@ -1035,6 +1035,17 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 			refuse(c, http.StatusForbidden, oidcClientOtherTeamMsg, oidcClientOtherTeamCode)
 			return
 		}
+		// Code the gateway runs is an admin's to set: it acts past every
+		// check above, with the gateway's rights (#503).
+		refused, err = h.codeRefused(c.Request.Context(), instance, c.Request.Method, resourceID, checkPath, bodyBytes)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": couldNotVerifyMsg, "error_msg": couldNotVerifyMsg})
+			return
+		}
+		if refused {
+			refuse(c, http.StatusForbidden, codeRefusedMsg, codeRefusedCode)
+			return
+		}
 	}
 
 	header := http.Header{}
