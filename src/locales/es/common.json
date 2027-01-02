@@ -593,7 +593,9 @@
           "useFailed": "No se pudo leer el cliente."
         }
       },
-      "configIdTyped": "ID de Configuración de Plugin"
+      "configIdTyped": "ID de Configuración de Plugin",
+      "filterByCategory": "Filtrar por categoría",
+      "allCategories": "Todos ({{total}})"
     },
     "protos": {
       "content": "Contenido",

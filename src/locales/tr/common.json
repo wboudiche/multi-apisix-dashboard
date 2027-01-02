@@ -591,7 +591,9 @@
           "useFailed": "İstemci okunamadı."
         }
       },
-      "configIdTyped": "Plugin Config ID"
+      "configIdTyped": "Plugin Config ID",
+      "filterByCategory": "Kategoriye göre filtrele",
+      "allCategories": "Tümü ({{total}})"
     },
     "protos": {
       "content": "İçerik",

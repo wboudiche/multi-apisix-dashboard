@@ -585,7 +585,9 @@
           "useFailed": "无法读取客户端。"
         }
       },
-      "configIdTyped": "插件配置ID"
+      "configIdTyped": "插件配置ID",
+      "filterByCategory": "按类别筛选",
+      "allCategories": "全部（{{total}}）"
     },
     "protos": {
       "content": "内容",

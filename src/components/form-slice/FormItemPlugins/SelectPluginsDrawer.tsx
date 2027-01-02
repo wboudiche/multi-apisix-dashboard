@@ -34,10 +34,12 @@ import {
   type PluginCardListProps,
   PluginCardListSearch,
 } from './PluginCardList';
+import { PluginCategoryFilter } from './PluginCategoryFilter';
 import {
   CATEGORY_COLORS,
   CATEGORY_ORDER,
   groupPluginsByCategory,
+  inCategory,
   type PluginCategory,
 } from './pluginMetadata';
 
@@ -54,12 +56,15 @@ export const SelectPluginsDrawer = (props: SelectPluginsDrawerProps) => {
   const { plugins, onAdd, opened, setOpened, disabled = false } = props;
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState<PluginCategory | null>(null);
 
-  const filteredPlugins = useMemo(() => {
+  const searched = useMemo(() => {
     if (!search) return plugins;
     const lower = search.toLowerCase().trim();
     return plugins.filter((p) => p.toLowerCase().includes(lower));
   }, [plugins, search]);
+  // The categories offered are those of what the search left (#480).
+  const filteredPlugins = useMemo(() => inCategory(searched, category), [searched, category]);
 
   const groupedPlugins = useMemo(
     () => groupPluginsByCategory(filteredPlugins),
@@ -91,7 +96,8 @@ export const SelectPluginsDrawer = (props: SelectPluginsDrawerProps) => {
 
         {/* A scrollbar in sight from the start: shown only while scrolling,
             nothing said there were dozens of plugins below the first screen. */}
-        <ScrollArea flex={1} mih={0} type="auto" offsetScrollbars="y">
+        <PluginCategoryFilter plugins={searched} value={category} onChange={setCategory} />
+        <ScrollArea flex={1} mih={0} type="auto" offsetScrollbars="y" mt="sm">
           <Stack gap="md">
             {CATEGORY_ORDER.map((cat: PluginCategory) => {
               const catPlugins = groupedPlugins[cat];

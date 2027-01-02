@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 import {
+  Box,
   Drawer,
   Group,
   InputWrapper,
@@ -50,8 +51,9 @@ import { effectivePriority, inExecutionOrder } from '@/utils/plugin-priority';
 
 import type { PluginCardProps } from './PluginCard';
 import { PluginCardList, PluginCardListSearch } from './PluginCardList';
+import { PluginCategoryFilter } from './PluginCategoryFilter';
 import { type PluginConfig, PluginEditorDrawer } from './PluginEditorDrawer';
-import { getPluginCategory } from './pluginMetadata';
+import { getPluginCategory, inCategory, type PluginCategory } from './pluginMetadata';
 import { SelectPluginsDrawer } from './SelectPluginsDrawer';
 
 export type PluginContext = 'route' | 'consumer';
@@ -212,6 +214,10 @@ export const FormItemPlugins = <T extends FieldValues>(
     setSearch(val: string) {
       this.search = val;
     },
+    category: null as PluginCategory | null,
+    setCategory(val: PluginCategory | null) {
+      this.category = val;
+    },
     mode: 'edit' as PluginCardProps['mode'],
     selectPluginsOpened: false,
     setSelectPluginsOpened(val: boolean) {
@@ -260,6 +266,14 @@ export const FormItemPlugins = <T extends FieldValues>(
         {/* Said out loud: the cards moved from insertion order to execution
             order, and a list that reorders itself without saying why looks
             like a bug (#48). One plugin has no order to speak of. */}
+        {/* The plugins of one category at a time (#480), in view mode too. */}
+        <Box mt="xs">
+          <PluginCategoryFilter
+            plugins={pluginsOb.selected}
+            value={pluginsOb.category}
+            onChange={pluginsOb.setCategory}
+          />
+        </Box>
         {pluginsOb.selected.length > 1 && (
           <Text size="xs" c="dimmed" mt="xs">
             {t('form.plugins.orderedByPriority')}
@@ -270,7 +284,7 @@ export const FormItemPlugins = <T extends FieldValues>(
           placeholder={t('form.plugins.searchForSelectedPlugins')}
           mah="60vh"
           search={pluginsOb.search}
-          plugins={pluginsOb.selected}
+          plugins={inCategory(pluginsOb.selected, pluginsOb.category)}
           descriptions={pluginsOb.descriptionsMap}
           configs={pluginsOb.configsMap}
           priorities={pluginsOb.priorities}

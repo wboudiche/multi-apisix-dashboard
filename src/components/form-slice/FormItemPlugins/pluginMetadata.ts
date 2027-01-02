@@ -220,6 +220,28 @@ export const groupPluginsByCategory = (plugins: string[]): Record<PluginCategory
   return groups;
 };
 
+/**
+ * The categories a list of plugins falls in, in CATEGORY_ORDER, each with the
+ * number of its plugins: what the category filter offers (#480).
+ */
+export const categoriesOf = (plugins: string[]): { category: PluginCategory; count: number }[] => {
+  const groups = groupPluginsByCategory(plugins);
+  return CATEGORY_ORDER.filter((c) => groups[c].length > 0).map((c) => ({
+    category: c,
+    count: groups[c].length,
+  }));
+};
+
+/**
+ * The plugins of one category, or all of them for none. A category none of
+ * them is in any more - its last plugin removed - is no filter: the list
+ * would otherwise go empty with nothing chosen on screen to say why.
+ */
+export const inCategory = (plugins: string[], category: PluginCategory | null): string[] => {
+  if (!category || !plugins.some((p) => getPluginCategory(p) === category)) return plugins;
+  return plugins.filter((p) => getPluginCategory(p) === category);
+};
+
 export const summarizePluginConfig = (name: string, config: object): string => {
   if (!config || typeof config !== 'object') return '';
   const entries = Object.entries(config);

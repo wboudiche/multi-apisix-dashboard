@@ -18,7 +18,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import i18n from '@/config/i18n';
 
-import { getPluginDescription, summarizePluginConfig } from './pluginMetadata';
+import {
+  categoriesOf,
+  getPluginDescription,
+  inCategory,
+  summarizePluginConfig,
+} from './pluginMetadata';
 
 // The plugin picker described every plugin in English, whatever the language
 // of the page: a hundred sentences in a table the translations never reached.
@@ -72,5 +77,30 @@ describe('the plugin catalogue', () => {
     expect(summarizePluginConfig('proxy-rewrite', { uri: '/a', host: 'b', method: 'GET', scheme: 'http' })).toBe(
       'Konfigurierte Felder: 4'
     );
+  });
+});
+
+// One category of plugins at a time (#480).
+describe('the category filter', () => {
+  const plugins = ['limit-count', 'key-auth', 'cors', 'jwt-auth', 'my-own-plugin'];
+
+  it('offers the categories the plugins fall in, in order, with how many', () => {
+    expect(categoriesOf(plugins)).toEqual([
+      { category: 'authentication', count: 2 },
+      { category: 'security', count: 1 },
+      { category: 'traffic-control', count: 1 },
+      { category: 'other', count: 1 },
+    ]);
+    expect(categoriesOf([])).toEqual([]);
+  });
+
+  it('keeps the plugins of the category chosen, in their order', () => {
+    expect(inCategory(plugins, 'authentication')).toEqual(['key-auth', 'jwt-auth']);
+    expect(inCategory(plugins, 'other')).toEqual(['my-own-plugin']);
+  });
+
+  it('keeps them all for no category, or one none of them is in any more', () => {
+    expect(inCategory(plugins, null)).toBe(plugins);
+    expect(inCategory(plugins, 'ai')).toBe(plugins);
   });
 });

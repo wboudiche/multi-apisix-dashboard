@@ -591,7 +591,9 @@
           "useFailed": "Der Client konnte nicht gelesen werden."
         }
       },
-      "configIdTyped": "Plugin-Konfigurations-ID"
+      "configIdTyped": "Plugin-Konfigurations-ID",
+      "filterByCategory": "Nach Kategorie filtern",
+      "allCategories": "Alle ({{total}})"
     },
     "protos": {
       "content": "Inhalt",

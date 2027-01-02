@@ -643,7 +643,9 @@
           "useFailed": "The client could not be read."
         }
       },
-      "configIdTyped": "Plugin Config ID"
+      "configIdTyped": "Plugin Config ID",
+      "filterByCategory": "Filter by category",
+      "allCategories": "All ({{total}})"
     },
     "protos": {
       "content": "Content",
