@@ -1575,7 +1575,7 @@
     "probeBusy": "The dashboard is already running as many outbound tests as it allows at once. Try again in a moment.",
     "probeBusyCaller": "You already have as many outbound tests running as one account may. Wait for one to finish.",
     "writeOutcomeUnknown": "The change was sent, but the gateway did not answer: it may or may not be saved. Check before trying again.",
-    "codeAdminOnly": "Only an admin of the instance may set code the gateway runs: a route's script or filter_func, a serverless function, a plugin's _meta.pre_function, a body-transformer template."
+    "codeAdminOnly": "Only an admin of the instance may set code the gateway runs: a route's script or filter_func, a serverless function, a plugin's _meta.pre_function, a body-transformer or ai-prompt-template template."
   },
   "labelFilter": {
     "add": "Add to filter",

@@ -30,15 +30,16 @@ import (
 // runs, which only an admin of the instance may do (#503).
 const codeRefusedCode = "code_admin_only"
 
-const codeRefusedMsg = "Only an admin of the instance may set code the gateway runs: a route's script or filter_func, a serverless function, a plugin's _meta.pre_function, a body-transformer template."
+const codeRefusedMsg = "Only an admin of the instance may set code the gateway runs: a route's script or filter_func, a serverless function, a plugin's _meta.pre_function, a body-transformer or ai-prompt-template template."
 
 // codePlugins are the plugins of APISIX that run code given in their
 // configuration, inside the gateway and with its rights: Lua functions for
 // the serverless pair, a lua-resty-template (whose {{ }} and {% %} are Lua)
-// for body-transformer. Such code picks any upstream, reads the whole
+// for body-transformer, and for ai-prompt-template, which hands its templates
+// to body-transformer. Such code picks any upstream, reads the whole
 // configuration and calls the Admin API, past every team check the proxy
 // makes on a body. A plugin of that kind APISIX adds is added here.
-var codePlugins = []string{"serverless-pre-function", "serverless-post-function", "body-transformer"}
+var codePlugins = []string{"serverless-pre-function", "serverless-post-function", "body-transformer", "ai-prompt-template"}
 
 // codeFields are the fields of a resource itself that hold Lua: a route's
 // script, and its filter_func, a function the gateway calls to match it.
@@ -86,13 +87,12 @@ func codeOf(body []byte) map[string]any {
 			code["plugins."+name] = v
 			continue
 		}
-		var conf struct {
-			Meta struct {
-				PreFunction any `json:"pre_function"`
-			} `json:"_meta"`
-		}
-		if json.Unmarshal(raw, &conf) == nil && conf.Meta.PreFunction != nil {
-			code["plugins."+name+"._meta.pre_function"] = conf.Meta.PreFunction
+		// Keys read exactly, as APISIX reads them: a struct would take _META
+		// for _meta, and a body holding both would be read by its other one.
+		conf, _ := v.(map[string]any)
+		meta, _ := conf["_meta"].(map[string]any)
+		if pre := meta["pre_function"]; pre != nil {
+			code["plugins."+name+"._meta.pre_function"] = pre
 		}
 	}
 	return code
