@@ -274,10 +274,16 @@ func (h *ProxyHandler) storedClientIDs(ctx context.Context, instance *models.Ins
 // oidcClientRefused reports whether a non-admin's write, into a resource of
 // ownerTeam, attaches a client the dashboard created for another team: the
 // client's secret would sit in a resource every member of ownerTeam reads, and
-// mint tokens the client's own route accepts (#464). A client's team is the
-// live owner of the route it was made for, on the instance it was made on;
-// one detached from its deleted route has none, and is an admin's to place. A
-// client id the registry does not hold (typed by hand) is not checked.
+// mint tokens the client's own route accepts (#464). A client's team is that
+// of the route it was made for (clientTeam); one with no team is an admin's
+// to place.
+//
+// A client id the registry does not hold is checked by its name: one that
+// carries the client_id_prefix of a Keycloak connection is refused as a client
+// of another team would be. Prefixes are the dashboard's namespace, and
+// answering such an id otherwise told a developer which ids of other teams
+// exist, which their filtered client list does not (#472). Any other id, one
+// typed by hand, is not checked.
 func (h *ProxyHandler) oidcClientRefused(ctx context.Context, clientIDs []string, ownerTeam string) (bool, error) {
 	if h.idpService == nil || len(clientIDs) == 0 {
 		return false, nil
@@ -286,21 +292,92 @@ func (h *ProxyHandler) oidcClientRefused(ctx context.Context, clientIDs []string
 	if err != nil {
 		return false, err
 	}
+	known := map[string]bool{}
 	for _, e := range entries {
 		if !slices.Contains(clientIDs, e.ClientID) {
 			continue
 		}
-		team := ""
-		if e.RouteID != "" && e.RouteCreateTime != 0 {
-			if team, err = h.ownershipService.GetOwner(ctx, e.InstanceID, "routes", e.RouteID); err != nil {
-				return false, err
-			}
+		known[e.ClientID] = true
+		team, err := h.clientTeam(ctx, e)
+		if err != nil {
+			return false, err
 		}
 		if team == "" || team != ownerTeam {
 			return true, nil
 		}
 	}
+	if len(known) == len(clientIDs) {
+		return false, nil
+	}
+	idps, err := h.idpService.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range clientIDs {
+		if known[id] {
+			continue
+		}
+		for _, p := range idps {
+			if p.ClientIDPrefix != "" && strings.HasPrefix(id, p.ClientIDPrefix) {
+				return true, nil
+			}
+		}
+	}
 	return false, nil
+}
+
+// clientTeam answers the team a registry client belongs to: the live owner of
+// the route it was made for, on the instance it was made on, while the route
+// at that id is still the one it was made for - the create_time recorded on
+// the client, as "use" checks. A route re-created under the same id is
+// another route: when the detach of a deleted route's clients failed, the
+// client still names the id, and would have passed as the new route's
+// (#472). "" for a detached client, one whose route or instance is gone.
+func (h *ProxyHandler) clientTeam(ctx context.Context, e *models.IdPClient) (string, error) {
+	if e.RouteID == "" || e.RouteCreateTime == 0 {
+		return "", nil
+	}
+	inst, err := h.getInstance(ctx, e.InstanceID)
+	if err != nil {
+		return "", err
+	}
+	if inst == nil {
+		return "", nil
+	}
+	created, found, err := routeCreateTime(ctx, inst, e.RouteID)
+	if err != nil {
+		return "", err
+	}
+	if !found || created != e.RouteCreateTime {
+		return "", nil
+	}
+	return h.ownershipService.GetOwner(ctx, e.InstanceID, "routes", e.RouteID)
+}
+
+// routeCreateTime reads a route's create_time from the gateway, and whether
+// the route exists. An answer it cannot read is an error: the caller fails
+// closed.
+func routeCreateTime(ctx context.Context, instance *models.Instance, routeID string) (int64, bool, error) {
+	resp, err := adminGet(ctx, instance, "/routes/"+routeID)
+	if err != nil {
+		return 0, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return 0, false, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, false, fmt.Errorf("admin API returned status %d", resp.StatusCode)
+	}
+	var route struct {
+		Value struct {
+			CreateTime int64 `json:"create_time"`
+		} `json:"value"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&route); err != nil {
+		return 0, false, err
+	}
+	return route.Value.CreateTime, true, nil
 }
 
 // newClientIDs answers the client ids a non-admin's write attaches: those its
@@ -895,6 +972,9 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 	// The team the resource written belongs to, or will once written: its
 	// recorded owner, else the team the ownership step below records.
 	writeTeam := effectiveTeamID
+	// Whether a non-admin's write creates the resource its path names, which
+	// has no owner yet.
+	creating := false
 	if !isAdmin {
 		if ownershipChecked(c.Request.Method, resourceID) {
 			ownerTeamID, _ := h.getOwner(c.Request.Context(), instanceID, resourceType, resourceID)
@@ -942,6 +1022,7 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 				}
 				// A create, then, if the method is one that creates. It needs
 				// one team to belong to.
+				creating = !exists && !beneathResource(path)
 				if createNeedsTeam(scope, c.Request.Method, resourceType, path) {
 					status, msg, code := createRefusal(scope)
 					refuse(c, status, msg, code)
@@ -1016,6 +1097,7 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 	// The clients a non-admin's write attaches must be of the team the
 	// resource belongs to. Read from the body as re-marshalled, which is what
 	// APISIX gets.
+	var attached []string
 	if !isAdmin && checksPluginClients(c.Request.Method, resourceType, path) {
 		var err error
 		if bodyBytes, err = canonicalObject(bodyBytes, nil); err != nil {
@@ -1034,6 +1116,53 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		if refused {
 			refuse(c, http.StatusForbidden, oidcClientOtherTeamMsg, oidcClientOtherTeamCode)
 			return
+		}
+		attached = ids
+	}
+
+	// A create that attaches clients was checked against the team it will
+	// belong to, which is recorded only once the write is done. Two creates
+	// of one id, sent as two teams, could each pass their own check and end
+	// with one's body - and its clients - under the other's team (#472). The
+	// owner is claimed first instead: the one that finds it claimed by
+	// another team is refused, and a claim whose write fails is given up.
+	reserved := false
+	if creating && len(attached) > 0 && writeTeam != "" && teamScopedResources[resourceType] {
+		ownerCtx, cancel := ownershipWriteContext(c.Request.Context())
+		recorded, err := h.ownershipService.SetOwnerIfUnowned(ownerCtx, &models.Ownership{
+			InstanceID: instanceID, ResourceType: resourceType, ResourceID: resourceID, TeamID: writeTeam,
+		})
+		owner := writeTeam
+		if err == nil && !recorded {
+			owner, err = h.ownershipService.GetOwner(ownerCtx, instanceID, resourceType, resourceID)
+		}
+		cancel()
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": couldNotVerifyMsg, "error_msg": couldNotVerifyMsg})
+			return
+		}
+		if owner != writeTeam {
+			refuse(c, http.StatusForbidden, oidcClientOtherTeamMsg, oidcClientOtherTeamCode)
+			return
+		}
+		reserved = recorded
+	}
+	// Gives the claim up when the write did not create the resource. Kept
+	// while the resource exists - another create of the same team made it -
+	// or cannot be read, and when the outcome is not known: the write may
+	// have landed, and a resource with no owner is an admin's alone.
+	releaseClaim := func() {
+		if !reserved {
+			return
+		}
+		ctx, cancel := ownershipWriteContext(c.Request.Context())
+		defer cancel()
+		if exists, err := h.resourceExists(ctx, instance, checkPath); err != nil || exists {
+			return
+		}
+		if err := h.ownershipService.DeleteOwner(ctx, instanceID, resourceType, resourceID); err != nil {
+			log.Printf("[instance %s] %s %s was not created, but the team claimed for it could not be given up: %v",
+				instanceID, resourceType, resourceID, err)
 		}
 	}
 
@@ -1062,10 +1191,14 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		releaseClaim()
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to connect to APISIX: " + err.Error()})
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		releaseClaim()
+	}
 
 	respBody, _ := io.ReadAll(resp.Body)
 
@@ -1147,7 +1280,7 @@ func (h *ProxyHandler) ProxyRequest(c *gin.Context) {
 			// without it - deleted outside the dashboard, or before #249. The
 			// new resource belongs to that team, which is nobody's intent, so
 			// say so rather than leave it to be discovered.
-			if err == nil && !recorded && resp.StatusCode == http.StatusCreated {
+			if err == nil && !recorded && !reserved && resp.StatusCode == http.StatusCreated {
 				log.Printf("[instance %s] %s %s was created with team %s selected, but a record of that id was already there; it keeps the team it names",
 					instanceID, resourceType, resourceID, effectiveTeamID)
 			}
