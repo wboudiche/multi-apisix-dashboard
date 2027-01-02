@@ -591,7 +591,9 @@
           "useFailed": "İstemci okunamadı."
         }
       },
-      "configIdTyped": "Plugin Config ID"
+      "configIdTyped": "Plugin Config ID",
+      "missingRequired": "Önce zorunlu alanları doldurun: {{fields}}.",
+      "credentialsHint": "Bir consumer anahtarlarını credential olarak da tutabilir; kaydedildikten sonra Credential'lar sekmesinde: birden fazla, her biri ayrı ayrı değiştirilebilir veya iptal edilebilir."
     },
     "protos": {
       "content": "İçerik",

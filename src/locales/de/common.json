@@ -591,7 +591,9 @@
           "useFailed": "Der Client konnte nicht gelesen werden."
         }
       },
-      "configIdTyped": "Plugin-Konfigurations-ID"
+      "configIdTyped": "Plugin-Konfigurations-ID",
+      "missingRequired": "Bitte zuerst die Pflichtfelder ausfüllen: {{fields}}.",
+      "credentialsHint": "Ein Consumer kann seine Schlüssel auch als Anmeldeinformationen führen, im Tab Anmeldeinformationen, sobald er gespeichert ist: mehrere davon, jede einzeln änderbar oder widerrufbar."
     },
     "protos": {
       "content": "Inhalt",

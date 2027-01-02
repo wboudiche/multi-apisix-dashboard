@@ -19,6 +19,7 @@ import { credentialsPom } from '@e2e/pom/credentials';
 import { randomId } from '@e2e/utils/common';
 import { e2eReq } from '@e2e/utils/req';
 import { test } from '@e2e/utils/test';
+import { i18n } from '@e2e/utils/ui/i18n';
 import { expect, type Page } from '@playwright/test';
 
 import { API_CONSUMERS } from '@/config/constant';
@@ -68,6 +69,32 @@ test('an auth plugin on a consumer is edited by its consumer schema', async ({ p
   await editor.locator('label').filter({ hasText: /^JSON$/ }).click();
   await expect(editor.locator('.monaco-editor').first()).toBeVisible();
   await expect(editor.getByText('apikey')).toHaveCount(0);
+});
+
+// Added with its key empty, key-auth was saved and the gateway refused the
+// consumer for it: "property key is required", nothing said where (#487).
+test('an auth plugin is not added to a consumer without its required key', async ({ page }) => {
+  await consumersPom.toAdd(page);
+  await consumersPom.isAddPage(page);
+  const picker = await openPicker(page);
+  await picker.getByPlaceholder('Search').fill('key-auth');
+  await picker.getByTestId('plugin-key-auth').getByRole('button', { name: 'Add' }).click();
+
+  const editor = page.getByRole('dialog', { name: 'Add Plugin' });
+  // The other way a consumer holds its keys.
+  await expect(editor.getByText(i18n.t('form.plugins.credentialsHint'))).toBeVisible();
+
+  await editor.getByRole('button', { name: 'Add', exact: true }).click();
+  const missing = editor.getByRole('alert').filter({
+    hasText: i18n.t('form.plugins.missingRequired', { fields: 'key' }),
+  });
+  await expect(missing).toBeVisible();
+  await expect(editor).toBeVisible();
+
+  await editor.getByRole('textbox', { name: /^\*?\s*key$/ }).fill(randomId('k'));
+  await expect(missing).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(editor).toBeHidden();
 });
 
 test('a credential is offered only the plugins the gateway takes in one', async ({ page }) => {
