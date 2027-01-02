@@ -110,6 +110,8 @@ See [`docs/en/development.md`](./docs/en/development.md) for the full dev setup,
 
 The dashboard never holds an APISIX admin key in the browser — it ships only JWTs. The backend looks up the target instance by `X-Instance-ID`, attaches that instance's admin key server-side, and proxies the request.
 
+**Code the gateway runs.** A route's `script` and `filter_func`, any plugin's `_meta.pre_function`, the `serverless-pre-function` and `serverless-post-function` plugins, `body-transformer` and `ai-prompt-template` (whose templates are Lua) run code given in the configuration, inside the gateway and with its rights: such code can reach any upstream, read the whole configuration and call the Admin API. The dashboard lets only an admin of the instance set them; a developer may keep what an admin set, unchanged. Enabling these plugins in a gateway's `config.yaml` still gives whoever may write them there the gateway's rights. Some other plugins act with those rights without running code: `file-logger` appends to any file the gateway may write, `ext-plugin-*` hand their settings to the plugin runner installed; enable them only where that is meant.
+
 ## Versioning
 
 This project is an independent fork of [`apache/apisix-dashboard`](https://github.com/apache/apisix-dashboard): the resource UI derives from upstream, while the multi-tenant features (Go backend, JWT auth, teams, instances, per-instance roles) live on `main`. Releases use independent semver (`vMAJOR.MINOR.PATCH`) on the fork's own cadence rather than mirroring upstream tag-for-tag; the first release is `v0.1.0`.
